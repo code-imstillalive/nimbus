@@ -83,6 +83,8 @@ def test_a_fresh_install_says_each_part_is_not_configured_yet(registry, run_stat
     assert out["entry"] == {
         "title": "Nimbus",
         "options": {"solver_import_price_sensor": "sensor.price"},
+        # #2656: no stored history here (storage stubbed); never raises.
+        "settings_history": [],
     }
     assert out["subentries"] == []
     assert out["solver"] == {"configured": False}
