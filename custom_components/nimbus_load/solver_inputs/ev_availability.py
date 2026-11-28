@@ -9,7 +9,7 @@ out of its next hour. A car's real availability depends on where it is now:
   start it), then its full limits.
 * **On its second charger** (a slower or charge-only one): that charger's own
   limits now; the main charger's after the swap hours, because the owner can
-  move the car.
+  move the car (both directions, or discharge only: a setting).
 * **Not plugged in**: nothing for the away hours, or until its "return by"
   time if that is later, then its full limits.
 
@@ -19,14 +19,20 @@ Two more rules sit on top:
   nobody moves a car, so each car has only what it is plugged into now. Later
   occurrences are unrestricted.
 * **Per-plug discharge budget**: a car that ends a discharge session after so
-  many kWh has only what is left of this plug-in until it is replugged. That
-  holds for the dead band (replugging takes someone a while) and through the
-  current or next plugged-in-only window; after the dead band a replug is
-  assumed.
+  much energy has only what is left of this plug-in until it is really
+  replugged. With no replug interval set, that holds for the whole plan: no
+  replug is assumed. With one set, what is left covers the first interval
+  (and the current or next plugged-in-only window), and each later interval
+  gets one plug-in's budget at most, never open-ended power.
 
 Every time above is measured from this solve's first period, so the windows
 roll forward until the car is really moved, and a planned action behind one is
 re-planned, not dropped.
+
+Which car is on a charger two cars share is the installer's to say: the
+optional "this car is the one on it" entity (a template that matches the
+charger's reading of the connected car to this car, for instance). A sensor
+with no on/off state, such as a charger's power, is read against a threshold.
 
 Pure: no Home Assistant import. `read()` turns the participant's own entities
 into a `Reading`; `schedule()` turns that into per-period limits the LP takes
@@ -43,56 +49,10 @@ from typing import Any
 
 try:
     from .. import availability
-    from ..const import (
-        CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY,
-        CONF_BATTERY_PARTICIPANT_AVAILABLE_STATES,
-        CONF_BATTERY_PARTICIPANT_AWAY_HOURS,
-        CONF_BATTERY_PARTICIPANT_MAX_CHARGE_KW,
-        CONF_BATTERY_PARTICIPANT_MAX_DISCHARGE_KW,
-        CONF_BATTERY_PARTICIPANT_PLUGGED_ONLY_END,
-        CONF_BATTERY_PARTICIPANT_PLUGGED_ONLY_START,
-        CONF_BATTERY_PARTICIPANT_RETURN_BY_ENTITY,
-        CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_ENTITY,
-        CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_MAX_CHARGE_KW,
-        CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_MAX_DISCHARGE_KW,
-        CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_STATES,
-        CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_SWAP_HOURS,
-        CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_UNTIL_ENTITY,
-        CONF_BATTERY_PARTICIPANT_SESSION_BUDGET_KWH,
-        CONF_BATTERY_PARTICIPANT_SESSION_DEAD_BAND_HOURS,
-        CONF_BATTERY_PARTICIPANT_SESSION_ENERGY_ENTITY,
-        CONF_BATTERY_PARTICIPANT_SESSION_ENTITY,
-        CONF_BATTERY_PARTICIPANT_SESSION_STATES,
-        DEFAULT_PARTICIPANT_AWAY_HOURS,
-        DEFAULT_PARTICIPANT_SESSION_DEAD_BAND_HOURS,
-        DEFAULT_PARTICIPANT_SWAP_HOURS,
-    )
+    from .. import const as c
 except ImportError:  # pragma: no cover - standalone/cron path
     import availability  # type: ignore[no-redef]
-    from const import (  # type: ignore[no-redef]
-        CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY,
-        CONF_BATTERY_PARTICIPANT_AVAILABLE_STATES,
-        CONF_BATTERY_PARTICIPANT_AWAY_HOURS,
-        CONF_BATTERY_PARTICIPANT_MAX_CHARGE_KW,
-        CONF_BATTERY_PARTICIPANT_MAX_DISCHARGE_KW,
-        CONF_BATTERY_PARTICIPANT_PLUGGED_ONLY_END,
-        CONF_BATTERY_PARTICIPANT_PLUGGED_ONLY_START,
-        CONF_BATTERY_PARTICIPANT_RETURN_BY_ENTITY,
-        CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_ENTITY,
-        CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_MAX_CHARGE_KW,
-        CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_MAX_DISCHARGE_KW,
-        CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_STATES,
-        CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_SWAP_HOURS,
-        CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_UNTIL_ENTITY,
-        CONF_BATTERY_PARTICIPANT_SESSION_BUDGET_KWH,
-        CONF_BATTERY_PARTICIPANT_SESSION_DEAD_BAND_HOURS,
-        CONF_BATTERY_PARTICIPANT_SESSION_ENERGY_ENTITY,
-        CONF_BATTERY_PARTICIPANT_SESSION_ENTITY,
-        CONF_BATTERY_PARTICIPANT_SESSION_STATES,
-        DEFAULT_PARTICIPANT_AWAY_HOURS,
-        DEFAULT_PARTICIPANT_SESSION_DEAD_BAND_HOURS,
-        DEFAULT_PARTICIPANT_SWAP_HOURS,
-    )
+    import const as c  # type: ignore[no-redef]
 
 #: Where the car is, as the plan reads it.
 ON_CHARGER = "on_charger"
@@ -107,31 +67,44 @@ SPENT_KWH: float = 0.1
 #: The settings that turn the model on. A participant with none of them is
 #: planned exactly as before it existed.
 MODEL_KEYS: tuple[str, ...] = (
-    CONF_BATTERY_PARTICIPANT_SESSION_ENTITY,
-    CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_ENTITY,
-    CONF_BATTERY_PARTICIPANT_PLUGGED_ONLY_START,
-    CONF_BATTERY_PARTICIPANT_PLUGGED_ONLY_END,
-    CONF_BATTERY_PARTICIPANT_SESSION_BUDGET_KWH,
+    c.CONF_BATTERY_PARTICIPANT_SESSION_ENTITY,
+    c.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_ENTITY,
+    c.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_CAR_ENTITY,
+    c.CONF_BATTERY_PARTICIPANT_PLUGGED_ONLY_START,
+    c.CONF_BATTERY_PARTICIPANT_PLUGGED_ONLY_END,
+    c.CONF_BATTERY_PARTICIPANT_SESSION_BUDGET_KWH,
+    c.CONF_BATTERY_PARTICIPANT_SESSION_BUDGET_AH,
 )
 
-#: The entities whose state decides the schedule, with the setting that lists
-#: each one's "yes" states (None: any change of state counts). The re-solve
-#: watcher (participant_watch.py) listens to these.
-WATCHED_ENTITY_KEYS: tuple[tuple[str, str | None], ...] = (
+#: The entities whose state says where the car is: (entity setting, the
+#: setting listing its "yes" states, the setting holding its threshold).
+_STATE_ENTITIES: tuple[tuple[str, str | None, str | None], ...] = (
     (
-        CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY,
-        CONF_BATTERY_PARTICIPANT_AVAILABLE_STATES,
+        c.CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY,
+        c.CONF_BATTERY_PARTICIPANT_AVAILABLE_STATES,
+        None,
+    ),
+    (c.CONF_BATTERY_PARTICIPANT_CHARGER_CAR_ENTITY, None, None),
+    (
+        c.CONF_BATTERY_PARTICIPANT_SESSION_ENTITY,
+        c.CONF_BATTERY_PARTICIPANT_SESSION_STATES,
+        c.CONF_BATTERY_PARTICIPANT_SESSION_ABOVE,
     ),
     (
-        CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_ENTITY,
-        CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_STATES,
+        c.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_ENTITY,
+        c.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_STATES,
+        c.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_ABOVE,
     ),
-    (CONF_BATTERY_PARTICIPANT_SESSION_ENTITY, CONF_BATTERY_PARTICIPANT_SESSION_STATES),
-    (CONF_BATTERY_PARTICIPANT_RETURN_BY_ENTITY, None),
-    (CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_UNTIL_ENTITY, None),
+    (c.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_CAR_ENTITY, None, None),
+)
+#: The entities that hold a moment: any new value moves a window.
+_WHEN_ENTITIES: tuple[str, ...] = (
+    c.CONF_BATTERY_PARTICIPANT_RETURN_BY_ENTITY,
+    c.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_UNTIL_ENTITY,
 )
 
 _ENERGY_TO_KWH: dict[str, float] = {"wh": 0.001, "kwh": 1.0, "mwh": 1000.0}
+_CHARGE_TO_AH: dict[str, float] = {"ah": 1.0, "mah": 0.001}
 
 
 @dataclass(frozen=True)
@@ -140,14 +113,17 @@ class Settings:
 
     max_charge_kw: float
     max_discharge_kw: float
-    away_hours: float = DEFAULT_PARTICIPANT_AWAY_HOURS
+    away_hours: float = c.DEFAULT_PARTICIPANT_AWAY_HOURS
     second_charge_kw: float = 0.0
     second_discharge_kw: float = 0.0
-    swap_hours: float = DEFAULT_PARTICIPANT_SWAP_HOURS
+    swap_hours: float = c.DEFAULT_PARTICIPANT_SWAP_HOURS
+    #: After the swap hours the car may only discharge on its main charger;
+    #: it keeps charging at the second charger's rate.
+    after_swap_discharge_only: bool = False
     plugged_only_start: time | None = None
     plugged_only_end: time | None = None
-    session_budget_kwh: float | None = None
-    dead_band_hours: float = DEFAULT_PARTICIPANT_SESSION_DEAD_BAND_HOURS
+    #: How often a replug may be assumed; None: never.
+    replug_hours: float | None = None
 
 
 @dataclass(frozen=True)
@@ -160,6 +136,9 @@ class Reading:
     session_running: bool | None = None
     return_by: datetime | None = None
     second_charger_until: datetime | None = None
+    #: One plug-in's budget in kWh (an Ah budget converted at the pack
+    #: voltage); None with no budget, or an Ah budget and no voltage.
+    session_budget_kwh: float | None = None
     #: None when unset or unreadable: read as nothing discharged yet.
     session_discharged_kwh: float | None = None
 
@@ -174,11 +153,11 @@ class Schedule:
     #: Periods in which the car draws through its second charger, so it is
     #: not on the shared (main) charger's group.
     off_shared_charger: frozenset[int]
-    #: The periods that share what is left of this plug-in's budget, and how
-    #: much that is. Empty and None with no budget, or with nothing left (the
-    #: discharge limits are then already 0 in those periods).
-    budget_periods: frozenset[int]
-    budget_kwh: float | None
+    #: Each entry: periods that together discharge at most that many kWh.
+    budgets: tuple[tuple[frozenset[int], float], ...]
+    #: What is left of this plug-in's budget (0 once spent); None with no
+    #: budget, or while the car is not on its charger.
+    budget_left_kwh: float | None
     #: When the plan first assumes the main charger again; None while on it.
     main_charger_from: datetime | None
     #: The plugged-in-only window this solve applies, if one is set.
@@ -222,84 +201,164 @@ def parse_when(value: object, now_local: datetime) -> datetime | None:
     return when
 
 
-def settings_from(data: Mapping[str, Any]) -> Settings:
-    """The participant's saved fields as `Settings`, blanks at their defaults."""
-
-    def _num(key: str, default: float) -> float:
-        raw = data.get(key)
-        try:
-            return max(0.0, float(raw)) if raw not in (None, "") else default
-        except (TypeError, ValueError):
-            return default
-
-    budget_raw = data.get(CONF_BATTERY_PARTICIPANT_SESSION_BUDGET_KWH)
-    return Settings(
-        max_charge_kw=_num(CONF_BATTERY_PARTICIPANT_MAX_CHARGE_KW, 0.0),
-        max_discharge_kw=_num(CONF_BATTERY_PARTICIPANT_MAX_DISCHARGE_KW, 0.0),
-        away_hours=_num(
-            CONF_BATTERY_PARTICIPANT_AWAY_HOURS, DEFAULT_PARTICIPANT_AWAY_HOURS
-        ),
-        second_charge_kw=_num(
-            CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_MAX_CHARGE_KW, 0.0
-        ),
-        second_discharge_kw=_num(
-            CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_MAX_DISCHARGE_KW, 0.0
-        ),
-        swap_hours=_num(
-            CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_SWAP_HOURS,
-            DEFAULT_PARTICIPANT_SWAP_HOURS,
-        ),
-        plugged_only_start=parse_time(
-            data.get(CONF_BATTERY_PARTICIPANT_PLUGGED_ONLY_START)
-        ),
-        plugged_only_end=parse_time(
-            data.get(CONF_BATTERY_PARTICIPANT_PLUGGED_ONLY_END)
-        ),
-        session_budget_kwh=(
-            None
-            if budget_raw in (None, "")
-            else _num(CONF_BATTERY_PARTICIPANT_SESSION_BUDGET_KWH, 0.0)
-        ),
-        dead_band_hours=_num(
-            CONF_BATTERY_PARTICIPANT_SESSION_DEAD_BAND_HOURS,
-            DEFAULT_PARTICIPANT_SESSION_DEAD_BAND_HOURS,
-        ),
-    )
-
-
-def _matches(
-    data: Mapping[str, Any],
-    get_state: Callable[[str], Any],
-    entity_key: str,
-    states_key: str,
-) -> bool | None:
-    """Whether the entity under `entity_key` is in one of its "yes" states;
-    None when no entity is set. A missing, unknown or unavailable entity is
-    never a yes (availability.py)."""
-    entity_id = data.get(entity_key)
-    if not entity_id:
-        return None
-    state = get_state(entity_id)
-    return state is not None and availability.is_available(
-        getattr(state, "state", None),
-        availability.available_states(entity_id, data.get(states_key)),
-    )
-
-
-def _energy_kwh(state: Any) -> float | None:
-    """A session-energy entity's reading in kWh (Wh and MWh converted), or
-    None when it is not a finite number."""
-    raw = getattr(state, "state", None)
-    if raw is None:
+def _number(raw: Any) -> float | None:
+    """A finite number from a setting or an entity state, else None."""
+    if raw is None or raw == "":
         return None
     try:
         value = float(raw)
     except (TypeError, ValueError):
         return None
-    if not math.isfinite(value):
+    return value if math.isfinite(value) else None
+
+
+def settings_from(data: Mapping[str, Any]) -> Settings:
+    """The participant's saved fields as `Settings`, blanks at their defaults."""
+
+    def _num(key: str, default: float) -> float:
+        value = _number(data.get(key))
+        return default if value is None else max(0.0, value)
+
+    replug = _number(data.get(c.CONF_BATTERY_PARTICIPANT_SESSION_REPLUG_HOURS))
+    return Settings(
+        max_charge_kw=_num(c.CONF_BATTERY_PARTICIPANT_MAX_CHARGE_KW, 0.0),
+        max_discharge_kw=_num(c.CONF_BATTERY_PARTICIPANT_MAX_DISCHARGE_KW, 0.0),
+        away_hours=_num(
+            c.CONF_BATTERY_PARTICIPANT_AWAY_HOURS, c.DEFAULT_PARTICIPANT_AWAY_HOURS
+        ),
+        second_charge_kw=_num(
+            c.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_MAX_CHARGE_KW, 0.0
+        ),
+        second_discharge_kw=_num(
+            c.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_MAX_DISCHARGE_KW, 0.0
+        ),
+        swap_hours=_num(
+            c.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_SWAP_HOURS,
+            c.DEFAULT_PARTICIPANT_SWAP_HOURS,
+        ),
+        after_swap_discharge_only=(
+            data.get(c.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_AFTER_SWAP)
+            == c.PARTICIPANT_AFTER_SWAP_DISCHARGE_ONLY
+        ),
+        plugged_only_start=parse_time(
+            data.get(c.CONF_BATTERY_PARTICIPANT_PLUGGED_ONLY_START)
+        ),
+        plugged_only_end=parse_time(
+            data.get(c.CONF_BATTERY_PARTICIPANT_PLUGGED_ONLY_END)
+        ),
+        replug_hours=replug if replug is not None and replug > 0.0 else None,
+    )
+
+
+def state_reader(
+    data: Mapping[str, Any],
+    entity_id: str,
+    states_key: str | None,
+    above_key: str | None,
+) -> Callable[[object], bool]:
+    """How one entity's state text is read as yes or no: above its threshold
+    (by size, so a charger reporting charging as negative power still
+    counts) when one is set, else one of its listed states, else its kind's
+    standard one. Missing, unknown and unavailable are never a yes."""
+    above = _number(data.get(above_key)) if above_key else None
+    if above is not None:
+        threshold = above
+
+        def _above(state: object) -> bool:
+            value = _number(state)
+            return value is not None and abs(value) > threshold
+
+        return _above
+    states = availability.available_states(
+        entity_id, data.get(states_key) if states_key else None
+    )
+    return lambda state: availability.is_available(state, states)
+
+
+def _as_is(state: object) -> object:
+    return state
+
+
+def watch_readers(
+    data: Mapping[str, Any],
+) -> list[tuple[str, Callable[[object], object]]]:
+    """The entities whose change moves this participant's schedule, each with
+    how its state is read (participant_watch.py): the state entities by what
+    they mean, the two times by any new value. Not the session counter,
+    which moves all through a session."""
+    found: list[tuple[str, Callable[[object], object]]] = []
+    for entity_key, states_key, above_key in _STATE_ENTITIES:
+        entity_id = data.get(entity_key)
+        if isinstance(entity_id, str) and entity_id:
+            found.append(
+                (entity_id, state_reader(data, entity_id, states_key, above_key))
+            )
+    for entity_key in _WHEN_ENTITIES:
+        entity_id = data.get(entity_key)
+        if isinstance(entity_id, str) and entity_id:
+            found.append((entity_id, _as_is))
+    return found
+
+
+def _yes(
+    data: Mapping[str, Any], get_state: Callable[[str], Any], index: int
+) -> bool | None:
+    """Whether `_STATE_ENTITIES[index]`'s entity says yes; None when unset."""
+    entity_key, states_key, above_key = _STATE_ENTITIES[index]
+    entity_id = data.get(entity_key)
+    if not entity_id:
         return None
-    unit = str((getattr(state, "attributes", None) or {}).get("unit_of_measurement"))
-    return abs(value) * _ENERGY_TO_KWH.get(unit.strip().casefold(), 1.0)
+    read_state = state_reader(data, entity_id, states_key, above_key)
+    return read_state(getattr(get_state(entity_id), "state", None))
+
+
+def _both(first: bool | None, second: bool | None) -> bool | None:
+    """Two optional conditions that must both hold; None when neither is set."""
+    if first is None:
+        return second
+    return first if second is None else first and second
+
+
+def _unit(state: Any) -> str:
+    unit = (getattr(state, "attributes", None) or {}).get("unit_of_measurement")
+    return str(unit or "").strip().casefold()
+
+
+def _session_kwh(
+    data: Mapping[str, Any], get_state: Callable[[str], Any]
+) -> tuple[float | None, float | None]:
+    """One plug-in's budget and what this plug-in has discharged, both in
+    kWh. A budget or a counter in Ah is converted at the pack voltage (its
+    sensor when readable, else the entered figure)."""
+    volts: float | None = None
+    voltage_entity = data.get(c.CONF_BATTERY_PARTICIPANT_SESSION_PACK_VOLTAGE_ENTITY)
+    if voltage_entity:
+        volts = _number(getattr(get_state(voltage_entity), "state", None))
+    if volts is None or volts <= 0.0:
+        volts = _number(data.get(c.CONF_BATTERY_PARTICIPANT_SESSION_PACK_VOLTAGE))
+    if volts is not None and volts <= 0.0:
+        volts = None
+
+    budget: float | None = None
+    budget_ah = _number(data.get(c.CONF_BATTERY_PARTICIPANT_SESSION_BUDGET_AH))
+    if budget_ah is not None:
+        budget = None if volts is None else max(0.0, budget_ah) * volts / 1000.0
+    else:
+        budget_kwh = _number(data.get(c.CONF_BATTERY_PARTICIPANT_SESSION_BUDGET_KWH))
+        budget = None if budget_kwh is None else max(0.0, budget_kwh)
+
+    used: float | None = None
+    counter = data.get(c.CONF_BATTERY_PARTICIPANT_SESSION_ENERGY_ENTITY)
+    state = get_state(counter) if counter else None
+    value = _number(getattr(state, "state", None))
+    if value is not None:
+        unit = _unit(state)
+        if unit in _CHARGE_TO_AH:
+            if volts is not None:
+                used = abs(value) * _CHARGE_TO_AH[unit] * volts / 1000.0
+        else:
+            used = abs(value) * _ENERGY_TO_KWH.get(unit, 1.0)
+    return budget, used
 
 
 def read(
@@ -307,42 +366,28 @@ def read(
 ) -> Reading:
     """The participant's entities, read once. `get_state` returns an entity's
     state object (`.state`, `.attributes`) or None."""
-    on_charger = _matches(
-        data,
-        get_state,
-        CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY,
-        CONF_BATTERY_PARTICIPANT_AVAILABLE_STATES,
-    )
-    on_second = _matches(
-        data,
-        get_state,
-        CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_ENTITY,
-        CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_STATES,
-    )
+    # On a charger: its own entity says so, and, where two cars share the
+    # charger, the "this car is the one on it" entity agrees.
+    on_charger = _both(_yes(data, get_state, 0), _yes(data, get_state, 1))
+    on_second = _both(_yes(data, get_state, 3), _yes(data, get_state, 4))
 
     def _when(key: str) -> datetime | None:
         entity_id = data.get(key)
         state = get_state(entity_id) if entity_id else None
         return parse_when(getattr(state, "state", None), now_local)
 
-    energy_entity = data.get(CONF_BATTERY_PARTICIPANT_SESSION_ENERGY_ENTITY)
+    budget, used = _session_kwh(data, get_state)
     return Reading(
-        # No availability entity: always on its charger, as before.
+        # Neither entity set: always on its charger, as before.
         on_charger=True if on_charger is None else on_charger,
         on_second_charger=bool(on_second),
-        session_running=_matches(
-            data,
-            get_state,
-            CONF_BATTERY_PARTICIPANT_SESSION_ENTITY,
-            CONF_BATTERY_PARTICIPANT_SESSION_STATES,
-        ),
-        return_by=_when(CONF_BATTERY_PARTICIPANT_RETURN_BY_ENTITY),
+        session_running=_yes(data, get_state, 2),
+        return_by=_when(c.CONF_BATTERY_PARTICIPANT_RETURN_BY_ENTITY),
         second_charger_until=_when(
-            CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_UNTIL_ENTITY
+            c.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_UNTIL_ENTITY
         ),
-        session_discharged_kwh=(
-            _energy_kwh(get_state(energy_entity)) if energy_entity else None
-        ),
+        session_budget_kwh=budget,
+        session_discharged_kwh=used,
     )
 
 
@@ -375,6 +420,60 @@ def away_until(settings: Settings, reading: Reading, now: datetime) -> datetime:
     return back
 
 
+def _budgets(
+    settings: Settings,
+    reading: Reading,
+    period_starts: Sequence[datetime],
+    in_window: Sequence[bool],
+    main_from: datetime | None,
+    discharge: list[float],
+) -> tuple[tuple[tuple[frozenset[int], float], ...], float | None]:
+    """The per-plug budget as groups of periods with a kWh allowance each,
+    and what is left of this plug-in. Zeroes `discharge` where a spent
+    plug-in leaves nothing.
+
+    On its charger the car has what is left of this plug-in; anywhere else,
+    one fresh plug-in from when it is assumed back. With no replug interval
+    that allowance covers the rest of the plan. With one, it covers the first
+    interval (and, on the charger, the plugged-in-only window: nobody replugs
+    a car then), and each later interval gets one plug-in's budget."""
+    budget = reading.session_budget_kwh
+    if budget is None:
+        return (), None
+    now = period_starts[0]
+    left: float | None = None
+    if reading.on_charger:
+        anchor = now
+        left = budget - (reading.session_discharged_kwh or 0.0)
+        left = 0.0 if left < SPENT_KWH else left
+        first_kwh = left
+    else:
+        anchor = main_from or now
+        first_kwh = budget
+    interval = settings.replug_hours
+    first: set[int] = set()
+    later: dict[int, set[int]] = {}
+    for t, start in enumerate(period_starts):
+        if start < anchor:
+            continue
+        if interval is None:
+            first.add(t)
+            continue
+        block = int((start - anchor) / timedelta(hours=interval))
+        if block == 0 or (reading.on_charger and in_window[t]):
+            first.add(t)
+        else:
+            later.setdefault(block, set()).add(t)
+    groups: list[tuple[frozenset[int], float]] = []
+    if first_kwh <= 0.0:
+        for t in first:
+            discharge[t] = 0.0
+    elif first:
+        groups.append((frozenset(first), first_kwh))
+    groups.extend((frozenset(later[block]), budget) for block in sorted(later))
+    return tuple(groups), left
+
+
 def schedule(
     settings: Settings,
     reading: Reading,
@@ -387,7 +486,7 @@ def schedule(
     hour has always used."""
     n = len(period_starts)
     if n == 0:
-        return Schedule(ON_CHARGER, (), (), frozenset(), frozenset(), None, None, None)
+        return Schedule(ON_CHARGER, (), (), frozenset(), (), None, None, None)
     now = period_starts[0]
     window = plugged_only_window(
         to_local(now), settings.plugged_only_start, settings.plugged_only_end
@@ -418,13 +517,16 @@ def schedule(
         until = reading.second_charger_until
         if until is not None and until > main_from:
             main_from = until
+        swapped = (
+            (second[0], either[1]) if settings.after_swap_discharge_only else either
+        )
         limits = []
         for t, start in enumerate(period_starts):
             if start < main_from or in_window[t]:
                 limits.append(second)
                 off_shared.add(t)
             else:
-                limits.append(either)
+                limits.append(swapped)
     else:
         state = NOT_PLUGGED_IN
         main_from = away_until(settings, reading, now)
@@ -433,31 +535,17 @@ def schedule(
             for t, start in enumerate(period_starts)
         ]
 
-    charge = [c for c, _ in limits]
     discharge = [d for _, d in limits]
-    budget_periods: frozenset[int] = frozenset()
-    budget_kwh: float | None = None
-    if reading.on_charger and settings.session_budget_kwh is not None:
-        left = settings.session_budget_kwh - (reading.session_discharged_kwh or 0.0)
-        replug_by = now + timedelta(hours=settings.dead_band_hours)
-        held = frozenset(
-            t
-            for t, start in enumerate(period_starts)
-            if start < replug_by or in_window[t]
-        )
-        if left < SPENT_KWH:
-            for t in held:
-                discharge[t] = 0.0
-        else:
-            budget_periods, budget_kwh = held, left
-
+    budgets, left = _budgets(
+        settings, reading, period_starts, in_window, main_from, discharge
+    )
     return Schedule(
         state=state,
-        charge_kw=tuple(charge),
+        charge_kw=tuple(c_kw for c_kw, _ in limits),
         discharge_kw=tuple(discharge),
         off_shared_charger=frozenset(off_shared),
-        budget_periods=budget_periods,
-        budget_kwh=budget_kwh,
+        budgets=budgets,
+        budget_left_kwh=left,
         main_charger_from=main_from,
         window=window,
     )

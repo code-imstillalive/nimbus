@@ -181,21 +181,9 @@ REFUSED = [
         "discharge_limit_kw_by_period",
     ),
     (
-        "a discharge budget with no periods",
-        lambda: _battery(discharge_budget_kwh=2.0),
-        "together",
-    ),
-    (
-        "discharge budget periods with no budget",
-        lambda: _battery(discharge_budget_period_indices=(0, 1)),
-        "together",
-    ),
-    (
         "a negative discharge budget",
-        lambda: _battery(
-            discharge_budget_kwh=-1.0, discharge_budget_period_indices=(0,)
-        ),
-        "cannot be negative",
+        lambda: _battery(discharge_budgets=[((0, 1), -1.0)]),
+        "discharge_budgets",
     ),
     (
         "a power curve with a repeated SoC",

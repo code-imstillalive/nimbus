@@ -2630,19 +2630,22 @@ def _build_plan_once(
             )
             for t in range(n)
         ]
-        # #2652: what is left of a vehicle's per-plug discharge budget, shared
-        # by the periods before a replug can be assumed.
-        if b.discharge_budget_kwh is not None and b.discharge_budget_period_indices:
+        # #2652: a vehicle's per-plug discharge budgets: what is left of this
+        # plug-in across the periods before a replug may be assumed, then one
+        # plug-in's worth per assumed replug.
+        for budget_index, (budget_periods, budget_kwh) in enumerate(
+            b.discharge_budgets or ()
+        ):
             budget_terms = {
                 discharge_vars[b.name][t]: float(hours[t])
-                for t in sorted(b.discharge_budget_period_indices)
+                for t in sorted(budget_periods)
                 if 0 <= t < n
             }
             if budget_terms:
                 p.add_ub_constraint(
                     budget_terms,
-                    float(b.discharge_budget_kwh),
-                    name=f"discharge_budget_{b.name}",
+                    budget_kwh,
+                    name=f"discharge_budget_{b.name}_{budget_index}",
                 )
         # nimbus issue #1417: diagnostic period-0 pin -- see BatteryConfig.
         # period0_pin_net_kw. Equality ROWS rather than bounds, so a pin the

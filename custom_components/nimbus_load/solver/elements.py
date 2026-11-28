@@ -1024,11 +1024,9 @@ class BatteryConfig:
     # Periods in which this battery draws through another charger than its
     # `shared_charger_group`'s, so it is left out of that group's power row.
     off_shared_charger_period_indices: frozenset[int] | None = None
-    # A per-plug discharge budget: across `discharge_budget_period_indices`
-    # this battery delivers at most `discharge_budget_kwh` (one row). Both
-    # set, or neither.
-    discharge_budget_kwh: float | None = None
-    discharge_budget_period_indices: frozenset[int] | None = None
+    # Per-plug discharge budgets: each entry is (periods, kWh), and across
+    # those periods this battery delivers at most that much (one row each).
+    discharge_budgets: tuple[tuple[frozenset[int], float], ...] | None = None
 
     def __post_init__(self) -> None:
         for _field in ("charge_limit_kw_by_period", "discharge_limit_kw_by_period"):
@@ -1040,28 +1038,23 @@ class BatteryConfig:
                 msg = f"{_field} must be non-negative kW figures"
                 raise ValueError(msg)
             object.__setattr__(self, _field, _limits)
-        for _field in (
-            "off_shared_charger_period_indices",
-            "discharge_budget_period_indices",
+        if self.off_shared_charger_period_indices is not None and not isinstance(
+            self.off_shared_charger_period_indices, frozenset
         ):
-            _indices = getattr(self, _field)
-            if _indices is not None and not isinstance(_indices, frozenset):
-                object.__setattr__(self, _field, frozenset(int(i) for i in _indices))
-        if (self.discharge_budget_kwh is None) != (
-            self.discharge_budget_period_indices is None
-        ):
-            msg = (
-                "discharge_budget_kwh and discharge_budget_period_indices must "
-                "both be set together, or both left None"
+            object.__setattr__(
+                self,
+                "off_shared_charger_period_indices",
+                frozenset(int(i) for i in self.off_shared_charger_period_indices),
             )
-            raise ValueError(msg)
-        if self.discharge_budget_kwh is not None and not (
-            self.discharge_budget_kwh >= 0.0
-        ):
-            msg = (
-                f"discharge_budget_kwh ({self.discharge_budget_kwh}) cannot be negative"
+        if self.discharge_budgets is not None:
+            _budgets = tuple(
+                (frozenset(int(i) for i in indices), float(kwh))
+                for indices, kwh in self.discharge_budgets
             )
-            raise ValueError(msg)
+            if not all(kwh >= 0.0 for _indices, kwh in _budgets):
+                msg = "discharge_budgets must be non-negative kWh figures"
+                raise ValueError(msg)
+            object.__setattr__(self, "discharge_budgets", _budgets)
         # nimbus issue #467: accept any iterable of ints (a list
         # comprehension, np.flatnonzero() output, a set) but STORE a
         # frozenset -- this dataclass is frozen=True and therefore

@@ -336,12 +336,25 @@ def test_each_wizard_creates_its_part_with_a_sensible_name():
         if name.startswith("CONF_BATTERY_PARTICIPANT_")
         and any(
             part in name
-            for part in ("_AWAY_", "_RETURN_BY_", "_SESSION_", "_SECOND_", "_PLUGGED_")
+            for part in (
+                "_AWAY_",
+                "_RETURN_BY_",
+                "_CHARGER_CAR_",
+                "_SESSION_",
+                "_SECOND_",
+                "_PLUGGED_",
+            )
         )
     }
-    assert len(model_fields) == 15 and set(ev.MODEL_KEYS) < model_fields
-    assert {key for key, _states in ev.WATCHED_ENTITY_KEYS} - model_fields == {
-        const.CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY
+    assert len(model_fields) == 23 and set(ev.MODEL_KEYS) < model_fields
+    strings = json.loads((root / "strings.json").read_text(encoding="utf-8"))
+    assert set(
+        strings["selector"][const.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_AFTER_SWAP][
+            "options"
+        ]
+    ) == {
+        const.PARTICIPANT_AFTER_SWAP_BOTH,
+        const.PARTICIPANT_AFTER_SWAP_DISCHARGE_ONLY,
     }
     user_step = json.loads((root / "strings.json").read_text(encoding="utf-8"))[
         "config_subentries"

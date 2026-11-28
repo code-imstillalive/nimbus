@@ -36,6 +36,7 @@ from ..const import (
     CONF_BATTERY_PARTICIPANT_AWAY_HOURS,
     CONF_BATTERY_PARTICIPANT_CAPACITY_KWH,
     CONF_BATTERY_PARTICIPANT_CHARGE_LIMIT_ENTITY,
+    CONF_BATTERY_PARTICIPANT_CHARGER_CAR_ENTITY,
     CONF_BATTERY_PARTICIPANT_DEGRADATION_COST_PER_KWH,
     CONF_BATTERY_PARTICIPANT_DEPARTURE_HOUR,
     CONF_BATTERY_PARTICIPANT_EFFICIENCY_PERCENT,
@@ -53,22 +54,31 @@ from ..const import (
     CONF_BATTERY_PARTICIPANT_POWER_SENSOR,
     CONF_BATTERY_PARTICIPANT_RETURN_BY_ENTITY,
     CONF_BATTERY_PARTICIPANT_SALVAGE_VALUE,
+    CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_ABOVE,
+    CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_AFTER_SWAP,
+    CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_CAR_ENTITY,
     CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_ENTITY,
     CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_MAX_CHARGE_KW,
     CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_MAX_DISCHARGE_KW,
     CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_STATES,
     CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_SWAP_HOURS,
     CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_UNTIL_ENTITY,
+    CONF_BATTERY_PARTICIPANT_SESSION_ABOVE,
+    CONF_BATTERY_PARTICIPANT_SESSION_BUDGET_AH,
     CONF_BATTERY_PARTICIPANT_SESSION_BUDGET_KWH,
-    CONF_BATTERY_PARTICIPANT_SESSION_DEAD_BAND_HOURS,
     CONF_BATTERY_PARTICIPANT_SESSION_ENERGY_ENTITY,
     CONF_BATTERY_PARTICIPANT_SESSION_ENTITY,
+    CONF_BATTERY_PARTICIPANT_SESSION_PACK_VOLTAGE,
+    CONF_BATTERY_PARTICIPANT_SESSION_PACK_VOLTAGE_ENTITY,
+    CONF_BATTERY_PARTICIPANT_SESSION_REPLUG_HOURS,
     CONF_BATTERY_PARTICIPANT_SESSION_STATES,
     CONF_BATTERY_PARTICIPANT_SHARED_CHARGER_GROUP,
     CONF_BATTERY_PARTICIPANT_SHARED_CHARGER_MAX_KW,
     CONF_BATTERY_PARTICIPANT_SOC_SENSOR,
     CONF_BATTERY_PARTICIPANT_TRIP_CALENDAR_ENTITY,
     DEFAULT_PARTICIPANT_KWH_PER_100KM,
+    PARTICIPANT_AFTER_SWAP_BOTH,
+    PARTICIPANT_AFTER_SWAP_DISCHARGE_ONLY,
     PARTICIPANT_ASSET_KIND_AUTO,
     PARTICIPANT_ASSET_KIND_STATIONARY,
     PARTICIPANT_ASSET_KIND_VEHICLE,
@@ -141,7 +151,7 @@ _KWH_PER_100KM_SELECTOR = selector.NumberSelector(
 )
 
 # #2652: a length of time in hours (the away hours, the swap hours, the
-# dead band). Two days is far past any of them.
+# replug interval). Two days is far past any of them.
 _HOURS_SELECTOR = selector.NumberSelector(
     selector.NumberSelectorConfig(
         min=0,
@@ -155,6 +165,13 @@ _HOURS_SELECTOR = selector.NumberSelector(
 # timestamp sensor.
 _WHEN_ENTITY_SELECTOR = selector.EntitySelector(
     selector.EntitySelectorConfig(domain=["input_datetime", "sensor"])
+)
+
+# #2652: any plain figure: a threshold in the entity's own unit, Ah, volts.
+_PLAIN_NUMBER_SELECTOR = selector.NumberSelector(
+    selector.NumberSelectorConfig(
+        min=0, step="any", mode=selector.NumberSelectorMode.BOX
+    )
 )
 
 _HOUR_SELECTOR = selector.NumberSelector(
@@ -408,16 +425,35 @@ def _schema(defaults: dict[str, Any], currency: str | None = None) -> vol.Schema
     _state_entity = selector.EntitySelector(
         selector.EntitySelectorConfig(domain=list(AVAILABILITY_DOMAINS))
     )
+    _number_entity = selector.EntitySelector(
+        selector.EntitySelectorConfig(domain=["sensor", "input_number", "number"])
+    )
     for key, field_selector in (
         (CONF_BATTERY_PARTICIPANT_AWAY_HOURS, _HOURS_SELECTOR),
         (CONF_BATTERY_PARTICIPANT_RETURN_BY_ENTITY, _WHEN_ENTITY_SELECTOR),
+        (CONF_BATTERY_PARTICIPANT_CHARGER_CAR_ENTITY, _state_entity),
         (CONF_BATTERY_PARTICIPANT_SESSION_ENTITY, _state_entity),
         (CONF_BATTERY_PARTICIPANT_SESSION_STATES, selector.TextSelector()),
+        (CONF_BATTERY_PARTICIPANT_SESSION_ABOVE, _PLAIN_NUMBER_SELECTOR),
         (CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_ENTITY, _state_entity),
         (CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_STATES, selector.TextSelector()),
+        (CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_ABOVE, _PLAIN_NUMBER_SELECTOR),
+        (CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_CAR_ENTITY, _state_entity),
         (CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_MAX_CHARGE_KW, _KW_SELECTOR),
         (CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_MAX_DISCHARGE_KW, _KW_SELECTOR),
         (CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_SWAP_HOURS, _HOURS_SELECTOR),
+        (
+            CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_AFTER_SWAP,
+            selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[
+                        PARTICIPANT_AFTER_SWAP_BOTH,
+                        PARTICIPANT_AFTER_SWAP_DISCHARGE_ONLY,
+                    ],
+                    translation_key=CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_AFTER_SWAP,
+                )
+            ),
+        ),
         (
             CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_UNTIL_ENTITY,
             _WHEN_ENTITY_SELECTOR,
@@ -425,15 +461,11 @@ def _schema(defaults: dict[str, Any], currency: str | None = None) -> vol.Schema
         (CONF_BATTERY_PARTICIPANT_PLUGGED_ONLY_START, selector.TimeSelector()),
         (CONF_BATTERY_PARTICIPANT_PLUGGED_ONLY_END, selector.TimeSelector()),
         (CONF_BATTERY_PARTICIPANT_SESSION_BUDGET_KWH, _KWH_SELECTOR),
-        (
-            CONF_BATTERY_PARTICIPANT_SESSION_ENERGY_ENTITY,
-            selector.EntitySelector(
-                selector.EntitySelectorConfig(
-                    domain=["sensor", "input_number", "number"]
-                )
-            ),
-        ),
-        (CONF_BATTERY_PARTICIPANT_SESSION_DEAD_BAND_HOURS, _HOURS_SELECTOR),
+        (CONF_BATTERY_PARTICIPANT_SESSION_BUDGET_AH, _PLAIN_NUMBER_SELECTOR),
+        (CONF_BATTERY_PARTICIPANT_SESSION_PACK_VOLTAGE, _PLAIN_NUMBER_SELECTOR),
+        (CONF_BATTERY_PARTICIPANT_SESSION_PACK_VOLTAGE_ENTITY, _number_entity),
+        (CONF_BATTERY_PARTICIPANT_SESSION_ENERGY_ENTITY, _number_entity),
+        (CONF_BATTERY_PARTICIPANT_SESSION_REPLUG_HOURS, _HOURS_SELECTOR),
     ):
         _optional_field(schema_dict, key, defaults.get(key), field_selector)
     return vol.Schema(schema_dict)

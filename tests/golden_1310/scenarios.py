@@ -412,8 +412,7 @@ _ADDED_AFTER_REFERENCE = {
     "charge_limit_kw_by_period": None,
     "discharge_limit_kw_by_period": None,
     "off_shared_charger_period_indices": None,
-    "discharge_budget_kwh": None,
-    "discharge_budget_period_indices": None,
+    "discharge_budgets": None,
 }
 
 

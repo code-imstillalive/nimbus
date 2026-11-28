@@ -178,13 +178,12 @@ def _ev_availability_diagnostics(
             if schedule.window
             else None
         ),
-        "session_budget_kwh": settings.session_budget_kwh,
+        "session_budget_kwh": reading.session_budget_kwh,
         "session_discharged_kwh": reading.session_discharged_kwh,
-        "session_budget_left_kwh": schedule.budget_kwh,
+        "session_budget_left_kwh": schedule.budget_left_kwh,
         "entity_states": {
             entity_id: getattr(hass.states.get(entity_id), "state", None)
-            for key, _states in ev_availability.WATCHED_ENTITY_KEYS
-            if (entity_id := data.get(key))
+            for entity_id, _reader in ev_availability.watch_readers(data)
         },
     }
 

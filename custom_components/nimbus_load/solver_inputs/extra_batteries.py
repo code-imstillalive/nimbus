@@ -290,6 +290,7 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
             CONF_BATTERY_PARTICIPANT_AVAILABLE_STATES,
             CONF_BATTERY_PARTICIPANT_CAPACITY_KWH,
             CONF_BATTERY_PARTICIPANT_CHARGE_LIMIT_ENTITY,
+            CONF_BATTERY_PARTICIPANT_CHARGER_CAR_ENTITY,
             CONF_BATTERY_PARTICIPANT_DEGRADATION_COST_PER_KWH,
             CONF_BATTERY_PARTICIPANT_DEPARTURE_HOUR,
             CONF_BATTERY_PARTICIPANT_EFFICIENCY_PERCENT,
@@ -315,6 +316,7 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
             CONF_BATTERY_PARTICIPANT_AVAILABLE_STATES,
             CONF_BATTERY_PARTICIPANT_CAPACITY_KWH,
             CONF_BATTERY_PARTICIPANT_CHARGE_LIMIT_ENTITY,
+            CONF_BATTERY_PARTICIPANT_CHARGER_CAR_ENTITY,
             CONF_BATTERY_PARTICIPANT_DEGRADATION_COST_PER_KWH,
             CONF_BATTERY_PARTICIPANT_DEPARTURE_HOUR,
             CONF_BATTERY_PARTICIPANT_EFFICIENCY_PERCENT,
@@ -528,7 +530,8 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
         ev_settings = ev_availability.settings_from(data)
         ev_schedule: ev_availability.Schedule | None = None
         ev_starts = (periods.period_starts if periods is not None else None) or []
-        if ev_availability.model_configured(data) or not available:
+        ev_shared_charger = bool(data.get(CONF_BATTERY_PARTICIPANT_CHARGER_CAR_ENTITY))
+        if ev_availability.model_configured(data) or ev_shared_charger or not available:
             ev_reading = ev_availability.read(
                 data,
                 solver_shared.NATIVE.hass.states.get,
@@ -550,9 +553,13 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
                         ev_schedule.state,
                         ev_schedule.main_charger_from,
                         ev_schedule.window,
-                        ev_schedule.budget_kwh,
+                        ev_schedule.budget_left_kwh,
                     )
-            elif ev_starts:
+            else:
+                # The "this car is the one on the charger" entity counts
+                # here too; without it this is the reading above.
+                available = ev_reading.on_charger
+            if ev_schedule is None and not available and ev_starts:
                 cutoff = ev_availability.away_until(
                     ev_settings, ev_reading, ev_starts[0]
                 )
@@ -771,12 +778,7 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
                 "off_shared_charger_period_indices": (
                     ev_schedule.off_shared_charger or None
                 ),
-                "discharge_budget_kwh": ev_schedule.budget_kwh,
-                "discharge_budget_period_indices": (
-                    ev_schedule.budget_periods
-                    if ev_schedule.budget_kwh is not None
-                    else None
-                ),
+                "discharge_budgets": ev_schedule.budgets or None,
             }
         batteries.append(
             elements.BatteryConfig(

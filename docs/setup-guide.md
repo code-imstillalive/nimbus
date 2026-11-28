@@ -1158,14 +1158,18 @@ the car is there, and re-planned otherwise.
 |---|---|
 | Away hours | How long a car that is not available is left alone before the plan counts on it again. Blank: 1 hour |
 | Return-by time | An `input_datetime` helper or timestamp sensor. While the car is not plugged in, the plan counts on it from this time if that is later than the away hours. Plugging in always wins; a past or empty time does nothing |
-| Session running sensor + its states | A charge switch or a charger status sensor (list its states, e.g. `Charging, Discharging`). Plugged in with the session off, the car is left alone for the away hours, then planned as usual |
-| Second charger: on-it sensor + its states | For a car that also uses a slower or charge-only charger. The Availability sensor is for the main charger (the one *Max charge power* and *Max discharge power* describe); this says the car is on the second one |
+| This car is the one on the charger | For two cars that share one charger whose own entities do not say which car is on it: an entity that is on while this car is the one, for example a template binary sensor that matches the charger's reading of the connected car's charge level to this car's. The car then counts as on the charger only while the Availability sensor (if set) and this both say so |
+| Session running sensor + its states, or a reading above | A charge switch, a charger status sensor (list its states, e.g. `Charging, Discharging`), or a power sensor with *Session running: reading above* (0 for any power; the size of the reading counts, so negative power does too). Plugged in with the session off, the car is left alone for the away hours, then planned as usual |
+| Second charger: on-it sensor + its states, or a reading above | For a car that also uses a slower or charge-only charger. The Availability sensor is for the main charger (the one *Max charge power* and *Max discharge power* describe); this says the car is on the second one. A charger with nothing but a power sensor: choose that and set *Second charger: reading above* |
+| Second charger: this car is the one on it | As above, for the second charger. With the on-it sensor both must say so; it also works by itself |
 | Second charger: max charge and discharge power | That charger's own limits. Leave discharge blank for a charge-only charger |
 | Second charger: swap hours | On the second charger, the plan uses its limits for this long, then counts on the main charger again. Blank: 2 hours |
+| Second charger: after the swap hours | *Charge and discharge on the main charger* (blank means this), or *Discharge only on the main charger*: the car keeps charging at the second charger's rate and only its discharge moves to the main charger |
 | Second charger: stays on it until | An `input_datetime` helper or timestamp sensor that keeps the car on the second charger until a later time |
 | Plugged-in-only window: start and end | A daily window in which nobody moves a car, e.g. 22:00 to 06:00. In the current or next one a car has only what it is plugged into now: nothing if it is not plugged in, the second charger's limits if it is on that. Later nights are not restricted. Set both or neither |
-| Discharge budget per plug-in + Discharged this plug-in sensor | For a car that ends a discharge session by itself after so many kWh and needs replugging. The sensor counts what this plug-in has discharged (kWh; Wh and MWh are converted) and must go back to 0 on a replug |
-| Replug dead band | How long a replug is assumed to take. Blank: 1 hour |
+| Discharge budget per plug-in (kWh, or Ah) + Discharged this plug-in sensor | For a car that ends a discharge session by itself after so much energy and needs replugging. Enter the budget in kWh, or in Ah for a car whose limit is in amp-hours (the Ah figure wins). The sensor counts what this plug-in has discharged, in kWh, Wh or MWh, or in Ah or mAh, by its unit, and must go back to 0 on a replug: that is how the plan knows a new plug-in has begun |
+| Pack voltage, or a pack voltage sensor | Converts an Ah budget and an Ah counter to kWh (Ah x V / 1000). The sensor is used while it reads; otherwise the entered figure. With neither, an Ah budget is not applied |
+| Assume a replug every | Blank: the plan never assumes a replug. Set (hours): the plan may count on one more plug-in's budget per interval |
 
 What the plan gives the car in each state:
 
@@ -1176,12 +1180,19 @@ What the plan gives the car in each state:
 | On its second charger | The second charger's limits for the swap hours | The better of the two chargers' limits | The second charger's limits |
 | Not plugged in | Nothing for the away hours, or until the return-by time if later | The better of the two chargers' limits | Nothing |
 
-With a discharge budget, a car on its charger can discharge only what is left
-of this plug-in's budget during the dead band and through the current or next
-plugged-in-only window. After the dead band a replug is assumed, and outside
-the window the car is planned at its own limits again. Once the budget is
-spent (under 0.1 kWh left) that is nothing, and the dead band keeps moving out
-until the car is replugged.
+With a discharge budget, the plan never counts on more than the car can
+deliver without someone replugging it:
+
+- **No replug interval (the default).** A car on its charger has what is left
+  of this plug-in for the whole plan. Spent (under 0.1 kWh left), it discharges
+  nothing until its counter goes back to 0. A car that is away or on its second
+  charger gets one plug-in's budget from when it is planned back.
+- **With *Assume a replug every* set.** What is left covers the first interval
+  and the current or next plugged-in-only window. Each later interval gets one
+  plug-in's budget at most, so a three-hour evening window with a 45-minute
+  interval is planned at four plug-ins, not at the charger's full power. Spent,
+  the first interval is nothing, and it keeps moving out until the car is
+  really replugged.
 
 While a car is on its second charger it is left out of its *Shared charger
 group*'s power limit, so one car can charge on each charger at once.
@@ -1192,8 +1203,8 @@ Limits of this model:
   the car can be moved, the shared charger's limit applies to it again, so two
   cars are not planned on the main and the second charger at once that far
   ahead.
-- After the dead band the plan assumes a replug with no budget; it does not
-  count sessions ahead.
+- Which car is on a shared charger is read from the entity you give it; Nimbus
+  does not work it out from the charger's own readings.
 - The daily quality score's best-possible plan does not apply these fields
   yet, so it can assume more of a car than the live plan did.
 

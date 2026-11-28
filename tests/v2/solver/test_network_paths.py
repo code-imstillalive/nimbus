@@ -1009,13 +1009,72 @@ def test_one_charger_never_charges_one_member_from_another():
 
     # test_a_per_plug_budget_is_shared_by_its_periods: 6 kWh across the three
     # dear periods it names, where the free car delivers far more; the
-    # periods after them are not held. The row is named for its battery.
-    budget = _swing_plan(
-        _car(discharge_budget_kwh=6.0, discharge_budget_period_indices=[5, 6, 7, 99])
-    )
+    # periods after them are not held. Each row is named for its battery.
+    budget = _swing_plan(_car(discharge_budgets=[([5, 6, 7, 99], 6.0), ([8], 3.0)]))
     assert budget.status == "optimal"
     (b,) = budget.batteries
     assert float(free.batteries[0].discharge_kw[5:8].sum()) > 6.0 + 1e-6
     assert float(b.discharge_kw[5:8].sum()) == pytest.approx(6.0, abs=1e-6)
-    assert float(b.discharge_kw[8:].sum()) > 0.0
-    assert "discharge_budget_ev" in budget.duals
+    assert float(b.discharge_kw[8]) == pytest.approx(3.0, abs=1e-6)
+    assert float(b.discharge_kw[9]) == pytest.approx(10.0, abs=1e-6)
+    assert {"discharge_budget_ev_0", "discharge_budget_ev_1"} <= set(budget.duals)
+
+    # test_a_bonus_window_with_no_replug_plans_one_plug_in_at_most (Mark
+    # Purcell, #2652: the plan once counted on far more in the bonus than one
+    # plug-in can give). 16:00, a dear 17:00-20:00 window, a 10 kW car with a
+    # 4.8 kWh per-plug budget, built by the model itself. With no replug
+    # assumed the whole plan discharges what is left of this plug-in and no
+    # more; an hour later with it spent and no replug, nothing; and with a
+    # replug assumed every hour, each hour of the window still holds one
+    # plug-in at most.
+    from datetime import timedelta
+
+    from solver_inputs import ev_availability as ev
+
+    starts = [
+        datetime(2026, 9, 8, 16, tzinfo=UTC) + timedelta(hours=h) for h in range(6)
+    ]
+    bonus = np.array([0.10, 0.60, 0.60, 0.60, 0.10, 0.10])
+
+    def _bonus_plan(used_kwh=None, replug_hours=None, budget_kwh=4.8):
+        scheduled = ev.schedule(
+            ev.Settings(10.0, 10.0, replug_hours=replug_hours),
+            ev.Reading(
+                on_charger=True,
+                session_budget_kwh=budget_kwh,
+                session_discharged_kwh=used_kwh,
+            ),
+            starts,
+        )
+        car = _car(
+            charge_limit_kw_by_period=scheduled.charge_kw,
+            discharge_limit_kw_by_period=scheduled.discharge_kw,
+            discharge_budgets=scheduled.budgets or None,
+        )
+        plan = build_plan(
+            periods=PeriodGrid(np.ones(6)),
+            grid=GridConfig(
+                import_price=bonus,
+                export_price=bonus - 0.02,
+                import_limit_kw=200.0,
+                export_limit_kw=200.0,
+            ),
+            batteries=[car],
+            solar=SolarConfig(forecast_kw=np.zeros(6)),
+            loads=[LoadConfig(name="house", forecast_kw=np.ones(6))],
+        )
+        assert plan.status == "optimal"
+        return plan.batteries[0].discharge_kw
+
+    unlimited = _bonus_plan(budget_kwh=None)
+    assert float(unlimited[1:4].sum()) > 3 * 4.8
+    assert float(_bonus_plan(used_kwh=0.0).sum()) == pytest.approx(4.8, abs=1e-6)
+    assert float(_bonus_plan(used_kwh=1.8).sum()) == pytest.approx(3.0, abs=1e-6)
+    assert float(_bonus_plan(used_kwh=4.8).sum()) == pytest.approx(0.0, abs=1e-9)
+    hourly = _bonus_plan(used_kwh=1.8, replug_hours=1.0)
+    assert float(hourly[0]) <= 3.0 + 1e-6
+    assert (hourly[1:4] <= 4.8 + 1e-6).all()
+    assert float(hourly[1:4].sum()) == pytest.approx(3 * 4.8, abs=1e-6)
+    spent = _bonus_plan(used_kwh=4.8, replug_hours=1.0)
+    assert float(spent[0]) == pytest.approx(0.0, abs=1e-9)
+    assert (spent[1:4] <= 4.8 + 1e-6).all()

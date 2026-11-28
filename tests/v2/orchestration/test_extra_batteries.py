@@ -189,7 +189,7 @@ def test_an_away_participant_outside_its_range_is_not_warned_about(site, caplog)
     night = _periods(20, 30, tz=local)
     tonight = set(range(2, 10))
 
-    def build(fields, periods=night, **states):
+    def build(fields, periods=night, units=None, **states):
         site.subentries.clear()
         site.states.clear()
         site.add(
@@ -204,6 +204,8 @@ def test_an_away_participant_outside_its_range_is_not_warned_about(site, caplog)
         for entity_id, value in states.items():
             domain, _, name = entity_id.partition("__")
             site.state(f"{domain}.{name}", value)
+        for entity_id, unit in (units or {}).items():
+            site.states[entity_id].attributes["unit_of_measurement"] = unit
         (b,) = eb.build_extra_batteries(periods)
         return b
 
@@ -253,7 +255,7 @@ def test_an_away_participant_outside_its_range_is_not_warned_about(site, caplog)
         assert (b.charge_limit_kw_by_period[t], b.discharge_limit_kw_by_period[t]) == (
             want
         )
-    assert b.discharge_budget_kwh is None
+    assert b.discharge_budgets is None
     # A stays-until time later than the swap hours keeps it there.
     b = build(
         {
@@ -301,30 +303,158 @@ def test_an_away_participant_outside_its_range_is_not_warned_about(site, caplog)
     b = build(session, binary_sensor__ev_home="on", switch__dc_charge="on")
     assert set(b.charge_limit_kw_by_period) == {11.0}
 
-    # test_a_per_plug_budget_holds_what_is_left_until_a_replug: what is left
-    # is shared by the dead band (1 h) and tonight's window; spent (under
-    # 0.1 kWh left), those periods discharge nothing and there is no row.
+    # test_a_per_plug_budget_holds_what_is_left_until_a_real_replug: with
+    # no replug interval the plan never assumes one, so what is left of this
+    # plug-in is all the car discharges in the whole plan; spent (under
+    # 0.1 kWh left), that is nothing.
     budget = {
         "battery_participant_session_budget_kwh": 4.8,
         "battery_participant_session_energy_entity": "sensor.dc_session",
         "battery_participant_plugged_only_start": "22:00",
         "battery_participant_plugged_only_end": "06:00",
     }
+    everything = frozenset(range(len(night.hours)))
     b = build(budget, binary_sensor__ev_home="on", sensor__dc_session="1.8")
-    assert b.discharge_budget_kwh == pytest.approx(3.0)
-    assert b.discharge_budget_period_indices == {0} | tonight
+    assert b.discharge_budgets == ((everything, pytest.approx(3.0)),)
     assert set(b.discharge_limit_kw_by_period) == {11.0}
     b = build(budget, binary_sensor__ev_home="on", sensor__dc_session="unavailable")
-    assert b.discharge_budget_kwh == pytest.approx(4.8)  # unreadable: none used
+    assert b.discharge_budgets == ((everything, 4.8),)  # unreadable: none used
     b = build(budget, binary_sensor__ev_home="on", sensor__dc_session="4.75")
-    assert b.discharge_budget_kwh is None and b.discharge_budget_period_indices is None
+    assert b.discharge_budgets is None
+    assert set(b.discharge_limit_kw_by_period) == {0.0}
+    assert set(b.charge_limit_kw_by_period) == {11.0}
+    # A car that is away gets one fresh plug-in from when it is planned back.
+    b = build(budget, binary_sensor__ev_home="off", sensor__dc_session="1.8")
+    assert b.discharge_budgets == ((everything - {0}, 4.8),)
+
+    # test_a_replug_interval_gives_one_budget_per_interval_never_open_power:
+    # what is left covers the first hour and tonight's window; each later
+    # hour gets one plug-in's budget at most. Spent, the first hour and
+    # tonight discharge nothing and the later hours keep their one budget.
+    hourly = {**budget, "battery_participant_session_replug_hours": 1}
+    b = build(hourly, binary_sensor__ev_home="on", sensor__dc_session="1.8")
+    first, *later = b.discharge_budgets
+    assert first == ({0} | tonight, pytest.approx(3.0))
+    assert [kwh for _periods_, kwh in later] == [4.8] * len(later)
+    assert all(len(periods_) == 1 for periods_, _kwh in later)
+    assert frozenset().union(*(p for p, _kwh in later)) == everything - first[0]
+    b = build(hourly, binary_sensor__ev_home="on", sensor__dc_session="4.8")
+    assert len(b.discharge_budgets) == len(later)
     for t in range(len(night.hours)):
         want = 0.0 if t == 0 or t in tonight else 11.0
         assert b.discharge_limit_kw_by_period[t] == want
-    assert set(b.charge_limit_kw_by_period) == {11.0}
-    # A car that is away has no plug-in, so no budget row.
-    b = build(budget, binary_sensor__ev_home="off", sensor__dc_session="1.8")
-    assert b.discharge_budget_kwh is None
+
+    # test_an_ah_budget_is_converted_at_the_pack_voltage (Mark Purcell: the
+    # car's limit is in Ah): 14.2 Ah at 338 V is 4.8 kWh, 7.1 Ah used leaves
+    # half; a voltage sensor wins over the entered figure; with no voltage
+    # there is no budget.
+    amp_hours = {
+        "battery_participant_session_budget_ah": 14.2,
+        "battery_participant_session_budget_kwh": 99.0,  # the Ah figure wins
+        "battery_participant_session_pack_voltage": 338.0,
+        "battery_participant_session_energy_entity": "sensor.dc_ah",
+    }
+    ah = {"sensor.dc_ah": "Ah"}
+    b = build(amp_hours, units=ah, binary_sensor__ev_home="on", sensor__dc_ah="7.1")
+    ((_all, left),) = b.discharge_budgets
+    assert left == pytest.approx(7.1 * 338.0 / 1000.0)
+    b = build(
+        {
+            **amp_hours,
+            "battery_participant_session_pack_voltage_entity": "sensor.pack_v",
+        },
+        units=ah,
+        binary_sensor__ev_home="on",
+        sensor__dc_ah="0",
+        sensor__pack_v="352",
+    )
+    assert b.discharge_budgets[0][1] == pytest.approx(14.2 * 352.0 / 1000.0)
+    no_volts = dict(amp_hours)
+    del no_volts["battery_participant_session_pack_voltage"]
+    b = build(no_volts, units=ah, binary_sensor__ev_home="on", sensor__dc_ah="7.1")
+    assert b.discharge_budgets is None
+    assert set(b.discharge_limit_kw_by_period) == {11.0}
+
+    # test_which_car_is_on_a_shared_charger_is_the_installers_entity (Mark
+    # Purcell: the charger says it is occupied, not by which car): the car is
+    # on the charger only while the charger's entity and "this car is the
+    # one" both say so, with or without the rest of the model.
+    mine = {"battery_participant_charger_car_entity": "binary_sensor.is_this_car"}
+    b = build(mine, binary_sensor__ev_home="on", binary_sensor__is_this_car="off")
+    assert (b.available, b.unavailable_until_period_index) == (False, 1)
+    b = build(mine, binary_sensor__ev_home="on", binary_sensor__is_this_car="on")
+    assert b.available and b.unavailable_until_period_index is None
+    b = build(mine, binary_sensor__ev_home="off", binary_sensor__is_this_car="on")
+    assert not b.available
+    b = build(
+        {**mine, **session},
+        binary_sensor__ev_home="on",
+        binary_sensor__is_this_car="off",
+        switch__dc_charge="on",
+    )
+    assert b.charge_limit_kw_by_period[:3] == (0.0, 0.0, 11.0)  # not plugged in
+
+    # test_a_power_reading_above_a_threshold_says_running_or_on_it (Mark
+    # Purcell: the second charger has only its power): by size, so a
+    # negative reading counts; unreadable is a no.
+    by_power = {
+        "battery_participant_session_entity": "sensor.dc_power",
+        "battery_participant_session_above": 0.5,
+    }
+    for reading, running in (("-3.2", True), ("0.2", False), ("unavailable", False)):
+        b = build(by_power, binary_sensor__ev_home="on", sensor__dc_power=reading)
+        assert (b.charge_limit_kw_by_period[0] == 11.0) is running, reading
+    ac_power = {
+        "battery_participant_second_charger_entity": "sensor.ac_power",
+        "battery_participant_second_charger_above": 0,
+        "battery_participant_second_charger_max_charge_kw": 7.0,
+        "battery_participant_second_charger_car_entity": "binary_sensor.on_ac",
+    }
+    b = build(
+        ac_power,
+        binary_sensor__ev_home="off",
+        sensor__ac_power="6.9",
+        binary_sensor__on_ac="on",
+    )
+    assert b.off_shared_charger_period_indices == {0, 1}
+    b = build(
+        ac_power,
+        binary_sensor__ev_home="off",
+        sensor__ac_power="6.9",
+        binary_sensor__on_ac="off",  # the other car is the one charging
+    )
+    assert b.off_shared_charger_period_indices is None
+    assert b.charge_limit_kw_by_period[0] == 0.0
+
+    # test_after_the_swap_hours_is_both_ways_or_discharge_only (Mark Purcell:
+    # configurable until the default is confirmed): discharge only keeps
+    # charging at the second charger's rate.
+    b = build(
+        {
+            **ac_power,
+            "battery_participant_second_charger_after_swap": "discharge_only",
+        },
+        binary_sensor__ev_home="off",
+        sensor__ac_power="6.9",
+        binary_sensor__on_ac="on",
+    )
+    assert (b.charge_limit_kw_by_period[2], b.discharge_limit_kw_by_period[2]) == (
+        7.0,
+        11.0,
+    )
+    b = build(
+        {
+            **ac_power,
+            "battery_participant_second_charger_after_swap": "charge_and_discharge",
+        },
+        binary_sensor__ev_home="off",
+        sensor__ac_power="6.9",
+        binary_sensor__on_ac="on",
+    )
+    assert (b.charge_limit_kw_by_period[2], b.discharge_limit_kw_by_period[2]) == (
+        11.0,
+        11.0,
+    )
 
     # test_the_window_is_the_current_or_the_next_one_only
     from datetime import datetime as _dt
@@ -352,8 +482,15 @@ def test_an_away_participant_outside_its_range_is_not_warned_about(site, caplog)
     assert ev.parse_time("25:00") is None
     # A session counter in Wh is read as kWh.
     counter = SimpleNamespace(state="1800", attributes={"unit_of_measurement": "Wh"})
-    assert ev._energy_kwh(counter) == pytest.approx(1.8)
-    assert ev._energy_kwh(SimpleNamespace(state="nan", attributes={})) is None
+    wh = {
+        "battery_participant_session_budget_kwh": 4.8,
+        "battery_participant_session_energy_entity": "sensor.wh",
+    }
+    assert ev.read(wh, {"sensor.wh": counter}.get, now).session_discharged_kwh == (
+        pytest.approx(1.8)
+    )
+    counter.state = "nan"
+    assert ev.read(wh, {"sensor.wh": counter}.get, now).session_discharged_kwh is None
     assert ev.schedule(ev.Settings(11.0, 11.0), ev.Reading(True), []).charge_kw == ()
     assert ev.settings_from({"battery_participant_away_hours": "x"}).away_hours == 1.0
     assert not ev.model_configured({"battery_participant_away_hours": 3})
