@@ -8,6 +8,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **Extreme-event scenarios for the Solver** (#2657, part of #2650). `solver/scenarios.py` injects five synthetic events into the reference household's day and checks what the plan does in each: baseline (S0), minimum system load at -28 c with high solar (no export, battery full by the end, S1), a morning and an evening lack-of-reserve event at 100-230 c (no import, S2/S3), and a 1500 c spike (no import, export at what the battery allows, S4). It runs in CI and can be run after any tuning or Solver change.
+
 ## [0.119.0] - 2026-11-29
 
 **Nimbus can forecast your solar itself, from free weather models, and shows the weather with it.**
