@@ -9,8 +9,9 @@ must do during it:
 - S0 baseline: no event; no import and export in the same period, SoC within bounds.
 - S1 minimum system load: import and export at -28 c from 10:00 to 14:00 with solar
   1.6x; no export in the window and the battery full by its end.
-- S2 lack of reserve, morning: 100-230 c from 06:00 to 09:00; no import in the window.
-- S3 lack of reserve, evening: 230 c from 17:00 to 20:00; no import in the window.
+- S2 lack of reserve, morning, and S3 lack of reserve, evening: the golden rules' own
+  event, 230 c import / 200 c export, for one period (one hour on the hourly reference
+  day; the rules' event is 30 minutes); no import in it.
 - S4 price spike: 1500 c at 18:00; export at what the battery, solar and limits allow,
   and no import, in that period.
 
@@ -51,6 +52,9 @@ class Scenario:
     import_price: list[float] | float | None = None
     export_price: list[float] | float | None = None
     solar_scale: float = 1.0
+    #: True: import pays the event's wholesale price plus NETWORK_KW_PRICE. False: the
+    #: event states its own import and export prices (the golden rules' S2/S3 pair).
+    add_network: bool = True
     checks: tuple[str, ...] = field(default_factory=tuple)
 
 
@@ -68,20 +72,22 @@ SCENARIOS: tuple[Scenario, ...] = (
     ),
     Scenario(
         "S2",
-        "Lack of reserve, morning: 100-230 c, 06:00-09:00",
-        6,
-        9,
-        [1.00, 2.30, 1.50],
-        [1.00, 2.30, 1.50],
+        "Lack of reserve, morning: 230 c import / 200 c export, 07:00-08:00",
+        7,
+        8,
+        2.30,
+        2.00,
+        add_network=False,
         checks=("invariants", "no_import"),
     ),
     Scenario(
         "S3",
-        "Lack of reserve, evening: 230 c, 17:00-20:00",
-        17,
-        20,
+        "Lack of reserve, evening: 230 c import / 200 c export, 18:00-19:00",
+        18,
+        19,
         2.30,
-        2.30,
+        2.00,
+        add_network=False,
         checks=("invariants", "no_import"),
     ),
     Scenario(
@@ -119,7 +125,8 @@ def solve(scenario: Scenario, site: dict | None = None):
             scenario.end,
             None
             if scenario.import_price is None
-            else np.asarray(scenario.import_price, dtype=float) + NETWORK_KW_PRICE,
+            else np.asarray(scenario.import_price, dtype=float)
+            + (NETWORK_KW_PRICE if scenario.add_network else 0.0),
         ),
         export_price=_inject(
             grid.export_price, scenario.start, scenario.end, scenario.export_price

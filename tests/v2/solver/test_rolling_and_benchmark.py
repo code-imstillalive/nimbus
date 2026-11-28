@@ -104,18 +104,9 @@ def test_each_tick_dispatches_its_plans_first_period_and_the_next_starts_from_th
 
     outcome = run_scenarios()
     assert set(outcome) == {s.key for s in SCENARIOS} == {"S0", "S1", "S2", "S3", "S4"}
-    # S2 is a known, named deviation from the golden rules' "no import during a
-    # lack-of-reserve event": with the battery's energy the limit, Nimbus buys
-    # 0.71 kWh at 06:00 (1.15) to sell that much more at 08:00 (1.50), which pays
-    # even after losses. Whether Nimbus should forbid import in such an event is
-    # Mark's decision on #2657; until then this pins today's behaviour.
-    assert outcome == {
-        "S0": [],
-        "S1": [],
-        "S2": ["S2: imports 0.71 kW during the event"],
-        "S3": [],
-        "S4": [],
-    }, outcome
+    # Every scenario behaves on price alone, with S2/S3 as the golden rules state
+    # the event (Mark Purcell, #2657, 29 Nov): no extra rule needed.
+    assert outcome == {k: [] for k in outcome}, outcome
 
     # test_an_infeasible_tick_repeats_the_last_dispatch_and_the_loop_goes_on
     _solver_lp._lex_calibration_failed_until = 0.0
