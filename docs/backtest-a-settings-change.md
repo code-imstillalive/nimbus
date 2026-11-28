@@ -54,5 +54,5 @@ replayed with what actually happened, so this method cannot see them.
 
 Each day is planned with perfect knowledge of that day, starting at 50 % SoC; the
 home battery only. It answers "would this setting have done better on my days", not
-"how will it do with tomorrow's forecast". Keep the result with the change: the
-[settings history](settings-history.md) records when it was made.
+"how will it do with tomorrow's forecast". Keep the result with the change: Nimbus's
+settings history (#2656) records when it was made.

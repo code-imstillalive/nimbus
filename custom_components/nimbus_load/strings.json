@@ -924,7 +924,7 @@
       "fields": {
         "changes": {
           "name": "Changes",
-          "description": "The proposed settings by key, e.g. {\"solver_discharge_cost\": 0.05}."
+          "description": "The proposed settings by key, for example solver_discharge_cost: 0.05."
         },
         "days": {
           "name": "Days",
