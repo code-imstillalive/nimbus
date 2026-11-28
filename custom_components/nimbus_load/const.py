@@ -513,6 +513,68 @@ CONF_BATTERY_PARTICIPANT_SHARED_CHARGER_MAX_KW: Final = (
     "battery_participant_shared_charger_max_kw"
 )
 
+# #2652: charger-aware availability that rolls with the clock. All optional;
+# a participant that sets none of them is planned as before. The model, and
+# what each setting does, is in solver_inputs/ev_availability.py.
+#
+# How long a car that is not plugged in (or is plugged in with its session
+# off) is held out of the plan before it is planned back. Was a fixed 1 hour.
+CONF_BATTERY_PARTICIPANT_AWAY_HOURS: Final = "battery_participant_away_hours"
+DEFAULT_PARTICIPANT_AWAY_HOURS: Final = 1.0
+# An input_datetime or timestamp sensor: while the car is not plugged in it
+# is planned back at this time, if that is later than the away hours.
+CONF_BATTERY_PARTICIPANT_RETURN_BY_ENTITY: Final = (
+    "battery_participant_return_by_entity"
+)
+# An entity that says a charge or discharge session is running on the main
+# charger (a charge switch, a charger status), and its "running" states.
+CONF_BATTERY_PARTICIPANT_SESSION_ENTITY: Final = "battery_participant_session_entity"
+CONF_BATTERY_PARTICIPANT_SESSION_STATES: Final = "battery_participant_session_states"
+# A second, slower or charge-only charger this car also uses: the entity that
+# says the car is on it, that entity's "on it" states, the charger's own
+# limits, and how long before the plan may assume the car is moved to its
+# main charger (or an entity giving a later time).
+CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_ENTITY: Final = (
+    "battery_participant_second_charger_entity"
+)
+CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_STATES: Final = (
+    "battery_participant_second_charger_states"
+)
+CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_MAX_CHARGE_KW: Final = (
+    "battery_participant_second_charger_max_charge_kw"
+)
+CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_MAX_DISCHARGE_KW: Final = (
+    "battery_participant_second_charger_max_discharge_kw"
+)
+CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_SWAP_HOURS: Final = (
+    "battery_participant_second_charger_swap_hours"
+)
+DEFAULT_PARTICIPANT_SWAP_HOURS: Final = 2.0
+CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_UNTIL_ENTITY: Final = (
+    "battery_participant_second_charger_until_entity"
+)
+# A daily window (local times of day) in whose current or next occurrence a
+# car has only what it is plugged into now. Both set, or neither.
+CONF_BATTERY_PARTICIPANT_PLUGGED_ONLY_START: Final = (
+    "battery_participant_plugged_only_start"
+)
+CONF_BATTERY_PARTICIPANT_PLUGGED_ONLY_END: Final = (
+    "battery_participant_plugged_only_end"
+)
+# A per-plug discharge budget: the most the car discharges per plug-in (kWh),
+# the entity counting what this plug-in has discharged, and how long a replug
+# is assumed to take once it is spent.
+CONF_BATTERY_PARTICIPANT_SESSION_BUDGET_KWH: Final = (
+    "battery_participant_session_budget_kwh"
+)
+CONF_BATTERY_PARTICIPANT_SESSION_ENERGY_ENTITY: Final = (
+    "battery_participant_session_energy_entity"
+)
+CONF_BATTERY_PARTICIPANT_SESSION_DEAD_BAND_HOURS: Final = (
+    "battery_participant_session_dead_band_hours"
+)
+DEFAULT_PARTICIPANT_SESSION_DEAD_BAND_HOURS: Final = 1.0
+
 # 2026-09-03: a real household was guided to add a temperature/humidity
 # Power Signal using SIGNAL_ROLE_OTHER, since no dedicated role existed --
 # NimbusForecastSensor unconditionally builds every power-signal subentry

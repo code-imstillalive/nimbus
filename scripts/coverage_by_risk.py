@@ -88,6 +88,7 @@ RISK_TIERS: list[tuple[str, str, int]] = [
     ("solver_inputs/battery_soc.py", "batteries and loads", 1),
     ("solver_inputs/battery_participants.py", "batteries and loads", 1),
     ("solver_inputs/extra_batteries.py", "batteries and loads", 1),
+    ("solver_inputs/ev_availability.py", "batteries and loads", 1),
     ("solver_inputs/controllable_loads.py", "batteries and loads", 1),
     ("solver_inputs/controllable_load_history.py", "batteries and loads", 1),
     ("solver_inputs/calendar_trips.py", "batteries and loads", 1),

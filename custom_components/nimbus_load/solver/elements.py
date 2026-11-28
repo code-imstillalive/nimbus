@@ -1009,7 +1009,59 @@ class BatteryConfig:
     charge_by_kwh: float = 0.0
     charge_by_period_indices: frozenset[int] | None = None
 
+    # #2652: a vehicle's availability by period, from where it is plugged in
+    # now (solver_inputs/ev_availability.py). All None (the default) changes
+    # nothing.
+    #
+    # Per-period ceilings under max_charge_kw / max_discharge_kw: period t may
+    # charge at most charge_limit_kw_by_period[t] (and likewise discharge).
+    # A car on a slower charger carries that charger's limits until it can be
+    # moved; a car that is away carries 0. Periods past the tuple's end are
+    # not limited. Unlike `unavailable_period_indices`, each direction has
+    # its own limit.
+    charge_limit_kw_by_period: tuple[float, ...] | None = None
+    discharge_limit_kw_by_period: tuple[float, ...] | None = None
+    # Periods in which this battery draws through another charger than its
+    # `shared_charger_group`'s, so it is left out of that group's power row.
+    off_shared_charger_period_indices: frozenset[int] | None = None
+    # A per-plug discharge budget: across `discharge_budget_period_indices`
+    # this battery delivers at most `discharge_budget_kwh` (one row). Both
+    # set, or neither.
+    discharge_budget_kwh: float | None = None
+    discharge_budget_period_indices: frozenset[int] | None = None
+
     def __post_init__(self) -> None:
+        for _field in ("charge_limit_kw_by_period", "discharge_limit_kw_by_period"):
+            _limits = getattr(self, _field)
+            if _limits is None:
+                continue
+            _limits = tuple(float(v) for v in _limits)
+            if not all(v >= 0.0 for v in _limits):
+                msg = f"{_field} must be non-negative kW figures"
+                raise ValueError(msg)
+            object.__setattr__(self, _field, _limits)
+        for _field in (
+            "off_shared_charger_period_indices",
+            "discharge_budget_period_indices",
+        ):
+            _indices = getattr(self, _field)
+            if _indices is not None and not isinstance(_indices, frozenset):
+                object.__setattr__(self, _field, frozenset(int(i) for i in _indices))
+        if (self.discharge_budget_kwh is None) != (
+            self.discharge_budget_period_indices is None
+        ):
+            msg = (
+                "discharge_budget_kwh and discharge_budget_period_indices must "
+                "both be set together, or both left None"
+            )
+            raise ValueError(msg)
+        if self.discharge_budget_kwh is not None and not (
+            self.discharge_budget_kwh >= 0.0
+        ):
+            msg = (
+                f"discharge_budget_kwh ({self.discharge_budget_kwh}) cannot be negative"
+            )
+            raise ValueError(msg)
         # nimbus issue #467: accept any iterable of ints (a list
         # comprehension, np.flatnonzero() output, a set) but STORE a
         # frozenset -- this dataclass is frozen=True and therefore

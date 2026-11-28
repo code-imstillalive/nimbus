@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -322,6 +323,33 @@ def test_each_wizard_creates_its_part_with_a_sensible_name():
         assert '"battery_participant_available_states"' in (root / name).read_text(
             encoding="utf-8"
         )
+
+    # test_the_charger_model_fields_are_on_the_form_with_a_label_and_help
+    # (#2652): every setting the model reads is offered, optional, and
+    # labelled; nothing is pre-filled, so a blank form turns nothing on.
+    ev = importlib.import_module(
+        "custom_components.nimbus_load.solver_inputs.ev_availability"
+    )
+    model_fields = {
+        value
+        for name, value in vars(const).items()
+        if name.startswith("CONF_BATTERY_PARTICIPANT_")
+        and any(
+            part in name
+            for part in ("_AWAY_", "_RETURN_BY_", "_SESSION_", "_SECOND_", "_PLUGGED_")
+        )
+    }
+    assert len(model_fields) == 15 and set(ev.MODEL_KEYS) < model_fields
+    assert {key for key, _states in ev.WATCHED_ENTITY_KEYS} - model_fields == {
+        const.CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY
+    }
+    user_step = json.loads((root / "strings.json").read_text(encoding="utf-8"))[
+        "config_subentries"
+    ]["battery_participant"]["step"]["user"]
+    for key in model_fields:
+        assert not isinstance(fields[key], vol.Required), key
+        assert user_step["data"][key].strip() and user_step["data_description"][key]
+    assert not ev.model_configured(schema(dict(PARTICIPANT)))
 
 
 @pytest.mark.parametrize(

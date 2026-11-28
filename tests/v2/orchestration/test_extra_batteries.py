@@ -183,6 +183,181 @@ def test_an_away_participant_outside_its_range_is_not_warned_about(site, caplog)
         eb.build_extra_batteries()
     assert "configured floor/ceiling" not in caplog.text
 
+    # --- #2652: availability that follows the charger and the clock --------
+    local = sw.LOCAL_TZ
+    # 20:00 local, hourly: periods 2 to 9 start in tonight's 22:00-06:00.
+    night = _periods(20, 30, tz=local)
+    tonight = set(range(2, 10))
+
+    def build(fields, periods=night, **states):
+        site.subentries.clear()
+        site.states.clear()
+        site.add(
+            "ev",
+            {
+                **EV,
+                "battery_participant_available_entity": "binary_sensor.ev_home",
+                **fields,
+            },
+        )
+        site.state("sensor.ev_soc", "55.0")
+        for entity_id, value in states.items():
+            domain, _, name = entity_id.partition("__")
+            site.state(f"{domain}.{name}", value)
+        (b,) = eb.build_extra_batteries(periods)
+        return b
+
+    # test_the_away_hour_is_a_setting_and_a_return_time_moves_it_out: with
+    # none of the model's fields the gate is the old prefix, 1 hour unless
+    # set, and a later "return by" wins; a past one does not.
+    b = build({}, binary_sensor__ev_home="off")
+    assert (b.available, b.unavailable_until_period_index) == (False, 1)
+    assert b.charge_limit_kw_by_period is None
+    b = build({"battery_participant_away_hours": 3}, binary_sensor__ev_home="off")
+    assert b.unavailable_until_period_index == 3
+    back = {"battery_participant_return_by_entity": "input_datetime.ev_back"}
+    b = build(
+        back,
+        binary_sensor__ev_home="off",
+        input_datetime__ev_back="2026-09-09 01:30:00",
+    )
+    assert b.unavailable_until_period_index == 6
+    b = build(
+        back,
+        binary_sensor__ev_home="off",
+        input_datetime__ev_back="2026-09-08 09:00:00",
+    )
+    assert b.unavailable_until_period_index == 1
+    b = build(back, binary_sensor__ev_home="on", input_datetime__ev_back="unknown")
+    assert b.available and b.unavailable_until_period_index is None
+    b = build(back, periods=None, binary_sensor__ev_home="off")
+    assert (b.available, b.unavailable_until_period_index) == (False, None)
+
+    # test_a_car_on_its_second_charger_has_that_chargers_limits_until_swapped:
+    # 7 kW charge-only for the 2 swap hours and through tonight's window,
+    # then the better of the two chargers; off the shared charger meanwhile.
+    second = {
+        "battery_participant_second_charger_entity": "sensor.ac_status",
+        "battery_participant_second_charger_states": "Charging, Connected",
+        "battery_participant_second_charger_max_charge_kw": 7.0,
+        "battery_participant_plugged_only_start": "22:00:00",
+        "battery_participant_plugged_only_end": "06:00:00",
+    }
+    b = build(second, binary_sensor__ev_home="off", sensor__ac_status="connected")
+    on_second = {0, 1} | tonight
+    assert b.available and b.unavailable_until_period_index is None
+    assert (b.max_charge_kw, b.max_discharge_kw) == (11.0, 11.0)
+    assert b.off_shared_charger_period_indices == on_second
+    for t in range(len(night.hours)):
+        want = (7.0, 0.0) if t in on_second else (11.0, 11.0)
+        assert (b.charge_limit_kw_by_period[t], b.discharge_limit_kw_by_period[t]) == (
+            want
+        )
+    assert b.discharge_budget_kwh is None
+    # A stays-until time later than the swap hours keeps it there.
+    b = build(
+        {
+            **second,
+            "battery_participant_second_charger_swap_hours": 0.5,
+            "battery_participant_second_charger_until_entity": "input_datetime.ac",
+            "battery_participant_plugged_only_start": None,
+        },
+        binary_sensor__ev_home="off",
+        sensor__ac_status="Charging",
+        input_datetime__ac="2026-09-08 23:00:00",
+    )
+    assert b.off_shared_charger_period_indices == {0, 1, 2}
+    # A second charger faster than the main one lifts the battery's ceiling.
+    b = build(
+        {**second, "battery_participant_second_charger_max_charge_kw": 22.0},
+        binary_sensor__ev_home="on",
+        sensor__ac_status="Faulted",
+    )
+    assert b.max_charge_kw == 22.0 and set(b.charge_limit_kw_by_period) == {11.0}
+    assert b.off_shared_charger_period_indices is None
+
+    # test_a_car_that_is_not_plugged_in_has_nothing_tonight: nothing for the
+    # away hour and in the current or next window; later nights are free.
+    b = build(second, binary_sensor__ev_home="off", sensor__ac_status="Available")
+    for t in range(len(night.hours)):
+        want = (0.0, 0.0) if t == 0 or t in tonight else (11.0, 11.0)
+        assert (b.charge_limit_kw_by_period[t], b.discharge_limit_kw_by_period[t]) == (
+            want
+        )
+    assert b.charge_limit_kw_by_period[26] == 11.0  # 22:00 the next night
+    # No period context: the whole-solve gate, as before.
+    b = build(second, periods=None, binary_sensor__ev_home="off")
+    assert not b.available and b.charge_limit_kw_by_period is None
+
+    # test_a_plugged_in_car_with_its_session_off_waits_the_away_hours
+    session = {
+        "battery_participant_session_entity": "switch.dc_charge",
+        "battery_participant_away_hours": 2,
+    }
+    b = build(session, binary_sensor__ev_home="on", switch__dc_charge="off")
+    assert b.available
+    assert b.charge_limit_kw_by_period[:3] == (0.0, 0.0, 11.0)
+    assert b.discharge_limit_kw_by_period[:3] == (0.0, 0.0, 11.0)
+    b = build(session, binary_sensor__ev_home="on", switch__dc_charge="on")
+    assert set(b.charge_limit_kw_by_period) == {11.0}
+
+    # test_a_per_plug_budget_holds_what_is_left_until_a_replug: what is left
+    # is shared by the dead band (1 h) and tonight's window; spent (under
+    # 0.1 kWh left), those periods discharge nothing and there is no row.
+    budget = {
+        "battery_participant_session_budget_kwh": 4.8,
+        "battery_participant_session_energy_entity": "sensor.dc_session",
+        "battery_participant_plugged_only_start": "22:00",
+        "battery_participant_plugged_only_end": "06:00",
+    }
+    b = build(budget, binary_sensor__ev_home="on", sensor__dc_session="1.8")
+    assert b.discharge_budget_kwh == pytest.approx(3.0)
+    assert b.discharge_budget_period_indices == {0} | tonight
+    assert set(b.discharge_limit_kw_by_period) == {11.0}
+    b = build(budget, binary_sensor__ev_home="on", sensor__dc_session="unavailable")
+    assert b.discharge_budget_kwh == pytest.approx(4.8)  # unreadable: none used
+    b = build(budget, binary_sensor__ev_home="on", sensor__dc_session="4.75")
+    assert b.discharge_budget_kwh is None and b.discharge_budget_period_indices is None
+    for t in range(len(night.hours)):
+        want = 0.0 if t == 0 or t in tonight else 11.0
+        assert b.discharge_limit_kw_by_period[t] == want
+    assert set(b.charge_limit_kw_by_period) == {11.0}
+    # A car that is away has no plug-in, so no budget row.
+    b = build(budget, binary_sensor__ev_home="off", sensor__dc_session="1.8")
+    assert b.discharge_budget_kwh is None
+
+    # test_the_window_is_the_current_or_the_next_one_only
+    from datetime import datetime as _dt
+    from datetime import time as _time
+
+    from solver_inputs import ev_availability as ev
+
+    def window(hour, start=_time(22), end=_time(6)):
+        found = ev.plugged_only_window(_dt(2026, 9, 8, hour, tzinfo=local), start, end)
+        return found and (found[0].day, found[0].hour, found[1].day, found[1].hour)
+
+    assert window(3) == (7, 22, 8, 6)  # inside the one that began yesterday
+    assert window(7) == (8, 22, 9, 6)
+    assert window(23) == (8, 22, 9, 6)
+    assert window(15, _time(9), _time(17)) == (8, 9, 8, 17)
+    assert window(18, _time(9), _time(17)) == (9, 9, 9, 17)
+    assert window(3, _time(22), None) is None
+    assert window(3, _time(6), _time(6)) is None
+    # test_a_time_of_day_alone_is_todays_and_a_wrong_value_says_nothing
+    now = _dt(2026, 9, 8, 20, tzinfo=local)
+    assert ev.parse_when("21:15", now) == _dt(2026, 9, 8, 21, 15, tzinfo=local)
+    assert ev.parse_when("2026-09-09T01:30:00+00:00", now).utcoffset().seconds == 0
+    assert ev.parse_when("unavailable", now) is None
+    assert ev.parse_when(None, now) is None
+    assert ev.parse_time("25:00") is None
+    # A session counter in Wh is read as kWh.
+    counter = SimpleNamespace(state="1800", attributes={"unit_of_measurement": "Wh"})
+    assert ev._energy_kwh(counter) == pytest.approx(1.8)
+    assert ev._energy_kwh(SimpleNamespace(state="nan", attributes={})) is None
+    assert ev.schedule(ev.Settings(11.0, 11.0), ev.Reading(True), []).charge_kw == ()
+    assert ev.settings_from({"battery_participant_away_hours": "x"}).away_hours == 1.0
+    assert not ev.model_configured({"battery_participant_away_hours": 3})
+
 
 # --- what says a participant is here (22 Oct 2026) ---------------------------------------------
 

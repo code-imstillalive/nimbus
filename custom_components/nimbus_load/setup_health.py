@@ -76,6 +76,8 @@ from typing import Any
 try:
     from .const import (
         CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY,
+        CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_ENTITY,
+        CONF_BATTERY_PARTICIPANT_SESSION_ENTITY,
         CONF_SOLVER_BATTERY_CAPACITY_KWH,
         CONF_SOLVER_BATTERY_MAX_SOC_PERCENT,
         CONF_SOLVER_BATTERY_MIN_SOC_PERCENT,
@@ -96,6 +98,8 @@ try:
 except ImportError:  # pragma: no cover - standalone path
     from const import (  # type: ignore[no-redef]
         CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY,
+        CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_ENTITY,
+        CONF_BATTERY_PARTICIPANT_SESSION_ENTITY,
         CONF_SOLVER_BATTERY_CAPACITY_KWH,
         CONF_SOLVER_BATTERY_MAX_SOC_PERCENT,
         CONF_SOLVER_BATTERY_MIN_SOC_PERCENT,
@@ -147,8 +151,15 @@ UNAVAILABLE_GRACE = timedelta(hours=1)
 # Home Assistant's own entity id shape (core.valid_entity_id).
 _ENTITY_ID = re.compile(r"^(?!.+__)(?!_)[\da-z_]+(?<!_)\.(?!_)[\da-z_]+(?<!_)$")
 #: Settings whose entity can read `unavailable` as its real answer: an EV
-#: away from home (#2014 reports a list that never matches instead).
-_UNAVAILABLE_IS_AN_ANSWER = frozenset({CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY})
+#: away from home (#2014 reports a list that never matches instead), and
+#: its session and second-charger entities, read the same way (#2652).
+_UNAVAILABLE_IS_AN_ANSWER = frozenset(
+    {
+        CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY,
+        CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_ENTITY,
+        CONF_BATTERY_PARTICIPANT_SESSION_ENTITY,
+    }
+)
 # Nimbus could not make a plan for PLAN_FAILING_AFTER cycles in a row
 # (household, 22 Oct 2026): the solver gave up, or proved no plan meets the
 # settings. One Repair, worded by which; it clears on the next good plan.

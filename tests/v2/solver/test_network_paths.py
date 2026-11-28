@@ -948,3 +948,74 @@ def test_one_charger_never_charges_one_member_from_another():
     discharging = sum(b.discharge_kw for b in plan.batteries)
     assert (np.minimum(charging, discharging) <= 1e-6).all()
     assert float(charging[0]) == pytest.approx(7.0, abs=1e-6)
+
+    # --- #2652: a vehicle's per-period limits ---------------------------------
+    # test_a_member_on_another_charger_is_left_out_of_the_shared_limit: two
+    # cars share a 10 kW charger and period 0 is by far the cheapest, so both
+    # want all of it. "c" is on a 3 kW charge-only charger in period 0 and
+    # back on the shared one after it: period 0 carries 10 + 3, and the
+    # later periods share the 10 again.
+    shared = {"shared_charger_group": "dc", "shared_charger_max_kw": 10.0}
+    price = np.array([0.01] + [0.30] * 4 + [0.60] * 5)
+
+    def _two_cars(**c_fields):
+        return build_plan(
+            periods=PeriodGrid(np.ones(10)),
+            grid=GridConfig(
+                import_price=price,
+                export_price=price - 0.02,
+                import_limit_kw=200.0,
+                export_limit_kw=200.0,
+            ),
+            batteries=[_car("a", **shared), _car("c", **shared, **c_fields)],
+            solar=SolarConfig(forecast_kw=np.zeros(10)),
+            loads=[LoadConfig(name="house", forecast_kw=np.ones(10))],
+        )
+
+    both_on = _two_cars()
+    assert float(sum(b.charge_kw[0] for b in both_on.batteries)) == pytest.approx(
+        10.0, abs=1e-6
+    )
+    plan = _two_cars(
+        charge_limit_kw_by_period=(3.0,),
+        discharge_limit_kw_by_period=(0.0,),
+        off_shared_charger_period_indices=[0],
+    )
+    assert plan.status == "optimal"
+    by_name = {b.name: b for b in plan.batteries}
+    assert float(by_name["a"].charge_kw[0]) == pytest.approx(10.0, abs=1e-6)
+    assert float(by_name["c"].charge_kw[0]) == pytest.approx(3.0, abs=1e-6)
+    together = sum(b.charge_kw + b.discharge_kw for b in plan.batteries)
+    assert (together[1:] <= 10.0 + 1e-6).all()
+
+    # test_each_direction_keeps_its_own_limit_by_period: cheap then dear, so
+    # an unlimited car charges flat out early and discharges flat out late.
+    # Limits shorter than the horizon leave the later periods alone.
+    free = _swing_plan(_car())
+    held = _swing_plan(
+        _car(
+            charge_limit_kw_by_period=(0.0, 4.0),
+            discharge_limit_kw_by_period=(10.0,) * 5 + (0.0, 2.5),
+        )
+    )
+    assert held.status == "optimal"
+    (b,) = held.batteries
+    assert float(b.charge_kw[0]) == pytest.approx(0.0, abs=1e-9)
+    assert float(b.charge_kw[1]) <= 4.0 + 1e-6
+    assert float(b.discharge_kw[5]) == pytest.approx(0.0, abs=1e-9)
+    assert float(b.discharge_kw[6]) <= 2.5 + 1e-6
+    assert float(free.batteries[0].discharge_kw[5:7].sum()) > 2.5 + 1e-6
+    assert float(b.discharge_kw[7:].max()) == pytest.approx(10.0, abs=1e-6)
+
+    # test_a_per_plug_budget_is_shared_by_its_periods: 6 kWh across the three
+    # dear periods it names, where the free car delivers far more; the
+    # periods after them are not held. The row is named for its battery.
+    budget = _swing_plan(
+        _car(discharge_budget_kwh=6.0, discharge_budget_period_indices=[5, 6, 7, 99])
+    )
+    assert budget.status == "optimal"
+    (b,) = budget.batteries
+    assert float(free.batteries[0].discharge_kw[5:8].sum()) > 6.0 + 1e-6
+    assert float(b.discharge_kw[5:8].sum()) == pytest.approx(6.0, abs=1e-6)
+    assert float(b.discharge_kw[8:].sum()) > 0.0
+    assert "discharge_budget_ev" in budget.duals

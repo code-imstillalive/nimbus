@@ -38,6 +38,7 @@ path automatically rather than needing this file retrofitted.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
@@ -55,6 +56,7 @@ from .const import (
     SUBENTRY_TYPE_CONTROLLABLE_LOAD,
 )
 from .coordinator import NimbusConfigEntry
+from .solver_inputs import ev_availability
 
 TO_REDACT: tuple[str, ...] = ()
 
@@ -142,6 +144,47 @@ def _battery_participant_diagnostics(
         "charge_limit_entity_state": (
             charge_limit_state.state if charge_limit_state else None
         ),
+        "ev_availability": _ev_availability_diagnostics(hass, data),
+    }
+
+
+def _ev_availability_diagnostics(
+    hass: HomeAssistant, data: dict[str, Any]
+) -> dict[str, Any] | None:
+    """#2652: where the plan reads this car to be right now, from the same
+    reader and the same model the solve uses, over one period starting now
+    (the per-period limits belong to a solve's own periods). None for a
+    participant that sets none of the model's fields."""
+    if not ev_availability.model_configured(data):
+        return None
+    from . import solver_shared
+
+    now = solver_shared._local(datetime.now(UTC))
+    reading = ev_availability.read(data, hass.states.get, now)
+    settings = ev_availability.settings_from(data)
+    schedule = ev_availability.schedule(settings, reading, [now])
+    return {
+        "state": schedule.state,
+        "charge_limit_now_kw": schedule.charge_kw[0],
+        "discharge_limit_now_kw": schedule.discharge_kw[0],
+        "main_charger_assumed_from": (
+            schedule.main_charger_from.isoformat()
+            if schedule.main_charger_from
+            else None
+        ),
+        "plugged_only_window": (
+            [moment.isoformat() for moment in schedule.window]
+            if schedule.window
+            else None
+        ),
+        "session_budget_kwh": settings.session_budget_kwh,
+        "session_discharged_kwh": reading.session_discharged_kwh,
+        "session_budget_left_kwh": schedule.budget_kwh,
+        "entity_states": {
+            entity_id: getattr(hass.states.get(entity_id), "state", None)
+            for key, _states in ev_availability.WATCHED_ENTITY_KEYS
+            if (entity_id := data.get(key))
+        },
     }
 
 
