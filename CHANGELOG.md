@@ -9,6 +9,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 ## [Unreleased]
 
 - **A settings history** (#2656, part of #2650). Nimbus now records every change to its settings (Solver tab, hub options, each part's settings, parts added, removed or renamed) with the time and the old and new value: the latest 10 on `sensor.nimbus_status` (`settings_changes`, not recorded), up to 500 in **Download diagnostics** (`settings_history`). See [Settings history](docs/settings-history.md).
+- **Docs: why the battery dispatch blueprint's *Minimum dwell* is in the follower** (#2658, part of #2650). It is the follower's one deliberate exception to "followers add no logic": it holds only the inverter's mode (never the power) to spare the mode switch, a hardware cost the plan doesn't see; the economic damping is the plan's own *Direction Change Margin*. Set it to 0 for a pure follower. No behaviour change (the default stays 3 minutes).
 
 ## [0.119.0] - 2026-11-29
 
