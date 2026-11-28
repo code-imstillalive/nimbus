@@ -8,6 +8,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **The daily quality report names a battery limit the plan doesn't know** (#2653, part of #2650). New `delivery_limits` on `sensor.nimbus_solver_quality_report`: for each SoC band and direction, hours where the home battery was following the plan but delivered clearly less than it asked (for example a discharge derate near empty), with the most it delivered against the most the plan asked. Compares the recorded `sensor.nimbus_solver_current_battery_kw` with the battery power sensor. Empty when nothing is systematic. `tracking_fidelity` is unchanged.
+
 ## [0.119.0] - 2026-11-29
 
 **Nimbus can forecast your solar itself, from free weather models, and shows the weather with it.**

@@ -182,3 +182,78 @@ def tracking_error_cost(
     gap = commanded_kw - actual_kw
     shortfall_kw = np.maximum(0.0, gap)
     return float(np.sum(shortfall_kw * export_price * hours))
+
+
+#: SoC bands (percent) a delivery limit is looked for in, low to high.
+DELIVERY_SOC_BANDS: tuple[tuple[float, float], ...] = (
+    (0.0, 15.0),
+    (15.0, 30.0),
+    (30.0, 70.0),
+    (70.0, 101.0),
+)
+
+
+def find_delivery_limits(
+    *,
+    commanded_kw: NDArray[np.float64],
+    actual_kw: NDArray[np.float64],
+    soc_pct: NDArray[np.float64],
+    min_gap_kw: float = 0.5,
+    min_rel_gap: float = 0.15,
+    min_periods: int = 2,
+    min_follow_kw: float = 0.3,
+) -> list[dict]:
+    """nimbus issue #2653 (golden rules Rule 5, "the plan must match the hardware"):
+    a SYSTEMATIC shortfall, not a one-off miss. For each direction (charge,
+    discharge) and SoC band, the periods where the battery was commanded at least
+    `min_gap_kw` and delivered clearly less (by `min_gap_kw` and `min_rel_gap` of
+    the command). `min_periods` or more such periods in one band is reported as a
+    likely limit the plan does not know about: an SoC-dependent derate, a charge
+    limit near full, a device that does not accept the planned power. Reports the
+    most the battery actually delivered in those periods (the observed ceiling)
+    against the most the plan asked for. A period counts only when the battery was
+    following (at least `min_follow_kw` in the commanded direction): a battery the
+    plan was not driving at all (dispatch disarmed, a fallback) is not a derate.
+
+    Sign convention: commanded_kw/actual_kw + = charge, - = discharge (the quality
+    report's hourly rows). Arrays time-aligned, same length. Returns [] when
+    nothing is systematic. Says nothing about WHY (see this module's docstring).
+    """
+    cmd = np.asarray(commanded_kw, dtype=float)
+    act = np.asarray(actual_kw, dtype=float)
+    soc = np.asarray(soc_pct, dtype=float)
+    if not (len(cmd) == len(act) == len(soc)) or len(cmd) == 0:
+        return []
+    out: list[dict] = []
+    for direction, sign in (("discharge", -1.0), ("charge", 1.0)):
+        want = np.maximum(0.0, sign * cmd)
+        got = np.maximum(0.0, sign * act)
+        short = (
+            (want >= min_gap_kw)
+            & (want - got >= min_gap_kw)
+            & (got <= want * (1.0 - min_rel_gap))
+            & (got >= min_follow_kw)
+        )
+        for low, high in DELIVERY_SOC_BANDS:
+            in_band = short & (soc >= low) & (soc < high)
+            n = int(in_band.sum())
+            if n < min_periods:
+                continue
+            asked = float(want[in_band].max())
+            delivered = float(got[in_band].max())
+            band = f"{low:g}-{min(high, 100.0):g} %"
+            out.append(
+                {
+                    "direction": direction,
+                    "soc_band": band,
+                    "periods": n,
+                    "planned_max_kw": round(asked, 2),
+                    "delivered_max_kw": round(delivered, 2),
+                    "message": (
+                        f"At {band} SoC the battery would {direction} at most "
+                        f"{delivered:.1f} kW where the plan asked for up to "
+                        f"{asked:.1f} kW ({n} periods): a limit the plan may not know."
+                    ),
+                }
+            )
+    return out
