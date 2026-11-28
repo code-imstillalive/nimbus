@@ -8,6 +8,9 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **The battery can hold what the house needs tonight** (Solver tab → *Reserve and price spikes* → **Below-need premium** and **Morning contingency**, off by default; #2651, part of #2650, Mark Purcell): with a premium above 0, the plan keeps the forecast house load from each period of the night until solar next covers the house, plus the contingency, and releases it as the night goes on, so the battery reaches the morning near-empty without importing overnight because it sold too much in the evening. Energy above that sells as before; a kWh below it sells only when the price beats the premium on top of buying it back (a spike). Nothing is bought to reach it, and a battery already below it is kept on the house. Worked out from the load and solar forecasts the plan already uses, with no clock times. The flat Battery Reserve is unchanged, and so is every plan while the premium is 0. `sensor.nimbus_solver_battery_forecast` gains an `overnight_need` attribute while it is on. See [the configuration reference](docs/configuration-reference.md).
+- Internal: tests 1020 → 1020 (the new checks went into existing tests).
+
 ## [0.119.0] - 2026-11-29
 
 **Nimbus can forecast your solar itself, from free weather models, and shows the weather with it.**

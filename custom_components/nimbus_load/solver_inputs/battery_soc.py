@@ -56,6 +56,7 @@ deferred and by-module; the reasoning is identical and load-bearing.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 try:
@@ -213,3 +214,205 @@ def resolve_soc_envelope(
         max_soc_kwh=max_soc_kwh_val,
         charge_discharge_efficiency=charge_discharge_efficiency,
     )
+
+
+# nimbus issue #2651 (Mark Purcell): "the battery soc min should hold the
+# remaining overnight load forecast". A period counts as dark when its solar
+# forecast is at most this share of the horizon's own peak, so the test needs
+# no clock, no sun position and no array size.
+_DARK_SHARE_OF_PEAK_SOLAR = 0.01
+
+# What resolve_overnight_need() last built, for the published plan. Empty
+# while the setting is off, so an install that never turns it on publishes
+# nothing new.
+_OVERNIGHT_NEED_PUBLISHED: dict[str, object] = {}
+
+
+def published_overnight_need() -> dict[str, object]:
+    """`{"overnight_need": {...}}` for the plan's attributes, or `{}` while
+    the overnight need is off. One fixed-shape dict of scalars."""
+    if not _OVERNIGHT_NEED_PUBLISHED:
+        return {}
+    return {"overnight_need": dict(_OVERNIGHT_NEED_PUBLISHED)}
+
+
+def _passive_soc_path(
+    net_kw: Sequence[float],
+    hours: Sequence[float],
+    *,
+    initial_soc_kwh: float,
+    min_soc_kwh: float,
+    max_soc_kwh: float,
+    max_charge_kw: float,
+    max_discharge_kw: float,
+    charge_efficiency: float,
+    discharge_efficiency: float,
+) -> list[float]:
+    """The SoC at the end of each period for a battery that only stores the
+    solar the house does not use (`net_kw` > 0) and covers what solar does
+    not (`net_kw` < 0), within its power limits and its floor and ceiling. A
+    start outside the floor/ceiling is kept, not pulled in."""
+    path: list[float] = []
+    soc = float(initial_soc_kwh)
+    for net, h in zip(net_kw, hours, strict=True):
+        if net >= 0.0:
+            gain = min(net, max_charge_kw) * h * charge_efficiency
+            soc = min(soc + gain, max(max_soc_kwh, soc))
+        else:
+            draw = min(-net, max_discharge_kw) * h / discharge_efficiency
+            soc = max(soc - draw, min(min_soc_kwh, soc))
+        path.append(soc)
+    return path
+
+
+def overnight_need_targets(
+    *,
+    load_kw: Sequence[float],
+    solar_kw: Sequence[float],
+    period_hours: Sequence[float],
+    initial_soc_kwh: float,
+    min_soc_kwh: float,
+    max_soc_kwh: float,
+    max_charge_kw: float,
+    max_discharge_kw: float,
+    charge_efficiency: float,
+    discharge_efficiency: float,
+    contingency_kwh: float = 0.0,
+) -> tuple[float, ...] | None:
+    """The SoC (kWh) the battery should hold at the END of each period to
+    carry the house through the night; 0.0 where there is no target.
+
+    A night is a run of periods in which solar does not cover the house and
+    at least one is dark. A cloudy dip in the day has no dark period, so it
+    is left to prices. Through a night, and in the one period before it, the
+    target is the floor (`min_soc_kwh`) plus the forecast house load solar
+    does not cover from the next period to the end of the night, at the
+    battery's discharge efficiency, plus the contingency. It therefore falls
+    as the night goes on and ends at floor + contingency in the last period
+    before solar covers the house again, after which nothing is held.
+
+    The target is capped at the battery's max SoC and at the passive path:
+    the SoC the battery reaches from where it is now by only storing solar
+    the house does not use and covering what solar does not. So it never
+    asks for energy that only the grid could supply. A battery already under
+    the need (the house used more than forecast) is held on its own path
+    down and is not made to buy the difference back, and a day too dull to
+    fill the battery lowers the target to what that day can give.
+
+    None when the forecast has no night to plan for: no solar at all in the
+    horizon, or no dark period.
+    """
+    n = min(len(load_kw), len(solar_kw), len(period_hours))
+    if n == 0:
+        return None
+    load = [max(float(load_kw[t]), 0.0) for t in range(n)]
+    solar = [max(float(solar_kw[t]), 0.0) for t in range(n)]
+    hours = [float(period_hours[t]) for t in range(n)]
+    peak = max(solar)
+    if peak <= 0.0:
+        return None
+    dark = [solar[t] <= _DARK_SHARE_OF_PEAK_SOLAR * peak for t in range(n)]
+    if not any(dark):
+        return None
+    uncovered = [dark[t] or solar[t] < load[t] for t in range(n)]
+    eff_out = discharge_efficiency if discharge_efficiency > 0 else 1.0
+    passive = _passive_soc_path(
+        [solar[t] - load[t] for t in range(n)],
+        hours,
+        initial_soc_kwh=initial_soc_kwh,
+        min_soc_kwh=min_soc_kwh,
+        max_soc_kwh=max_soc_kwh,
+        max_charge_kw=max_charge_kw,
+        max_discharge_kw=max_discharge_kw,
+        charge_efficiency=charge_efficiency,
+        discharge_efficiency=eff_out,
+    )
+    target = [0.0] * n
+    t = 0
+    while t < n:
+        if not uncovered[t]:
+            t += 1
+            continue
+        first = t
+        while t < n and uncovered[t]:
+            t += 1
+        last = t - 1
+        if not any(dark[first : last + 1]):
+            continue
+        remaining = 0.0
+        for k in range(last, max(first - 1, 0) - 1, -1):
+            wanted = min(min_soc_kwh + remaining + contingency_kwh, max_soc_kwh)
+            target[k] = max(min(wanted, passive[k]), 0.0)
+            if k >= first:
+                remaining += max(load[k] - solar[k], 0.0) * hours[k] / eff_out
+    return tuple(target)
+
+
+def resolve_overnight_need(
+    *,
+    premium: float,
+    contingency_percent: float,
+    load_kw: Sequence[float],
+    solar_kw: Sequence[float],
+    period_hours: Sequence[float],
+    capacity_kwh: float,
+    soc_envelope: SocEnvelope,
+    max_charge_kw: float,
+    max_discharge_kw: float,
+) -> tuple[tuple[float, ...] | None, float]:
+    """The home battery's overnight-need curve and its premium, from the two
+    Solver settings (Below-need premium, Morning contingency): `(None, 0.0)`
+    while the premium is 0 (off, the default), and no curve when the forecast
+    has no night.
+
+    Nothing here names an entity, a retailer or a clock time: the curve comes
+    from the load and solar forecasts this solve already uses.
+    """
+    _OVERNIGHT_NEED_PUBLISHED.clear()
+    premium = max(float(premium), 0.0)
+    if premium <= 0.0:
+        return None, 0.0
+    contingency_kwh = (
+        capacity_kwh * min(max(float(contingency_percent), 0.0), 100.0) / 100.0
+    )
+    target = overnight_need_targets(
+        load_kw=load_kw,
+        solar_kw=solar_kw,
+        period_hours=period_hours,
+        initial_soc_kwh=soc_envelope.initial_soc_kwh,
+        min_soc_kwh=soc_envelope.min_soc_kwh,
+        max_soc_kwh=soc_envelope.max_soc_kwh,
+        max_charge_kw=max_charge_kw,
+        max_discharge_kw=max_discharge_kw,
+        charge_efficiency=soc_envelope.charge_discharge_efficiency,
+        discharge_efficiency=soc_envelope.charge_discharge_efficiency,
+        contingency_kwh=contingency_kwh,
+    )
+    active = [i for i, v in enumerate(target or ()) if v > 0.0]
+    first = active[0] if active else None
+    last = first
+    while last is not None and last + 1 in active:
+        last += 1
+    held = target[first] if target is not None and first is not None else None
+    _OVERNIGHT_NEED_PUBLISHED.update(
+        {
+            "premium": round(premium, 4),
+            "contingency_kwh": round(contingency_kwh, 3),
+            # The first period with a target (0 = the night has begun), the
+            # SoC to hold at its end, and the hours from now until solar
+            # covers the house again. None with no night in the forecast.
+            "first_period": first,
+            "target_kwh": round(held, 3) if held is not None else None,
+            "target_percent": round(held / capacity_kwh * 100.0, 2)
+            if held is not None and capacity_kwh > 0
+            else None,
+            "hours_until_solar_covers": round(
+                sum(float(period_hours[i]) for i in range(last + 1)), 2
+            )
+            if last is not None
+            else None,
+        }
+    )
+    if not active:
+        return None, premium
+    return target, premium

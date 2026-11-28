@@ -100,7 +100,7 @@ try:
     from . import solver_shared
     from .solver import elements, lp, network, pin_blockers, stochastic_dispatch
     from .solver_inputs import extra_batteries as extra_batteries_inputs
-    from .solver_inputs.battery_soc import SocEnvelope
+    from .solver_inputs.battery_soc import SocEnvelope, resolve_overnight_need
     from .solver_inputs.controllable_loads import build_controllable_loads
     from .solver_shared import (
         _cfg_num,
@@ -120,7 +120,10 @@ except ImportError:  # pragma: no cover - standalone/cron path
     from solver_inputs import (  # type: ignore[no-redef]
         extra_batteries as extra_batteries_inputs,
     )
-    from solver_inputs.battery_soc import SocEnvelope  # type: ignore[no-redef]
+    from solver_inputs.battery_soc import (  # type: ignore[no-redef]
+        SocEnvelope,
+        resolve_overnight_need,
+    )
     from solver_inputs.controllable_loads import (  # type: ignore[no-redef]
         build_controllable_loads,
     )
@@ -1623,6 +1626,20 @@ def assemble_and_solve_plan(
     two `_LOGGER` uses qualified as `solver_shared._LOGGER`, the four unpacked
     SoC scalars read off `soc_envelope` instead, and the `return` appended.
     """
+    # nimbus issue #2651: the overnight need; premium 0 (the default) = off.
+    need_target_kwh, need_premium = resolve_overnight_need(
+        premium=_cfg_num(cfg, "solver_battery_need_premium", 0.0),
+        contingency_percent=_cfg_num(
+            cfg, "solver_battery_need_contingency_percent", 0.0
+        ),
+        load_kw=load_kw,
+        solar_kw=solar_kw,
+        period_hours=period_hours_arr,
+        capacity_kwh=capacity_kwh,
+        soc_envelope=soc_envelope,
+        max_charge_kw=max_charge_kw,
+        max_discharge_kw=max_discharge_kw,
+    )
     battery = elements.BatteryConfig(
         name="home",  # nimbus issue #467: single real household battery, see battery_cfg's own comment above
         capacity_kwh=capacity_kwh,
@@ -1680,6 +1697,8 @@ def assemble_and_solve_plan(
             _cfg_num(cfg, "solver_battery_reserve_start_hour", 0.0),
             _cfg_num(cfg, "solver_battery_reserve_end_hour", 0.0),
         ),
+        need_target_kwh=need_target_kwh,
+        need_premium=need_premium,
         # Household, 14 Oct 2026: "charge by"; 0 % = off.
         charge_by_kwh=capacity_kwh
         * _cfg_num(cfg, "solver_charge_by_percent", 0.0)

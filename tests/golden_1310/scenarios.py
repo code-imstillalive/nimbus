@@ -406,6 +406,9 @@ _ADDED_AFTER_REFERENCE = {
     # reserve.
     "charge_by_kwh": 0.0,
     "charge_by_period_indices": None,
+    # nimbus issue #2651: the overnight need, primary battery only as well.
+    "need_target_kwh": None,
+    "need_premium": 0.0,
 }
 
 
