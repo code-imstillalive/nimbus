@@ -16,6 +16,11 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - Reviewed by Mark Purcell across several passes (#2644, #2645, #2646), no blockers.
 - Internal: tests 1020 → 1020 (the new checks went into existing tests).
 - Install shapes (#2394): off by default, so nothing changes until it is turned on in Configure. Once on, the plan uses it only as chosen (forecast only, blend or alone), and the days after tomorrow only once learned. Seen on the reference household and the test box; Mark Purcell's install: unseen, nothing changes unless turned on.
+- Devhub validation: **confirmed live on devhub (HA 2026.11.3) at 29a0d80d** (`release/0.119.0`, installed untagged through Home Assistant's marketplace by branch at 06:36 AEST, 29 Nov, restarted; read through 06:41).
+  - 125 of the 129 Nimbus entities carrying a version read 0.119.0; the other four are the daily reports (0.118.0). No Nimbus entity unavailable; plan `optimal` (solved 06:41). All 63 Solver numbers present and unchanged from a read just before the restart. No Nimbus Repair; no Nimbus error in the system log.
+  - With the solar forecaster on: `sensor.nimbus_solar_forecast`, `weather.nimbus_weather` and the three kWh sensors report values after the restart; the forecast carries its weather strip and `plan_until`; the served `nimbus-solar-card.js` has the weather strip.
+  - `sensor.nimbus_status` What's new leads with 0.119.0.
+- Consumer check: the solar forecaster is off by default. New entities only while it is on: `sensor.nimbus_solar_forecast`, `weather.nimbus_weather`, `sensor.nimbus_solar_forecast_today`, `_today_remaining` and `_tomorrow`; a Solar Lab tab after Forecaster. New options under Configure → Solar forecaster; PV Strings gain optional tilt and direction. No existing setting, entity id or name changes.
 
 ## [0.118.0] - 2026-11-27
 
