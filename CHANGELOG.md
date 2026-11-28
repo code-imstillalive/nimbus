@@ -9,6 +9,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 ## [Unreleased]
 
 - **The daily quality report names a battery limit the plan doesn't know** (#2653, part of #2650). New `delivery_limits` on `sensor.nimbus_solver_quality_report`: for each SoC band and direction, hours where the home battery was following the plan but delivered clearly less than it asked (for example a discharge derate near empty), with the most it delivered against the most the plan asked. Compares the recorded `sensor.nimbus_solver_current_battery_kw` with the battery power sensor. Empty when nothing is systematic. `tracking_fidelity` is unchanged.
+- **Docs: why the battery dispatch blueprint's *Minimum dwell* is in the follower** (#2658, part of #2650). It is the follower's one deliberate exception to "followers add no logic": it holds only the inverter's mode (never the power) to spare the mode switch, a hardware cost the plan doesn't see; the economic damping is the plan's own *Direction Change Margin*. Set it to 0 for a pure follower. No behaviour change (the default stays 3 minutes).
 
 ## [0.119.0] - 2026-11-29
 
