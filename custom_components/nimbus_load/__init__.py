@@ -683,6 +683,13 @@ async def _async_setup_entry_impl(
         except Exception:  # a unit check fault must not stop the rest of setup
             _LOGGER.exception("Nimbus: device setup unit check failed")
 
+    # nimbus issue #2656: every settings edit reloads the hub, so comparing the
+    # settings with the last saved snapshot here records each change (dated) in
+    # the settings history. Never raises.
+    from . import settings_history
+
+    await settings_history.async_record(hass, entry)
+
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 
     # No dashboard is created or written at setup (HACS review,

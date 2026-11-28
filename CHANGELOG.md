@@ -8,6 +8,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **A settings history** (#2656, part of #2650). Nimbus now records every change to its settings (Solver tab, hub options, each part's settings, parts added, removed or renamed) with the time and the old and new value: the latest 10 on `sensor.nimbus_status` (`settings_changes`, not recorded), up to 500 in **Download diagnostics** (`settings_history`). See [Settings history](docs/settings-history.md).
+
 ## [0.119.0] - 2026-11-29
 
 **Nimbus can forecast your solar itself, from free weather models, and shows the weather with it.**

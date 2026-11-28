@@ -62,6 +62,7 @@ from . import (
     sensor_discovery,
     sensor_flattened,
     sensor_stochastic,
+    settings_history,
     site_limit,
 )
 from .const import (
@@ -3317,7 +3318,9 @@ class NimbusStatusSensor(SensorEntity):
     _attr_entity_category = None  # the front-page answer, not a diagnostic
     # whats_new is the Help panel's release list (help_tab.WHATS_NEW): large
     # and fixed per release, so not recorded.
-    _unrecorded_attributes = frozenset({"generated_at", "whats_new"})
+    _unrecorded_attributes = frozenset(
+        {"generated_at", "whats_new", "settings_changes"}
+    )
 
     def __init__(self, entry: NimbusConfigEntry, sw_version: str | None) -> None:
         self._entry = entry
@@ -3420,6 +3423,9 @@ class NimbusStatusSensor(SensorEntity):
             "reason": reason,
             "generated_at": datetime.now(UTC).isoformat(),
             "whats_new": _WHATS_NEW,
+            # nimbus issue #2656: the latest setting changes (all of them are in
+            # the diagnostics download), newest last.
+            "settings_changes": settings_history.recent(self._entry.entry_id),
         }
 
 

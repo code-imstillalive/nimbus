@@ -214,3 +214,41 @@ def test_a_fresh_install_says_each_part_is_not_configured_yet(registry, run_stat
     assert away["available"] is False
     bare = dg._battery_participant_diagnostics(_hass({}), {})
     assert bare["available"] is True and bare["soc_sensor_state"] is None
+
+    # nimbus issue #2656: the settings history records each changed, added or
+    # removed setting, dated; the first run (no snapshot yet) records nothing.
+    sh = importlib.import_module("custom_components.nimbus_load.settings_history")
+    old = sh.snapshot(
+        {"solver_battery_reserve_percent": 4.0, "gone": 1},
+        {"a": {"title": "Hot water", "type": "controllable_load", "data": {"kw": 3.6}}},
+    )
+    new = sh.snapshot(
+        {"solver_battery_reserve_percent": 5.0, "added": "x" * 500},
+        {
+            "a": {
+                "title": "Hot water",
+                "type": "controllable_load",
+                "data": {"kw": 3.0},
+            },
+            "b": {"title": "Car", "type": "battery_participant", "data": {}},
+        },
+    )
+    lines = sh.diff(old, new, "2026-11-29T08:08:00+00:00")
+    got = {
+        (
+            x["part"],
+            x["key"],
+            x["old"],
+            x["new"] if x["key"] != "added" else len(x["new"]),
+        )
+        for x in lines
+    }
+    assert got == {
+        ("hub", "added", None, sh.MAX_VALUE_CHARS),
+        ("hub", "gone", 1, None),
+        ("hub", "solver_battery_reserve_percent", 4.0, 5.0),
+        ("Hot water", "kw", 3.6, 3.0),
+        ("Car", "(added)", None, "battery_participant"),
+    }
+    assert all(x["time"] == "2026-11-29T08:08:00+00:00" for x in lines)
+    assert sh.diff(None, new, "t") == [] and sh.diff(new, new, "t") == []
