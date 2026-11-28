@@ -225,6 +225,19 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.119.0",
+        "29 Nov 2026",
+        (
+            (
+                "Nimbus's own solar forecast (Configure, Solar forecaster; off by "
+                "default), from free ECMWF and NOAA weather, learned from your own "
+                "panels. New Solar Lab tab with an animated weather strip, a "
+                "weather entity, today and tomorrow kWh sensors, and an Energy "
+                "dashboard option."
+            ),
+        ),
+    ),
+    (
         "0.118.0",
         "27 Nov 2026",
         (

@@ -8,8 +8,14 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
-### Added
+## [0.119.0] - 2026-11-29
+
+**Nimbus can forecast your solar itself, from free weather models, and shows the weather with it.**
+
 - **Nimbus's own solar forecast** (Configure → *Solar forecaster*, off by default): forecasts your panels from three free global weather models (ECMWF, NOAA GFS, NOAA GEFS), learning each PV String's size, shading and scattered light from its own output; `sensor.nimbus_solar_forecast` carries p10/p50/p90 for about four days (all three models to 120 hours; the plan takes the days after tomorrow only once the install has learned its bias at that range), its learned arrays and its own score. Choose what the plan does with it: forecast only, blend, or plan on it alone. *Find my panels now* adds a PV String for each per-MPPT or per-string power sensor. PV Strings gain optional tilt and direction. Two Repairs: no PV Strings, and no weather for over a day. The **Solar Lab** tab shows it all, with a gently animated weather strip under the chart: sun, cloud, rain, showers and thunderstorms every 3 hours, day and night (hover or tap for the numbers). The same weather is `weather.nimbus_weather`, a standard weather entity (now, 3-hourly and daily forecasts) for weather cards and automations, shown from the first download. It can be the solar forecast on Home Assistant's Energy dashboard (Configure → Solar forecaster → *Show it in the Energy dashboard for*; Nimbus keeps itself there, as the Energy settings screen lists only service-type integrations), and kWh sensors give today, the rest of today and tomorrow. Its weather strip and weather entity take ECMWF's newer 12Z run for the next 48 hours (the solar forecast stays on the evening-before run, measured no worse). It downloads about 230 MB of weather a day. See [the docs page](docs/solar-forecaster.md).
+- Reviewed by Mark Purcell across several passes (#2644, #2645, #2646), no blockers.
+- Internal: tests 1020 → 1020 (the new checks went into existing tests).
+- Install shapes (#2394): off by default, so nothing changes until it is turned on in Configure. Once on, the plan uses it only as chosen (forecast only, blend or alone), and the days after tomorrow only once learned. Seen on the reference household and the test box; Mark Purcell's install: unseen, nothing changes unless turned on.
 
 ## [0.118.0] - 2026-11-27
 
@@ -20,6 +26,11 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **Docs:** *Auto-include solar* finds Open-Meteo Solar Forecast by its integration, whatever its sensors are called (#2639).
 - Internal: tests 1019 → 1020.
 - Install shapes (#2394): touches anyone who edits a Battery Participant, Controllable Load or Power Signal; nothing changes for a part that is not edited. Seen on a tester's EV participant. The reference household and Mark Purcell's install: unseen, no change expected.
+- Devhub validation: **confirmed live on devhub (HA 2026.11.1) at e56cd1e3** (`release/0.118.0`, installed untagged through Home Assistant's marketplace by branch at 12:00 AEST, 27 Nov, restarted; read through 12:03).
+  - 125 of the 129 Nimbus entities carrying a version read 0.118.0; the other four are the daily reports (0.117.0). No Nimbus entity unavailable; plan `optimal` (solved 12:02). All 63 Solver numbers present and unchanged from a read just before the restart. No Nimbus Repair; no Nimbus error in the system log.
+  - The test box's EV Battery Participant, reopened: its money, kW and kWh boxes take any decimal (`step: any`); departure hour and required SoC are pre-filled as suggestions, not defaults. Saved with both emptied and a 0.15 Salvage value, then reopened: departure hour and required SoC empty, Salvage value 0.15. Restored to its earlier settings afterwards (reopened: identical).
+  - `sensor.nimbus_status` What's new leads with 0.118.0.
+- Consumer check: no setting, entity id or name changes. A part's emptied optional field is now left out of its saved settings (before, the old value stayed); number boxes accept decimals.
 
 ## [0.117.0] - 2026-11-26
 
