@@ -8,6 +8,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **Backtest a settings change before making it** (#2655, part of #2650). New action `nimbus_load.backtest_settings_change`: plans each of the last N real days (default 14) with the live settings and with the proposed ones, judges both in real money, and returns a verdict (`beats`, `does_not_beat`, `not_enough_days`, `untestable`), the per-day costs and both sides' battery throughput. Read-only. See [Backtest a settings change](docs/backtest-a-settings-change.md).
+
 ## [0.119.0] - 2026-11-29
 
 **Nimbus can forecast your solar itself, from free weather models, and shows the weather with it.**
