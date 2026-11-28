@@ -8,6 +8,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **The plan re-solves when a car is plugged in or out** (#2659, part of #2650). A Battery Participant's availability change used to reach the plan at the next regular solve, up to five minutes later. Now one solve runs about 10 seconds after its **Availability sensor** changes between available and not. Changes within those 10 seconds make one solve, two of these solves start at least a minute apart, and a change that means the same (one listed state to another, a dropout that comes back, an attribute update) makes none. Nothing to set; a participant with no availability sensor is not watched. See [How Nimbus updates](docs/how-nimbus-updates.md).
+
 ## [0.119.0] - 2026-11-29
 
 **Nimbus can forecast your solar itself, from free weather models, and shows the weather with it.**
