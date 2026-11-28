@@ -52,10 +52,10 @@ class Scenario:
     import_price: list[float] | float | None = None
     export_price: list[float] | float | None = None
     solar_scale: float = 1.0
+    checks: tuple[str, ...] = field(default_factory=tuple)
     #: True: import pays the event's wholesale price plus NETWORK_KW_PRICE. False: the
     #: event states its own import and export prices (the golden rules' S2/S3 pair).
     add_network: bool = True
-    checks: tuple[str, ...] = field(default_factory=tuple)
 
 
 SCENARIOS: tuple[Scenario, ...] = (
