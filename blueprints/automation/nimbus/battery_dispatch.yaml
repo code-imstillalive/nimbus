@@ -298,7 +298,9 @@ blueprint:
             Once in a mode, stay at least this long before switching to
             another (needs the mode helper; 0 = off). The power setpoint inside
             the current mode still follows the plan every cycle. Never delays a
-            price spike or a large reversal.
+            price spike or a large reversal. This protects the inverter's mode
+            switch, which the plan cannot see; set 0 if your inverter changes
+            modes at no cost.
           default: 3
           selector:
             number:
