@@ -214,7 +214,7 @@ def test_a_fresh_install_says_each_part_is_not_configured_yet(registry, run_stat
     assert away["available"] is False
     bare = dg._battery_participant_diagnostics(_hass({}), {})
     assert bare["available"] is True and bare["soc_sensor_state"] is None
-    assert away["ev_availability"] is None and bare["ev_availability"] is None
+    assert "ev_availability" not in away and "ev_availability" not in bare
 
     # test_a_participant_using_the_charger_model_shows_what_the_plan_read
     # (#2652): on its 7 kW charge-only second charger, with a spent budget

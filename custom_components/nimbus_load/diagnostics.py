@@ -120,7 +120,7 @@ def _battery_participant_diagnostics(
     charge_limit_state = (
         hass.states.get(charge_limit_entity) if charge_limit_entity else None
     )
-    return {
+    live: dict[str, Any] = {
         "soc_sensor": soc_sensor,
         "soc_sensor_state": soc_state.state if soc_state else None,
         "available_entity": available_entity,
@@ -144,19 +144,20 @@ def _battery_participant_diagnostics(
         "charge_limit_entity_state": (
             charge_limit_state.state if charge_limit_state else None
         ),
-        "ev_availability": _ev_availability_diagnostics(hass, data),
     }
+    # #2652: only for a participant that uses the charger model, so every
+    # other participant's read-out is unchanged.
+    if ev_availability.model_configured(data):
+        live["ev_availability"] = _ev_availability_diagnostics(hass, data)
+    return live
 
 
 def _ev_availability_diagnostics(
     hass: HomeAssistant, data: dict[str, Any]
-) -> dict[str, Any] | None:
+) -> dict[str, Any]:
     """#2652: where the plan reads this car to be right now, from the same
     reader and the same model the solve uses, over one period starting now
-    (the per-period limits belong to a solve's own periods). None for a
-    participant that sets none of the model's fields."""
-    if not ev_availability.model_configured(data):
-        return None
+    (the per-period limits belong to a solve's own periods)."""
     from . import solver_shared
 
     now = solver_shared._local(datetime.now(UTC))
