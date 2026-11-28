@@ -504,6 +504,16 @@ Assistant starts, and when the arm switch changes.
    holds a steady charge instead of flipping between charge and idle every
    few minutes (0.94.492). The plan's `period0_hysteresis` attribute says what
    it did on each solve (`kept`, `kept_from_surplus`, `switched`, ...).
+   **Why the dwell is in the follower at all.** The rule for a follower is that
+   it only turns the plan into what the device accepts and protects hardware
+   limits the plan cannot see; it does not add logic to change the outcome. The
+   economic damping above lives in the plan, as it should. The dwell is the one
+   deliberate exception, and it is a hardware one: it holds only the inverter's
+   *mode*, never the power, to spare the mode switch itself (on many inverters
+   a mode change is a register write or a contactor operation with a wear cost
+   the plan does not model). If your inverter changes modes at no cost, set
+   *Minimum dwell* to 0 and the automation becomes a pure follower; nothing
+   else changes (#2658).
 5. **Act:** run the mode's action if the mode changed, after a Home Assistant
    start, or when its re-send is due; while charging or discharging, set the
    power (capped at your maximum); run the keep-alive.

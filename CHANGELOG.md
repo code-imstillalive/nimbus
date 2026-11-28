@@ -9,6 +9,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 ## [Unreleased]
 
 - **Extreme-event scenarios for the Solver** (#2657, part of #2650). `solver/scenarios.py` injects five synthetic events into the reference household's day and checks what the plan does in each: baseline (S0), minimum system load at -28 c with high solar (no export, battery full by the end, S1), a morning and an evening lack-of-reserve event at 100-230 c (no import, S2/S3), and a 1500 c spike (no import, export at what the battery allows, S4). It runs in CI and can be run after any tuning or Solver change.
+- **Docs: why the battery dispatch blueprint's *Minimum dwell* is in the follower** (#2658, part of #2650). It is the follower's one deliberate exception to "followers add no logic": it holds only the inverter's mode (never the power) to spare the mode switch, a hardware cost the plan doesn't see; the economic damping is the plan's own *Direction Change Margin*. Set it to 0 for a pure follower. No behaviour change (the default stays 3 minutes).
 
 ## [0.119.0] - 2026-11-29
 
