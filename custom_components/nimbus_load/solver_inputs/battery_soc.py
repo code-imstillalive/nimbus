@@ -257,6 +257,9 @@ def _passive_soc_path(
     for net, h in zip(net_kw, hours, strict=True):
         if net >= 0.0:
             gain = min(net, max_charge_kw) * h * charge_efficiency
+            # Above the ceiling (a live excursion, #328) this holds the excursion
+            # value rather than rising with more surplus: the night target is then
+            # lower, never higher, which is the safe side (Mark Purcell, #2667).
             soc = min(soc + gain, max(max_soc_kwh, soc))
         else:
             draw = min(-net, max_discharge_kw) * h / discharge_efficiency
