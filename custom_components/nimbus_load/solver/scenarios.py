@@ -32,6 +32,11 @@ from .network import build_plan
 from .reference_benchmark import build_reference_scenario
 
 TOL_KW = 0.01
+#: The network charge on imports in an event, as on a wholesale pass-through tariff:
+#: export earns the wholesale price, import pays wholesale plus this. With import and
+#: export at the same price the plan is indifferent between selling now and buying
+#: later, and between curtailing and cycling the battery, so the checks would test ties.
+NETWORK_KW_PRICE = 0.15
 
 
 @dataclass(frozen=True)
@@ -109,7 +114,12 @@ def solve(scenario: Scenario, site: dict | None = None):
     grid = dataclasses.replace(
         grid,
         import_price=_inject(
-            grid.import_price, scenario.start, scenario.end, scenario.import_price
+            grid.import_price,
+            scenario.start,
+            scenario.end,
+            None
+            if scenario.import_price is None
+            else np.asarray(scenario.import_price, dtype=float) + NETWORK_KW_PRICE,
         ),
         export_price=_inject(
             grid.export_price, scenario.start, scenario.end, scenario.export_price
