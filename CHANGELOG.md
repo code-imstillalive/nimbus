@@ -8,6 +8,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **Deferrable loads can be worth more on solar** (#2654, part of #2650). A new optional field, *Solar credit*, gives a deferrable load a higher $/kWh credit in the periods where the solar forecast covers the house's forecast use plus the load's own power, and its normal credit everywhere else. The Solver already accepted a per-period credit; the load builder now builds one from the solar and house forecasts instead of always flattening it to one number. Blank = off, and nothing changes for an install that doesn't set it.
+
 ## [0.119.0] - 2026-11-29
 
 **Nimbus can forecast your solar itself, from free weather models, and shows the weather with it.**

@@ -575,11 +575,46 @@ def resolve_controllable_load_power_sensor(data: dict) -> str | None:
     )
 
 
+def solar_covered_value_per_kwh(
+    base_value_per_kwh: float | None,
+    solar_value_per_kwh: float | None,
+    solar_kw: list[float] | None,
+    load_kw: list[float] | None,
+    max_power_kw: float,
+    n_periods: int,
+) -> float | np.ndarray | None:
+    """nimbus issue #2654: a deferrable load's credit per period.
+
+    Where the solar forecast covers the house load forecast plus this load's own
+    `max_power_kw`, the credit is `solar_value_per_kwh`; everywhere else it is
+    `base_value_per_kwh` (0 when that is unset). Returns the base value unchanged
+    (scalar or None, exactly as before) when no solar credit is set or either
+    forecast is missing or the wrong length, so an install that does not use
+    this sees no change at all.
+    """
+    if solar_value_per_kwh is None:
+        return base_value_per_kwh
+    if (
+        solar_kw is None
+        or load_kw is None
+        or len(solar_kw) < n_periods
+        or len(load_kw) < n_periods
+    ):
+        return base_value_per_kwh
+    solar = np.asarray(solar_kw[:n_periods], dtype=float)
+    house = np.asarray(load_kw[:n_periods], dtype=float)
+    covered = solar >= house + float(max_power_kw)
+    base = float(base_value_per_kwh) if base_value_per_kwh is not None else 0.0
+    return np.where(covered, float(solar_value_per_kwh), base)
+
+
 def build_controllable_loads(
     now: datetime,
     grid_times: list[datetime],
     n_periods: int,
     import_price_arr: list[float] | None = None,
+    solar_kw: list[float] | None = None,
+    load_kw: list[float] | None = None,
 ) -> tuple[list, list, list]:
     """nimbus issue #486: builds SheddableLoadConfig/AdequacyLoadConfig
     lists from this hub's own `controllable_load` subentries, for
@@ -646,6 +681,7 @@ def build_controllable_loads(
             CONF_DEFERRABLE_MAX_POWER_KW,
             CONF_DEFERRABLE_MIN_DEFERRAL_SAVING_DOLLARS,
             CONF_DEFERRABLE_SHORTFALL_PRICE,
+            CONF_DEFERRABLE_SOLAR_VALUE_PER_KWH,
             CONF_DEFERRABLE_TARGET_KWH,
             CONF_DEFERRABLE_VALUE_PER_KWH,
             CONF_DEFERRABLE_VALUE_PER_KWH_ENTITY,
@@ -683,6 +719,7 @@ def build_controllable_loads(
             CONF_DEFERRABLE_MAX_POWER_KW,
             CONF_DEFERRABLE_MIN_DEFERRAL_SAVING_DOLLARS,
             CONF_DEFERRABLE_SHORTFALL_PRICE,
+            CONF_DEFERRABLE_SOLAR_VALUE_PER_KWH,
             CONF_DEFERRABLE_TARGET_KWH,
             CONF_DEFERRABLE_VALUE_PER_KWH,
             CONF_DEFERRABLE_VALUE_PER_KWH_ENTITY,
@@ -884,6 +921,17 @@ def build_controllable_loads(
                     value_per_kwh_entity,
                     float(value_per_kwh) if value_per_kwh is not None else 0.0,
                 )
+            # nimbus issue #2654: a higher credit where forecast solar covers the
+            # house and this load (see solar_covered_value_per_kwh()).
+            solar_value = data.get(CONF_DEFERRABLE_SOLAR_VALUE_PER_KWH)
+            value_per_kwh = solar_covered_value_per_kwh(
+                float(value_per_kwh) if value_per_kwh is not None else None,
+                float(solar_value) if solar_value is not None else None,
+                solar_kw,
+                load_kw,
+                max_power_kw,
+                n_periods,
+            )
             max_kwh_per_day = data.get(CONF_DEFERRABLE_MAX_KWH_PER_DAY)
             # nimbus issue #769 (household decision 2026-09-15):
             # "do not defer this load unless it saves more than $X",
@@ -1042,9 +1090,7 @@ def build_controllable_loads(
                         deadline_period=first.deadline_period,
                         earliest_period=first.earliest_period,
                         shortfall_price=shortfall_price,
-                        value_per_kwh=float(value_per_kwh)
-                        if value_per_kwh is not None
-                        else None,
+                        value_per_kwh=value_per_kwh,
                         max_kwh_per_day=float(max_kwh_per_day)
                         if max_kwh_per_day is not None
                         else None,
@@ -1159,9 +1205,7 @@ def build_controllable_loads(
                     deadline_period=deadline_period,
                     earliest_period=earliest_period,
                     shortfall_price=shortfall_price,
-                    value_per_kwh=float(value_per_kwh)
-                    if value_per_kwh is not None
-                    else None,
+                    value_per_kwh=value_per_kwh,
                     max_kwh_per_day=float(max_kwh_per_day)
                     if max_kwh_per_day is not None
                     else None,
