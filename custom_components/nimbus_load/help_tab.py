@@ -225,6 +225,40 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.122.0",
+        "29 Nov 2026",
+        (
+            (
+                "The battery can hold what the house needs tonight: set a premium "
+                "on the Solver tab and the evening stops selling into the night's need."
+            ),
+            "A car's availability follows the charger it's on, and rolls with the clock.",
+            "The plan re-solves as soon as a car is plugged in or out.",
+            "Deferrable loads can earn more while forecast solar covers them.",
+            "Every settings change is recorded with its time, in the diagnostics too.",
+            (
+                "Backtest a settings change on real past days before making it "
+                "(action: Backtest a settings change)."
+            ),
+            "The daily quality report names a battery limit the plan doesn't know.",
+            "Five extreme-event scenarios check the Solver on every change.",
+        ),
+    ),
+    (
+        "0.121.0",
+        "29 Nov 2026",
+        (
+            (
+                "Turning the solar forecaster on no longer hides your home system on "
+                "the Topology diagram."
+            ),
+            (
+                "Diagnostics downloads no longer carry an email address that another "
+                "integration put in a sensor's name."
+            ),
+        ),
+    ),
+    (
         "0.120.0",
         "29 Nov 2026",
         (
