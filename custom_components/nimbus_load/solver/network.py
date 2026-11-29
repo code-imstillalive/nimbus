@@ -1567,6 +1567,16 @@ def _add_group_direction_binary(
         p.add_ub_constraint({v: 1.0, y: ub}, ub)
 
 
+def _period_limit(
+    limits: tuple[float, ...] | None,
+) -> Callable[[int, float], float]:
+    """A bound under a battery's own per-period ceiling (#2652): `bound`
+    itself with no ceilings, or past their end."""
+    if limits is None:
+        return lambda t, bound: bound
+    return lambda t, bound: min(bound, limits[t]) if t < len(limits) else bound
+
+
 def _shared_charger_groups(
     batteries: Sequence[BatteryConfig],
 ) -> dict[str, list[BatteryConfig]]:
@@ -2522,6 +2532,9 @@ def _build_plan_once(
         # not merely costed against.
         spike_override_kw = b.spike_override_discharge_kw
         spike_active_now = b_idx == 0 and b.available and spike_override_kw is not None
+        # #2652: a vehicle's own per-period ceilings (None: no change).
+        charge_limit = _period_limit(b.charge_limit_kw_by_period)
+        discharge_limit = _period_limit(b.discharge_limit_kw_by_period)
         # mypy issue #384-adjacent: spike_active_now already guarantees
         # spike_override_kw is not None wherever it's actually read below,
         # but mypy can't follow that through a separately-stored bool --
@@ -2552,10 +2565,11 @@ def _build_plan_once(
                 lb=0.0,
                 ub=0.0
                 if t in gated_periods or (spike_active_now and t == 0)
-                else (
+                else charge_limit(
+                    t,
                     p2p_export.charging_ub_during_fixed_window(t, grid, b.max_charge_kw)
                     if b_idx == 0
-                    else b.max_charge_kw
+                    else b.max_charge_kw,
                 ),
             )
             for t in range(n)
@@ -2601,20 +2615,38 @@ def _build_plan_once(
                 # different in shape; only one of them had been taught
                 # about the mask.
                 lb=(
-                    spike_floor_value
+                    discharge_limit(t, spike_floor_value)
                     if spike_active_now and t == 0 and t not in gated_periods
                     else 0.0
                 ),
                 ub=0.0
                 if t in gated_periods
-                else (
+                else discharge_limit(
+                    t,
                     spike_override_value
                     if spike_active_now and t == 0
-                    else b.max_discharge_kw
+                    else b.max_discharge_kw,
                 ),
             )
             for t in range(n)
         ]
+        # #2652: a vehicle's per-plug discharge budgets: what is left of this
+        # plug-in across the periods before a replug may be assumed, then one
+        # plug-in's worth per assumed replug.
+        for budget_index, (budget_periods, budget_kwh) in enumerate(
+            b.discharge_budgets or ()
+        ):
+            budget_terms = {
+                discharge_vars[b.name][t]: float(hours[t])
+                for t in sorted(budget_periods)
+                if 0 <= t < n
+            }
+            if budget_terms:
+                p.add_ub_constraint(
+                    budget_terms,
+                    budget_kwh,
+                    name=f"discharge_budget_{b.name}_{budget_index}",
+                )
         # nimbus issue #1417: diagnostic period-0 pin -- see BatteryConfig.
         # period0_pin_net_kw. Equality ROWS rather than bounds, so a pin the
         # other constraints cannot meet shows up as a non-optimal status on
@@ -4131,15 +4163,19 @@ def _build_plan_once(
         for t in range(n):
             terms = {}
             for m in members:
+                # #2652: on another charger in this period.
+                if t in (m.off_shared_charger_period_indices or ()):
+                    continue
                 terms[charge_vars[m.name][t]] = (
                     terms.get(charge_vars[m.name][t], 0.0) + 1.0
                 )
                 terms[discharge_vars[m.name][t]] = (
                     terms.get(discharge_vars[m.name][t], 0.0) + 1.0
                 )
-            p.add_ub_constraint(
-                terms, ceiling, name=f"shared_charger_{group_name}_t{t}"
-            )
+            if terms:
+                p.add_ub_constraint(
+                    terms, ceiling, name=f"shared_charger_{group_name}_t{t}"
+                )
             # #2031 (Mark Purcell): one charger is one conversion path, so
             # its members all charge or all discharge in a period, never one
             # into another to burn energy in losses. Added only where the
@@ -5768,7 +5804,9 @@ def _departure_reachable_soc_kwh(
     soc = float(b.initial_soc_kwh)
     for t in range(deadline_idx + 1):
         ceiling = float(p.upper_bound(charge_vars[t]))
-        if shared_cap is not None:
+        if shared_cap is not None and t not in (
+            b.off_shared_charger_period_indices or ()
+        ):
             ceiling = min(ceiling, shared_cap)
         soc = min(
             soc + b.charge_efficiency * float(hours[t]) * max(ceiling, 0.0),

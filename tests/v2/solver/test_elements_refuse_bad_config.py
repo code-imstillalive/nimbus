@@ -171,6 +171,21 @@ REFUSED = [
         "cannot be negative",
     ),
     (
+        "a negative per-period charge limit",
+        lambda: _battery(charge_limit_kw_by_period=(1.0, -1.0)),
+        "charge_limit_kw_by_period",
+    ),
+    (
+        "a per-period discharge limit that is not a number",
+        lambda: _battery(discharge_limit_kw_by_period=(float("nan"),)),
+        "discharge_limit_kw_by_period",
+    ),
+    (
+        "a negative discharge budget",
+        lambda: _battery(discharge_budgets=[((0, 1), -1.0)]),
+        "discharge_budgets",
+    ),
+    (
         "a power curve with a repeated SoC",
         lambda: _battery(charge_power_curve=[(1.0, 5.0), (1.0, 4.0), (9.0, 1.0)]),
         "same soc_kwh",
