@@ -93,7 +93,10 @@ _REPO_ROOT = os.path.dirname(_HERE)
 # which is Phase 7b's job (`ha_bridge`) and not any earlier phase's. When a
 # future phase fixes one for real, lower this along with the pyproject.toml
 # entry it counts.
-_EXPECTED_IGNORED_IMPORT_COUNT = 17
+#
+# nimbus #2655 took it 17 -> 18: solver_reports/settings_backtest.py reaches the
+# same top-layer helpers through the same seam as solver_reports/backtest.py.
+_EXPECTED_IGNORED_IMPORT_COUNT = 18
 
 
 def _run_lint_imports() -> subprocess.CompletedProcess[str]:

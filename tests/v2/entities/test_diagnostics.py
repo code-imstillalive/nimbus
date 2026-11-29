@@ -77,12 +77,16 @@ def _entry(subentries=None, runtime=None):
     )
 
 
-def test_a_fresh_install_says_each_part_is_not_configured_yet(registry, run_state):
+def test_a_fresh_install_says_each_part_is_not_configured_yet(
+    registry, run_state, monkeypatch
+):
     # test_a_fresh_install_says_each_part_is_not_configured_yet
     out = asyncio.run(dg.async_get_config_entry_diagnostics(_hass({}), _entry()))
     assert out["entry"] == {
         "title": "Nimbus",
         "options": {"solver_import_price_sensor": "sensor.price"},
+        # #2656: no stored history here (storage stubbed); never raises.
+        "settings_history": [],
     }
     assert out["subentries"] == []
     assert out["solver"] == {"configured": False}
@@ -232,3 +236,129 @@ def test_a_fresh_install_says_each_part_is_not_configured_yet(registry, run_stat
     assert away["available"] is False
     bare = dg._battery_participant_diagnostics(_hass({}), {})
     assert bare["available"] is True and bare["soc_sensor_state"] is None
+    assert "ev_availability" not in away and "ev_availability" not in bare
+
+    # test_a_participant_using_the_charger_model_shows_what_the_plan_read
+    # (#2652): on its 7 kW charge-only second charger, with a spent budget
+    # that does not apply off the main charger.
+    on_second = dg._battery_participant_diagnostics(
+        _hass(
+            {
+                "binary_sensor.car_home": _state("off"),
+                "sensor.ac_status": _state("Charging"),
+            }
+        ),
+        {
+            const.CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY: "binary_sensor.car_home",
+            const.CONF_BATTERY_PARTICIPANT_MAX_CHARGE_KW: 11.0,
+            const.CONF_BATTERY_PARTICIPANT_MAX_DISCHARGE_KW: 11.0,
+            const.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_ENTITY: "sensor.ac_status",
+            const.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_STATES: "Charging",
+            const.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_MAX_CHARGE_KW: 7.0,
+            const.CONF_BATTERY_PARTICIPANT_SESSION_BUDGET_KWH: 4.8,
+        },
+    )["ev_availability"]
+    assert on_second["state"] == "on_second_charger"
+    assert (on_second["charge_limit_now_kw"], on_second["discharge_limit_now_kw"]) == (
+        7.0,
+        0.0,
+    )
+    assert on_second["main_charger_assumed_from"] is not None
+    assert on_second["plugged_only_window"] is None
+    assert on_second["session_budget_left_kwh"] is None
+    assert on_second["entity_states"] == {
+        "binary_sensor.car_home": "off",
+        "sensor.ac_status": "Charging",
+    }
+
+    # nimbus issue #2656: the settings history records each changed, added or
+    # removed setting, dated; the first run (no snapshot yet) records nothing.
+    sh = importlib.import_module("custom_components.nimbus_load.settings_history")
+    old = sh.snapshot(
+        {"solver_battery_reserve_percent": 4.0, "gone": 1},
+        {"a": {"title": "Hot water", "type": "controllable_load", "data": {"kw": 3.6}}},
+    )
+    new = sh.snapshot(
+        {"solver_battery_reserve_percent": 5.0, "added": "x" * 500},
+        {
+            "a": {
+                "title": "Hot water",
+                "type": "controllable_load",
+                "data": {"kw": 3.0},
+            },
+            "b": {"title": "Car", "type": "battery_participant", "data": {}},
+        },
+    )
+    lines = sh.diff(old, new, "2026-11-29T08:08:00+00:00")
+    got = {
+        (
+            x["part"],
+            x["key"],
+            x["old"],
+            x["new"] if x["key"] != "added" else len(x["new"]),
+        )
+        for x in lines
+    }
+    assert got == {
+        ("hub", "added", None, sh.MAX_VALUE_CHARS),
+        ("hub", "gone", 1, None),
+        ("hub", "solver_battery_reserve_percent", 4.0, 5.0),
+        ("Hot water", "kw", 3.6, 3.0),
+        ("Car", "(added)", None, "battery_participant"),
+    }
+    assert all(x["time"] == "2026-11-29T08:08:00+00:00" for x in lines)
+    assert sh.diff(None, new, "t") == [] and sh.diff(new, new, "t") == []
+
+    # nimbus issue #2656 (Mark Purcell's review): async_record() itself, against a
+    # real-shaped entry with parts. First run saves the snapshot only; a changed
+    # hub option and a renamed part are then recorded, and status shows them.
+    saved: dict = {}
+
+    class _Store:
+        async def async_load(self):
+            return saved.get("data")
+
+        async def async_save(self, data):
+            saved["data"] = data
+
+    monkeypatch.setattr(sh, "_store", lambda hass, entry_id: _Store())
+    part = SimpleNamespace(
+        title="Hot water", subentry_type="controllable_load", data={"kw": 3.6}
+    )
+    entry = SimpleNamespace(
+        entry_id="e1",
+        options={"solver_battery_reserve_percent": 4.0},
+        subentries={"a": part},
+    )
+    assert asyncio.run(sh.async_record(None, entry)) == 0
+    entry.options = {"solver_battery_reserve_percent": 5.0}
+    entry.subentries = {
+        "a": SimpleNamespace(
+            title="Boost", subentry_type="controllable_load", data={"kw": 3.6}
+        )
+    }
+    assert asyncio.run(sh.async_record(None, entry)) == 2
+    keys = [(x["part"], x["key"], x["old"], x["new"]) for x in sh.recent("e1")]
+    assert keys == [
+        ("hub", "solver_battery_reserve_percent", 4.0, 5.0),
+        ("Boost", "(name)", "Hot water", "Boost"),
+    ]
+
+    # nimbus #2656, found on a real Home Assistant: Solver-tab values save to
+    # their own stores with no reload, so each save notes its own change. A first
+    # value or an unchanged one is not a change.
+    asyncio.run(
+        sh.async_note(
+            None, "nimbus_load_e1_solver_numbers", "battery_need_premium", 0.0, 0.4
+        )
+    )
+    asyncio.run(sh.async_note(None, "nimbus_load_e1_selects", "mode", None, "drive"))
+    asyncio.run(sh.async_note(None, "nimbus_load_e1_switches", "armed", True, True))
+    assert sh.recent("e1")[-1] == {
+        "time": sh.recent("e1")[-1]["time"],
+        "part": "Solver tab",
+        "key": "battery_need_premium",
+        "old": 0.0,
+        "new": 0.4,
+    }
+    assert len(sh.recent("e1")) == 3

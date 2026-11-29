@@ -287,6 +287,8 @@ tune these directly, no need to re-run the wizard. Every entry in
 | `number.nimbus_solver_solar_running_low_confirm_minutes` | Solar Running Low Confirm: every reading must stay below *On Below* for this long before it turns on; 0 = on at the first low reading | 10.0 | 0-60 | min |
 | `number.nimbus_solver_battery_reserve_percent` | Battery Reserve: The bottom share of the battery kept back between the hold times | 0.0 | 0-100 | % |
 | `number.nimbus_solver_battery_reserve_release_price` | Battery Reserve Release Price: The reserve is sold only when the price beats this margin | 0.0 | 0-20 | $/kWh |
+| `number.nimbus_solver_battery_need_premium` | Battery Overnight Need Premium: The battery keeps tonight's forecast house load until solar covers the house; selling below that must beat this | 0.0 | 0-20 | $/kWh |
+| `number.nimbus_solver_battery_need_contingency_percent` | Battery Morning Contingency: Kept on top of tonight's need, for a house that uses more than forecast | 0.0 | 0-50 | % |
 | `number.nimbus_solver_battery_sell_margin` | Battery Sell Margin: A cost on each kWh the battery sells to the grid; covering the house is not charged | 0.0 | 0-1 | $/kWh |
 | `number.nimbus_solver_export_floor_price` | Don't Sell Below: Under this export price, spare solar fills the battery before any is sold. A full battery still exports | 0.0 | 0-20 | $/kWh |
 | `number.nimbus_solver_period0_hysteresis` | Direction Change Margin: Keeps the battery charging, holding or discharging unless a switch saves more than this | 0.01 | 0-1 | $ |
@@ -326,6 +328,30 @@ tune these directly, no need to re-run the wizard. Every entry in
 - **Network Fee** fields accept 6 decimal places (`step = 0.000001`), not 4
   — real retailer tariffs (e.g. a time-of-use network tariff) can need that
   precision to enter exactly without silent rounding.
+- **Battery Overnight Need Premium** and **Battery Morning Contingency**
+  (nimbus #2651, off by default): with a premium above 0, the battery keeps
+  what the house is forecast to use tonight. In each period from the last one
+  before solar stops covering the house until solar covers it again, the plan
+  aims to hold Battery Min SoC + the forecast house load solar will not cover
+  for the rest of that night (at the battery's efficiency) + the Morning
+  Contingency (% of capacity, for a house that uses more than forecast). The
+  amount falls through the night and is released when solar covers the house,
+  so the battery reaches the morning near-empty without importing overnight.
+  Energy above it sells as before. Each kWh sold below it costs the premium
+  in the plan, on top of what buying it back costs, so only a price spike
+  uses it: set the premium above your ordinary evening export price (0.40
+  means only a sale about 40c better than keeping the energy goes ahead).
+  Nothing is bought from the grid to reach the amount: it is capped at what
+  the battery can hold from its present charge and the solar forecast, so a
+  battery already below it is kept on the house and not refilled at any
+  price. It is worked out from the load and solar forecasts the plan already
+  uses, with no clock times; with no solar forecast, or no night in it,
+  nothing is held. The flat **Battery Reserve** above is separate and works
+  as before, alone or together with it. While it is on,
+  `sensor.nimbus_solver_battery_forecast` carries an `overnight_need` attribute:
+  the premium, the contingency in kWh, the first period with a target and the
+  charge to hold at its end (kWh and %), and the hours until solar covers the
+  house.
 - **Solar Running Low** (nimbus #1784): when the recorder's 30-minute mean
   of the solar power sensor runs below *On Below* % of the p50
   reference (the lower of the current half-hour's p50 and the one 30

@@ -264,6 +264,7 @@ jobs:
             custom_components/nimbus_load/solver_inputs/calendar_trips.py \
             custom_components/nimbus_load/solver_inputs/controllable_load_history.py \
             custom_components/nimbus_load/solver_inputs/extra_batteries.py \
+            custom_components/nimbus_load/solver_inputs/ev_availability.py \
             custom_components/nimbus_load/solver_inputs/forecast_snapshot.py \
             custom_components/nimbus_load/solver_inputs/load.py \
             custom_components/nimbus_load/solver_inputs/loss_factors.py \
@@ -320,6 +321,7 @@ jobs:
             custom_components/nimbus_load/config_flow.py \
             custom_components/nimbus_load/solver_shared.py \
             custom_components/nimbus_load/__init__.py \
+            custom_components/nimbus_load/participant_watch.py \
             custom_components/nimbus_load/coordinator.py \
             custom_components/nimbus_load/flows/hub_options.py \
             custom_components/nimbus_load/solver_reports/quality.py \

@@ -112,3 +112,19 @@ set_controllable_load:
     subentry_id:
       selector:
         text:
+
+backtest_settings_change:
+  fields:
+    changes:
+      required: true
+      example: '{"solver_discharge_cost": 0.05}'
+      selector:
+        object:
+    days:
+      required: false
+      default: 14
+      selector:
+        number:
+          min: 1
+          max: 60
+          mode: box

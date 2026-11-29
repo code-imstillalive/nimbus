@@ -62,9 +62,12 @@ except ImportError:  # pragma: no cover - standalone/cron path
 # nimbus issue #1784: the solar running-low gate's evidence, published in
 # solve_diagnostics. A downward import into the solver_inputs layer.
 try:
-    from .solver_inputs import solar_running_low
+    from .solver_inputs import battery_soc, solar_running_low
 except ImportError:  # pragma: no cover - standalone/cron path
-    from solver_inputs import solar_running_low  # type: ignore[no-redef]
+    from solver_inputs import (  # type: ignore[no-redef]
+        battery_soc,
+        solar_running_low,
+    )
 
 
 def _solver_writer():
@@ -3121,6 +3124,9 @@ def publish_plan(
             # reserve floor the energy price above is the reserve talking
             # (18 Oct 05:26-05:31: $9.29 and $45.66/kWh), not a market price.
             **_reserve_shadow_now(plan),
+            # nimbus issue #2651: the overnight need this plan was built on
+            # (one dict of scalars). Not published while the setting is off.
+            **battery_soc.published_overnight_need(),
             # nimbus issue #493 (Signals 4/7 of #489, item 1): period 0's
             # own copy of the per-period envelope_import_limit_kw/
             # envelope_export_limit_kw fields above -- same "period 0
