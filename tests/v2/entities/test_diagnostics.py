@@ -100,6 +100,24 @@ def test_a_fresh_install_says_each_part_is_not_configured_yet(registry, run_stat
     out = asyncio.run(dg.async_get_config_entry_diagnostics(_hass({}), reloading))
     assert out["subentries"] == []
 
+    # test_an_email_in_an_upstream_name_never_reaches_the_dump (#2681): another
+    # integration put an email in its entity id and name; the dump carries neither the
+    # address nor its entity-id form (the stored config keeps the real values)
+    pv = SimpleNamespace(
+        subentry_type=const.SUBENTRY_TYPE_PV_STRING,
+        title="EV app a.b@x.id.au Solar power",
+        data={const.CONF_PV_STRING_ENTITY: "sensor.ev_app_a_b_x_id_au_solar_power"},
+    )
+    out = asyncio.run(
+        dg.async_get_config_entry_diagnostics(_hass({}), _entry({"pv": pv}))
+    )
+    assert "x.id.au" not in repr(out) and "a_b_x_id_au" not in repr(out)
+    assert (
+        out["subentries"][0]["config"][const.CONF_PV_STRING_ENTITY]
+        == "sensor.ev_app_email_redacted_solar_power"
+    )
+    assert pv.data[const.CONF_PV_STRING_ENTITY].endswith("a_b_x_id_au_solar_power")
+
     # test_every_part_of_a_running_install_is_reported
     forecast = [{"time": "a", "value": 1}, {"time": "b", "value": 2}]
     coord = SimpleNamespace(
