@@ -1671,6 +1671,7 @@
       "achieved_within_lp_soc_bounds": true,
       "configured_usable_capacity_kwh": 29.1,
       "controllable_load_delivery": [],
+      "delivery_limits": [],
       "energy_decomposition": {
        "achieved": {
         "charge_kwh": 17.985,
@@ -2459,7 +2460,7 @@
       "regret_dollars": 7.0543,
       "regret_path_delta_share": 0.0903,
       "regret_reliable": true,
-      "report_schema": 4,
+      "report_schema": 5,
       "scored_participants": [
        "home"
       ],
@@ -17721,6 +17722,11 @@
     },
     {
      "method": "NATIVE_HISTORY",
+     "path": "/recorder/sensor.nimbus_solver_current_battery_kw",
+     "query": "start=2026-09-20T00:00:00+10:00&end=2026-09-21T00:00:00+10:00"
+    },
+    {
+     "method": "NATIVE_HISTORY",
      "path": "/recorder/sensor.fake_buy_flex",
      "query": "start=2026-09-19T23:00:00+10:00&end=2026-09-21T00:00:00+10:00"
     },
@@ -19673,6 +19679,7 @@
       "achieved_within_lp_soc_bounds": true,
       "configured_usable_capacity_kwh": 29.1,
       "controllable_load_delivery": [],
+      "delivery_limits": [],
       "energy_decomposition": {
        "achieved": {
         "charge_kwh": 17.985,
@@ -20461,7 +20468,7 @@
       "regret_dollars": 7.0543,
       "regret_path_delta_share": 0.0903,
       "regret_reliable": true,
-      "report_schema": 4,
+      "report_schema": 5,
       "scored_participants": [
        "home"
       ],
