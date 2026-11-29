@@ -11,7 +11,7 @@ outside its own floor or ceiling is warned about once per excursion.
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import numpy as np
@@ -99,6 +99,66 @@ def test_a_live_charge_limit_and_a_shared_charger_carry_through(site):
     (b,) = eb.build_extra_batteries()
     assert b.max_soc_kwh == pytest.approx(48.0)
     assert (b.shared_charger_group, b.shared_charger_max_kw) == ("dc", 25.0)
+
+    # test_a_charger_power_forecast_sets_the_limits_by_period (#2699): an entity
+    # whose `forecast` says how much the car can charge or discharge in each
+    # period (a charger-availability template: 25 kW on the DC charger, 11.52 kW on
+    # an AC one, 0 when on neither) gives each direction's limit by period, in kW
+    # whatever unit the entity uses; the forecast's last value holds past its end.
+    start = datetime(2026, 9, 8, 18, tzinfo=UTC)
+
+    def at(h):
+        return (start + timedelta(hours=h)).isoformat()
+
+    site.subentries.clear()
+    site.states["number.ev_max_charge"] = SimpleNamespace(
+        entity_id="number.ev_max_charge",
+        state="25.0",
+        attributes={
+            "unit_of_measurement": "kW",
+            "forecast": [
+                {"time": at(0), "value": 25.0},
+                {"time": at(1), "value": 11.52},
+                {"time": at(2), "value": 0.0},
+            ],
+        },
+    )
+    site.states["number.ev_max_discharge"] = SimpleNamespace(
+        entity_id="number.ev_max_discharge",
+        state="25000",
+        attributes={
+            "unit_of_measurement": "W",
+            "forecast": [
+                {"time": at(0), "value": 25000.0},
+                {"time": at(1), "value": 0.0},
+            ],
+        },
+    )
+    site.add(
+        "ev",
+        {
+            **EV,
+            "battery_participant_charge_power_forecast_entity": "number.ev_max_charge",
+            "battery_participant_discharge_power_forecast_entity": (
+                "number.ev_max_discharge"
+            ),
+        },
+    )
+    (b,) = eb.build_extra_batteries(_periods(18, 4))
+    assert b.charge_limit_kw_by_period == pytest.approx((25.0, 11.52, 0.0, 0.0))
+    assert b.discharge_limit_kw_by_period == pytest.approx((25.0, 0.0, 0.0, 0.0))
+    assert b.available
+    # an entity with no forecast holds its reading now for every period; one that
+    # cannot be read leaves the limits as they were (the participant's own fields)
+    site.states["number.ev_max_charge"] = SimpleNamespace(
+        entity_id="number.ev_max_charge",
+        state="11.52",
+        attributes={"unit_of_measurement": "kW"},
+    )
+    del site.states["number.ev_max_discharge"]
+    (b,) = eb.build_extra_batteries(_periods(18, 4))
+    assert b.charge_limit_kw_by_period == pytest.approx((11.52,) * 4)
+    assert b.discharge_limit_kw_by_period is None
 
 
 @pytest.mark.parametrize(
