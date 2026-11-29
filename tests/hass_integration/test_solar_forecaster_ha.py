@@ -200,6 +200,20 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         }  # an input with no output, or a part of a total also offered: not ticked
         by_day.stop()
         same.stop()
+        # nothing counted twice against PV Strings already set up (#2678): a site total
+        # whose parts are already PV Strings is offered unticked; a found sensor that is
+        # a part of a PV String total is unticked; a found total over found parts
+        # unticks the parts
+        now = {"t": 3.0, "a": 1.4, "b": 1.6, "x": 0.9}
+        assert sfs.double_counts(
+            {"t": "Plant", "x": "PV1"}, {"a": "A", "b": "B"}, {}, now
+        ) == {"t": "A + B"}
+        assert sfs.double_counts(
+            {"a": "SE 1", "b": "SE 2", "x": "PV1"}, {"t": "Plant"}, {}, now
+        ) == {"a": "Plant", "b": "Plant"}
+        assert sfs.double_counts(
+            {"t": "Plant", "a": "SE 1", "b": "SE 2"}, {}, {}, now
+        ) == {"a": "Plant", "b": "Plant"}
         result = await hass.config_entries.options.async_configure(
             result["flow_id"], {"arrays": [roof1, roof2, plant]}
         )
