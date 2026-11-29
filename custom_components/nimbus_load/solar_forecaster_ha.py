@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -119,11 +120,49 @@ def _pool(config_dir: str | None = None) -> concurrent.futures.ProcessPoolExecut
     return _POOL
 
 
+#: (Home Assistant, unsubscribe) for the stop event listener (#2695), registered once per instance.
+_STOP_LISTENER: Any = None
+
+
 def shutdown_pool() -> None:
+    """Stop the worker without waiting for it. `shutdown(wait=False)` alone leaves a running job
+    going, and Python's exit handler for a process pool waits for running work: a weather decode or
+    training job in progress held Home Assistant's restart for minutes (#2695). So the worker is
+    terminated too (`terminate_workers`, Python 3.14+; else each worker process directly)."""
     global _POOL
-    if _POOL is not None:
-        _POOL.shutdown(wait=False, cancel_futures=True)
-        _POOL = None
+    pool, _POOL = _POOL, None
+    if pool is None:
+        return
+    pool.shutdown(wait=False, cancel_futures=True)
+    terminate = getattr(pool, "terminate_workers", None)
+    if terminate is not None:
+        terminate()
+        return
+    for proc in list((getattr(pool, "_processes", None) or {}).values()):
+        try:
+            proc.terminate()
+        except Exception:  # noqa: BLE001 -- already gone
+            pass
+
+
+@callback
+def _listen_for_stop(hass: HomeAssistant) -> None:
+    """Terminate the worker when Home Assistant stops: a restart does not unload integrations,
+    so without this the worker outlived Home Assistant's own shutdown (#2695)."""
+    global _STOP_LISTENER
+    if _STOP_LISTENER is not None and _STOP_LISTENER[0] is hass:
+        return
+
+    @callback
+    def _on_stop(_event) -> None:
+        global _STOP_LISTENER
+        _STOP_LISTENER = None
+        shutdown_pool()
+
+    _STOP_LISTENER = (
+        hass,
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _on_stop),
+    )
 
 
 class NoWorkerProcess(RuntimeError):
@@ -1060,6 +1099,7 @@ async def async_start(hass: HomeAssistant, entry) -> None:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_NO_ARRAYS)
         ir.async_delete_issue(hass, DOMAIN, ISSUE_WEATHER_FAILING)
         return
+    _listen_for_stop(hass)
     rt = SolarForecasterRuntime(hass, entry)
     _RUNTIMES[entry.entry_id] = rt
     await rt.async_start()

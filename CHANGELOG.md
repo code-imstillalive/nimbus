@@ -8,6 +8,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **A Home Assistant restart never waits on the solar forecaster** (#2695). Its worker process was not stopped when Home Assistant stopped (a restart doesn't unload integrations), and Python waits for a process pool's running work at exit, so a weather decode or training job in progress could hold a restart for minutes. The worker is now terminated when Home Assistant stops, and when the forecaster is switched off.
 - **"What's limiting the plan now" names a battery at its power limit.** `binding_constraint_now` looked up battery variables under names the plan never uses, so a battery charging or discharging at its full rate was never named; only grid limits could be. It now reads the home battery's real variables and its own power, not the fleet total.
 ## [0.122.0] - 2026-11-29
 
