@@ -5760,10 +5760,14 @@ def _add_overnight_need(p, b, soc_vars: list[str], n: int) -> None:
     and neither does one climbing back.
 
     A period with no target (0) has below[t] fixed at 0 and no rows, so each
-    night is priced on its own and the first period of a night is measured
-    from the curve itself. The caller caps the curve at what the battery can
-    reach from its present SoC without the grid, so a battery already short
-    is held where it is and is not made to buy the difference back.
+    night is priced on its own. A night that starts later in the horizon is
+    measured at its first period from the curve itself, so the plan arrives
+    at nightfall holding the need. A night already running at period 0 is
+    measured from where the battery is now: its present deficit,
+    max(0, target[0] - initial SoC), is a fact this solve cannot change, so
+    only a deficit that grows from there pays. Without that, every solve
+    landing mid-night priced the whole gap afresh and bought from the grid
+    into it (Mark Purcell, #2667). Nothing is carried between solves.
 
     `below` cannot be overstated to dodge the cost: it starts at 0 and every
     rise is paid for. Off (no variables at all) unless the premium and at
@@ -5794,11 +5798,15 @@ def _add_overnight_need(p, b, soc_vars: list[str], n: int) -> None:
             -target[t],
             name=f"battery_need_floor_{b.name}_{t}",
         )
-        # below[t] - below[t-1] - deeper[t] <= 0
+        # below[t] - below[t-1] - deeper[t] <= 0; at period 0 below[t-1] is the
+        # deficit the battery already has
         terms = {below: 1.0, deeper: -1.0}
+        baseline = 0.0
         if previous is not None:
             terms[previous] = -1.0
-        p.add_ub_constraint(terms, 0.0, name=f"battery_need_draw_{b.name}_{t}")
+        elif t == 0:
+            baseline = max(target[0] - float(b.initial_soc_kwh), 0.0)
+        p.add_ub_constraint(terms, baseline, name=f"battery_need_draw_{b.name}_{t}")
         p.set_cost(deeper, premium)
         previous = below
 

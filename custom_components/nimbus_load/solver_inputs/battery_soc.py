@@ -236,38 +236,6 @@ def published_overnight_need() -> dict[str, object]:
     return {"overnight_need": dict(_OVERNIGHT_NEED_PUBLISHED)}
 
 
-def _passive_soc_path(
-    net_kw: Sequence[float],
-    hours: Sequence[float],
-    *,
-    initial_soc_kwh: float,
-    min_soc_kwh: float,
-    max_soc_kwh: float,
-    max_charge_kw: float,
-    max_discharge_kw: float,
-    charge_efficiency: float,
-    discharge_efficiency: float,
-) -> list[float]:
-    """The SoC at the end of each period for a battery that only stores the
-    solar the house does not use (`net_kw` > 0) and covers what solar does
-    not (`net_kw` < 0), within its power limits and its floor and ceiling. A
-    start outside the floor/ceiling is kept, not pulled in."""
-    path: list[float] = []
-    soc = float(initial_soc_kwh)
-    for net, h in zip(net_kw, hours, strict=True):
-        if net >= 0.0:
-            gain = min(net, max_charge_kw) * h * charge_efficiency
-            # Above the ceiling (a live excursion, #328) this holds the excursion
-            # value rather than rising with more surplus: the night target is then
-            # lower, never higher, which is the safe side (Mark Purcell, #2667).
-            soc = min(soc + gain, max(max_soc_kwh, soc))
-        else:
-            draw = min(-net, max_discharge_kw) * h / discharge_efficiency
-            soc = max(soc - draw, min(min_soc_kwh, soc))
-        path.append(soc)
-    return path
-
-
 def overnight_need_targets(
     *,
     load_kw: Sequence[float],
@@ -294,13 +262,12 @@ def overnight_need_targets(
     as the night goes on and ends at floor + contingency in the last period
     before solar covers the house again, after which nothing is held.
 
-    The target is capped at the battery's max SoC and at the passive path:
-    the SoC the battery reaches from where it is now by only storing solar
-    the house does not use and covering what solar does not. So it never
-    asks for energy that only the grid could supply. A battery already under
-    the need (the house used more than forecast) is held on its own path
-    down and is not made to buy the difference back, and a day too dull to
-    fill the battery lowers the target to what that day can give.
+    The target is capped at the battery's max SoC only: it is the whole need,
+    not what the battery could reach (Mark Purcell, #2650). The premium is
+    soft, so a dull day still decides on price whether to fill the gap from
+    the grid. A battery already under the need when the plan is solved is
+    not made to buy the difference back: the plan prices only a deficit that
+    grows from where the battery is now (network._add_overnight_need, #2667).
 
     None when the forecast has no night to plan for: no solar at all in the
     horizon, or no dark period.
@@ -319,17 +286,6 @@ def overnight_need_targets(
         return None
     uncovered = [dark[t] or solar[t] < load[t] for t in range(n)]
     eff_out = discharge_efficiency if discharge_efficiency > 0 else 1.0
-    passive = _passive_soc_path(
-        [solar[t] - load[t] for t in range(n)],
-        hours,
-        initial_soc_kwh=initial_soc_kwh,
-        min_soc_kwh=min_soc_kwh,
-        max_soc_kwh=max_soc_kwh,
-        max_charge_kw=max_charge_kw,
-        max_discharge_kw=max_discharge_kw,
-        charge_efficiency=charge_efficiency,
-        discharge_efficiency=eff_out,
-    )
     target = [0.0] * n
     t = 0
     while t < n:
@@ -345,7 +301,7 @@ def overnight_need_targets(
         remaining = 0.0
         for k in range(last, max(first - 1, 0) - 1, -1):
             wanted = min(min_soc_kwh + remaining + contingency_kwh, max_soc_kwh)
-            target[k] = max(min(wanted, passive[k]), 0.0)
+            target[k] = max(wanted, 0.0)
             if k >= first:
                 remaining += max(load[k] - solar[k], 0.0) * hours[k] / eff_out
     return tuple(target)

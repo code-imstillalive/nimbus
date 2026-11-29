@@ -8,6 +8,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **The overnight need holds the whole night's need, without buying into a gap** (#2651, Mark Purcell's decision on #2650). The need curve is no longer capped at what the battery could reach from solar alone, so on a day the battery fills from cheap midday grid the rule still holds the evening back for the night. A battery already under the curve when a solve lands mid-night is priced from where it is: only selling further below the need pays the premium, so the plan never buys from the grid into a gap it can't change (#2667). Still off unless *Battery Overnight Need Premium* is set.
 ## [0.123.0] - 2026-11-29
 
 **A Home Assistant restart no longer waits on the solar forecaster, and "what's limiting the plan" can name a battery at its full rate.**
