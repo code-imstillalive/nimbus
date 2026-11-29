@@ -232,6 +232,10 @@ WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
                 "With no P2P block set, the plan sells at the best prices again: "
                 "it no longer holds energy past midnight to sell it later for less."
             ),
+            (
+                "A P2P block set above your export limit no longer stops Nimbus: "
+                "it is planned at the export limit, with a warning in the log."
+            ),
         ),
     ),
     (
