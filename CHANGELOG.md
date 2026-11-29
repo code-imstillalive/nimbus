@@ -8,6 +8,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **Find my panels finds the inverter behind another integration** (#2712). 0.124.0 counted as solar inverters only the integrations the Energy dashboard's solar sources come from, so on an install whose source is made by an integration between the inverter and the dashboard (a flow splitter) it found nothing at all. A source is now followed through whatever it is made from: an entity named in its config, its `source_entity` or `source` attribute, or one of its integration's own entities whose state names a sensor. Every integration along the way with per-array power sensors counts. If the sources still lead to nothing to offer, nothing is filtered, and the screen says so.
 ## [0.124.0] - 2026-11-30
 
 **Find my panels uses only your solar inverters, the overnight need holds the whole night without buying into a gap, a car's power limits can follow a forecast, and shadow prices per limit and per battery.**
