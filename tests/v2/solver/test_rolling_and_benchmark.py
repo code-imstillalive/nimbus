@@ -96,6 +96,18 @@ def test_each_tick_dispatches_its_plans_first_period_and_the_next_starts_from_th
         == 4
     )
 
+    # nimbus issue #2657: the extreme-event scenarios (S0-S4) on the reference day:
+    # no export at a negative price and full storage (minimum system load), no import
+    # in a lack-of-reserve event or a spike, export at what the battery allows in it.
+    _solver_lp._lex_calibration_failed_until = 0.0
+    from solver.scenarios import SCENARIOS, run_scenarios
+
+    outcome = run_scenarios()
+    assert set(outcome) == {s.key for s in SCENARIOS} == {"S0", "S1", "S2", "S3", "S4"}
+    # Every scenario behaves on price alone, with S2/S3 as the golden rules state
+    # the event (Mark Purcell, #2657, 29 Nov): no extra rule needed.
+    assert outcome == {k: [] for k in outcome}, outcome
+
     # test_an_infeasible_tick_repeats_the_last_dispatch_and_the_loop_goes_on
     _solver_lp._lex_calibration_failed_until = 0.0
     with monkeypatch.context() as mp:
