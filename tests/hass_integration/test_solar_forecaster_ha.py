@@ -15,6 +15,7 @@ One behaviour, in named parts:
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
@@ -173,6 +174,14 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         assert entry.options[CONF_SOLAR_FORECASTER_HISTORY_DAYS] == 14
         await hass.config_entries.async_reload(entry.entry_id)
         await hass.async_block_till_done()
+        # The forecaster's start is a background task: on a loaded CI runner it can
+        # still read "starting" here (seen once, 29 Nov). Let it get past that first.
+        for _ in range(100):
+            state = hass.states.get("sensor.nimbus_solar_forecast")
+            if state is not None and state.attributes.get("status") != "starting":
+                break
+            await asyncio.sleep(0.02)
+            await hass.async_block_till_done()
         state = hass.states.get("sensor.nimbus_solar_forecast")
         assert state is not None and state.attributes["status"] in (
             "fetching_history",
@@ -183,6 +192,23 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         # weather.nimbus_weather: the same ECMWF weather as a standard weather entity, present
         # while the forecaster is on (no weather yet: unavailable)
         assert hass.states.get("weather.nimbus_weather").state == "unavailable"
+        # Home Assistant's stop never waits on the worker (#2695): a weather decode or
+        # training job still running in it held a restart for minutes, because Python
+        # waits for a pool's running work at exit. Shutting the pool down terminates
+        # the worker, and Home Assistant's stop event does that.
+        calls = []
+
+        class _FakePool:
+            def shutdown(self, wait=True, cancel_futures=False):
+                calls.append(("shutdown", wait))
+
+            def terminate_workers(self):
+                calls.append(("terminate",))
+
+        solar_forecaster_ha._POOL = _FakePool()
+        solar_forecaster_ha.shutdown_pool()
+        assert ("terminate",) in calls and solar_forecaster_ha._POOL is None
+        assert solar_forecaster_ha._STOP_LISTENER is not None
         # today / rest of today / tomorrow in kWh, and the Energy dashboard's solar forecast:
         # there, but empty until the first forecast
         for kind in ("today", "today_remaining", "tomorrow"):
