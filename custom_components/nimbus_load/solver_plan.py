@@ -171,6 +171,24 @@ except ImportError:  # pragma: no cover - standalone/cron path
 RISK_AVERSION = 0.25
 
 
+def terminal_value_checkpoints(cfg: dict, grid_times: list[datetime]) -> list[int]:
+    """Where the battery's terminal-value curve applies: the horizon's last
+    period always; every local midnight too, but only while a P2P block is
+    configured.
+
+    The midnight checkpoints (22 Aug 2026, `midnight_boundary_period_indices`)
+    exist for a committed nightly window: without them the plan kept selling
+    past the window's close. With no block (a household selling on market
+    price), a credit at each midnight pays for energy merely held through it,
+    which is then sold an hour later anyway: a tester's plan (29 Nov 2026)
+    skipped 15.0-15.6 c hours before midnight to sell at 12.2-12.9 c after it.
+    """
+    last = [len(grid_times) - 1]
+    if not solver_shared._configured_p2p_blocks(cfg):
+        return last
+    return sorted(set(midnight_boundary_period_indices(grid_times) + last))
+
+
 def midnight_boundary_period_indices(grid_times: list[datetime]) -> list[int]:
     """Real, direct fix for the 2026-08-22 finding (shadow-mode chart
     evidence): the Solver's own plan kept discharging for ~1hr PAST the
@@ -1444,6 +1462,50 @@ class PlanAssembly:
     stochastic: dict | None = None
 
 
+#: Caps already warned about, so one over-limit block logs once, not every solve.
+_FIXED_EXPORT_CAPS_WARNED: set[tuple[float, float]] = set()
+
+
+def cap_fixed_export_at_limit(
+    fixed_export_kw: list[float] | None, export_limit_kw: float | list[float]
+) -> list[float] | None:
+    """A P2P block's rate above that period's export limit, capped at the limit.
+
+    A tester (29 Nov 2026) set a 21 kW block against a 20 kW export limit;
+    `GridConfig` rejects a fixed export above the limit, so every solve failed
+    and every Nimbus sensor went unavailable. The plan cannot export more than
+    the limit anyway, so the block is held at the limit and the household is
+    told once in the log. NaN (no block in that period) is left alone.
+    """
+    if fixed_export_kw is None:
+        return None
+    n = len(fixed_export_kw)
+    limits = (
+        [float(x) for x in export_limit_kw]
+        if isinstance(export_limit_kw, (list, tuple, np.ndarray))
+        else [float(export_limit_kw)] * n
+    )
+    out = []
+    for value, limit in zip(fixed_export_kw, limits, strict=False):
+        v = float(value)
+        if not np.isnan(v) and v > limit:
+            key = (round(v, 3), round(limit, 3))
+            if key not in _FIXED_EXPORT_CAPS_WARNED:
+                _FIXED_EXPORT_CAPS_WARNED.add(key)
+                solver_shared._LOGGER.warning(
+                    "Nimbus Solver: a P2P block of %.2f kW is above the export limit "
+                    "of %.2f kW; planning it at %.2f kW. Lower the block's rate to "
+                    "the limit or below to clear this.",
+                    v,
+                    limit,
+                    limit,
+                )
+            v = limit
+        out.append(v)
+    out.extend(float(x) for x in fixed_export_kw[len(out) :])
+    return out
+
+
 def spike_export_ceiling(
     cfg: dict,
     fixed_export_kw: list[float] | None,
@@ -1675,12 +1737,9 @@ def assemble_and_solve_plan(
         terminal_value_breakpoints=terminal_value_breakpoints_for(
             salvage_value, soc_envelope.min_soc_kwh, soc_envelope.max_soc_kwh
         ),
-        # Every real day boundary in the horizon, plus the true final
-        # period -- see midnight_boundary_period_indices()'s own
-        # docstring above for the real 2026-08-22 finding this fixes.
-        terminal_value_period_indices=sorted(
-            set(midnight_boundary_period_indices(grid_times) + [len(grid_times) - 1])
-        ),
+        # The true final period; every real day boundary too while a P2P
+        # block is configured -- see terminal_value_checkpoints().
+        terminal_value_period_indices=terminal_value_checkpoints(cfg, grid_times),
         # Real economic cycle-wear cost (Track B2, 2026-08-22). 0.0
         # (unconfigured, the default) is a genuine no-op -- see
         # BatteryConfig's own degradation_cost_per_kwh docstring.
@@ -1725,6 +1784,7 @@ def assemble_and_solve_plan(
         grid_times,
         p2p_recent_volume_kwh,
     )
+    fixed_export_kw = cap_fixed_export_at_limit(fixed_export_kw, export_limit_kw)
     spike_ceiling = spike_export_ceiling(
         cfg, fixed_export_kw, import_price, export_limit_kw
     )
