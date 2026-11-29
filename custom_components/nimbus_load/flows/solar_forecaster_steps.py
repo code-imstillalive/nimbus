@@ -492,15 +492,19 @@ class SolarForecasterSteps:
             scores = {k: v for k, v in scores.items() if v is not None}
             if scores:
                 twin[f["value"]] = max(scores, key=scores.get)
+        from ..power_units import is_power_unit, power_to_kw
+
         now = {}
         for f in found:
             st = self.hass.states.get(f["value"])
             try:
-                now[f["value"]] = float(st.state) * (
-                    0.001 if st.attributes.get("unit_of_measurement") == "W" else 1.0
-                )
+                unit = st.attributes.get("unit_of_measurement")
+                value = float(st.state)
             except (AttributeError, TypeError, ValueError):
                 continue
+            now[f["value"]] = (
+                power_to_kw(value, unit) if unit and is_power_unit(unit) else value
+            )
         for part, total in parts_of_totals(
             [f["value"] for f in found if f["value"] not in twin], means, now
         ).items():  # a part of a site total also offered: unticked, or it counts twice
