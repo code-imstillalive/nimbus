@@ -45,7 +45,7 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
-from . import availability, load_run_state
+from . import availability, load_run_state, settings_history
 from .const import (
     CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY,
     CONF_BATTERY_PARTICIPANT_AVAILABLE_STATES,
@@ -506,6 +506,8 @@ async def async_get_config_entry_diagnostics(
         "entry": {
             "title": entry.title,
             "options": async_redact_data(dict(entry.options), TO_REDACT),
+            # nimbus issue #2656: every dated setting change, newest last.
+            "settings_history": await settings_history.async_load(hass, entry.entry_id),
         },
         "subentries": subentries,
         "solver": _solver_diagnostics(hass),
