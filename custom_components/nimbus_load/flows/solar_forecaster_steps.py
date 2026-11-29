@@ -99,6 +99,7 @@ def find_array_sensors(hass, taken: set[str]) -> list[dict[str, str]]:
                 {
                     "value": eid,
                     "label": f"{st.attributes.get('friendly_name', eid)} ({eid}, {platform})",
+                    "platform": platform,
                 }
             )
     return out
@@ -451,7 +452,12 @@ class SolarForecasterSteps:
         taken = {s.data.get(CONF_PV_STRING_ENTITY) for s in self._pv_strings()}
         found = find_array_sensors(self.hass, taken)
         if user_input is not None:
+            replaces = getattr(self, "_solar_replaces", {}) or {}
             for eid in user_input.get("arrays", []):
+                if eid in replaces and replaces[eid] in self.config_entry.subentries:
+                    self.hass.config_entries.async_remove_subentry(
+                        self.config_entry, replaces[eid]
+                    )
                 st = self.hass.states.get(eid)
                 title = st.attributes.get("friendly_name", eid) if st else eid
                 self.hass.config_entries.async_add_subentry(
@@ -480,18 +486,44 @@ class SolarForecasterSteps:
             for s in self._pv_strings()
             if s.data.get(CONF_PV_STRING_ENTITY)
         }
+        string_ids = {
+            s.data.get(CONF_PV_STRING_ENTITY): s.subentry_id
+            for s in self._pv_strings()
+            if s.data.get(CONF_PV_STRING_ENTITY)
+        }
+        # how strong each integration's claim is: the order find_array_sensors offers
+        # them in (most per-MPPT, per-string, then candidates first); an integration with
+        # no candidate left to offer ranks last
+        rank: dict[str, int] = {}
+        for f in found:
+            rank.setdefault(f.get("platform"), len(rank))
+        reg = er.async_get(self.hass)
+
+        def rank_of(eid: str) -> int:
+            entry = reg.async_get(eid)
+            return rank.get(entry.platform if entry else "template", len(rank))
+
+        replaces: dict[str, str] = {}
         means = await hourly_means(
             self.hass, [f["value"] for f in found] + list(strings)
         )
         twin = {}
         for f in found:  # the PV String it tracks most closely, if any
             scores = {
-                title: panels_match(means.get(f["value"], {}), means.get(eid, {}))
-                for eid, title in strings.items()
+                eid: panels_match(means.get(f["value"], {}), means.get(eid, {}))
+                for eid in strings
             }
             scores = {k: v for k, v in scores.items() if v is not None}
             if scores:
-                twin[f["value"]] = max(scores, key=scores.get)
+                eid = max(scores, key=scores.get)
+                if rank.get(f.get("platform"), len(rank)) < rank_of(eid):
+                    # the inverter's own reading of panels a PV String already reads
+                    # through a weaker source (#2678: another integration's copy): it
+                    # replaces that PV String, rather than being left out
+                    replaces[f["value"]] = string_ids[eid]
+                    f["label"] += f" — replaces PV String {strings[eid]}"
+                else:
+                    twin[f["value"]] = strings[eid]
         from ..power_units import is_power_unit, power_to_kw
 
         now = {}
@@ -530,6 +562,7 @@ class SolarForecasterSteps:
             elif f["value"] not in made:
                 f["label"] += f" — no output in the last {PRODUCING_LOOKBACK_DAYS} days"
         made -= set(twin)
+        self._solar_replaces = replaces
         return self.async_show_form(
             step_id="solar_forecaster_find",
             data_schema=vol.Schema(
@@ -539,7 +572,10 @@ class SolarForecasterSteps:
                         default=[f["value"] for f in found if f["value"] in made],
                     ): selector.SelectSelector(
                         selector.SelectSelectorConfig(
-                            options=found,
+                            options=[
+                                {"value": f["value"], "label": f["label"]}
+                                for f in found
+                            ],
                             multiple=True,
                             mode=selector.SelectSelectorMode.LIST,
                         )
