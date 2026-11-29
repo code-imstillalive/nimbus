@@ -141,8 +141,8 @@ def shutdown_pool() -> None:
     for proc in list((getattr(pool, "_processes", None) or {}).values()):
         try:
             proc.terminate()
-        except Exception:  # noqa: BLE001 -- already gone
-            pass
+        except Exception as err:  # noqa: BLE001 -- already gone
+            _LOGGER.debug("Nimbus solar forecaster: worker already gone (%s)", err)
 
 
 @callback
