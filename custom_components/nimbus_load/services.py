@@ -110,6 +110,9 @@ SERVICE_RESCORE_HISTORY = "rescore_history"
 # window (see decision_inputs.py), so a replay can rebuild exactly what the LP
 # saw. Read-only; nothing is solved.
 SERVICE_EXPORT_DECISION_INPUTS = "export_decision_inputs"
+# nimbus issue #2655 (golden rules Rule 6 step 1): test a proposed Solver setting
+# on the last N real days against the live one before adopting it.
+SERVICE_BACKTEST_SETTINGS_CHANGE = "backtest_settings_change"
 # nimbus #1797: the stochastic solve's own in-process state, readable on an
 # install whose plan sensor a mirror overwrites (devhub).
 SERVICE_GET_STOCHASTIC_SUMMARY = "get_stochastic_summary"
@@ -243,6 +246,15 @@ SERVICE_EXPORT_DECISION_INPUTS_SCHEMA = vol.Schema(
         vol.Required("start"): _coerce_datetime,
         vol.Required("end"): _coerce_datetime,
         vol.Optional("kinds", default=["head", "horizon"]): _coerce_kinds,
+    }
+)
+
+SERVICE_BACKTEST_SETTINGS_CHANGE_SCHEMA = vol.Schema(
+    {
+        vol.Required("changes"): dict,
+        vol.Optional("days", default=14): vol.All(
+            vol.Coerce(int), vol.Range(min=1, max=60)
+        ),
     }
 )
 
@@ -806,6 +818,39 @@ async def _async_handle_rescore_history(hass: HomeAssistant, call: ServiceCall) 
         ) from e
 
 
+async def _async_handle_backtest_settings_change(
+    hass: HomeAssistant, call: ServiceCall
+) -> dict:
+    """nimbus issue #2655: plan the last `days` real days with the live settings
+    and with `changes`, score both under the live battery, return the comparison
+    and its verdict ("beats", "does_not_beat", "not_enough_days", "untestable").
+    Read-only; blocking work runs in an executor."""
+    from homeassistant.exceptions import HomeAssistantError
+
+    from . import solver_shared
+    from .solver_reports import settings_backtest
+
+    changes = dict(call.data["changes"])
+    days = int(call.data["days"])
+    now = dt_util.now()
+
+    def _blocking() -> dict:
+        cfg = solver_shared.fetch_solver_config()
+        return settings_backtest.compute_settings_change_backtest(
+            cfg, now, changes, days
+        )
+
+    try:
+        return await hass.async_add_executor_job(_blocking)
+    except Exception as e:
+        raise HomeAssistantError(
+            f"nimbus_load.backtest_settings_change: {e}",
+            translation_domain=DOMAIN,
+            translation_key="backtest_settings_change_failed",
+            translation_placeholders={"error": str(e)},
+        ) from e
+
+
 async def _async_handle_export_decision_inputs(
     hass: HomeAssistant, call: ServiceCall
 ) -> dict:
@@ -1131,6 +1176,19 @@ def async_register_services(hass: HomeAssistant) -> None:
             supports_response=SupportsResponse.ONLY,
         )
 
+    if not hass.services.has_service(DOMAIN, SERVICE_BACKTEST_SETTINGS_CHANGE):
+
+        async def _handle_backtest_settings_change(call: ServiceCall):
+            return await _async_handle_backtest_settings_change(hass, call)
+
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_BACKTEST_SETTINGS_CHANGE,
+            _handle_backtest_settings_change,
+            schema=SERVICE_BACKTEST_SETTINGS_CHANGE_SCHEMA,
+            supports_response=SupportsResponse.ONLY,
+        )
+
     if not hass.services.has_service(DOMAIN, SERVICE_GET_DASHBOARD):
 
         async def _handle_get_dashboard(call: ServiceCall):
@@ -1289,6 +1347,7 @@ def async_unregister_services(hass: HomeAssistant) -> None:
         # sets from this module's own source instead.
         SERVICE_RESCORE_HISTORY,
         SERVICE_EXPORT_DECISION_INPUTS,
+        SERVICE_BACKTEST_SETTINGS_CHANGE,
         SERVICE_GET_STOCHASTIC_SUMMARY,
         SERVICE_REPLAY_PRICE_OFFSETS,
         SERVICE_GET_DASHBOARD,

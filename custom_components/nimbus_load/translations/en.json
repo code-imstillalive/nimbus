@@ -971,6 +971,20 @@
           "description": "Updates this exact load. Use it when two loads share a name."
         }
       }
+    },
+    "backtest_settings_change": {
+      "name": "Backtest a settings change",
+      "description": "Tests a proposed Solver setting on real days before you adopt it: plans each of the last N real days (solar, house load and prices from your history) with your live settings and with the proposed ones, scores both under your real battery, and says whether the change beats the live settings in total cost (at least 14 scored days are needed for a verdict). Testable: battery efficiency, wear costs, salvage value, SoC floor and ceiling, battery and grid power limits. Read-only; changes nothing.",
+      "fields": {
+        "changes": {
+          "name": "Changes",
+          "description": "The proposed settings by key, for example solver_discharge_cost: 0.05."
+        },
+        "days": {
+          "name": "Days",
+          "description": "How many real days, ending yesterday (default 14, at most 60)."
+        }
+      }
     }
   },
   "issues": {
@@ -1216,6 +1230,9 @@
     },
     "controllable_load_kind_required": {
       "message": "nimbus_load.set_controllable_load: 'controllable_load_kind' is required when creating a new Controllable Load (one of 'sheddable', 'deferrable', 'thermal'). It is optional when updating an existing load, which keeps the kind it already has."
+    },
+    "backtest_settings_change_failed": {
+      "message": "nimbus_load.backtest_settings_change: {error}"
     }
   },
   "entity": {
