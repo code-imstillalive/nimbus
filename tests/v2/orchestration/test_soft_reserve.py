@@ -185,8 +185,10 @@ class TestReserveWindowAhead(unittest.TestCase):
         self.assertLess(float(sold.batteries[0].soc_kwh[13]), low[13] - 1.0)
 
         # test_a_battery_already_under_the_need_is_held_not_refilled: solved
-        # inside the night at 5 kWh, the target is the battery's own path
-        # down to the floor, so nothing is sold and nothing is bought back.
+        # inside the night at 5 kWh. The curve is the full need (no cap at what
+        # the battery could reach: Mark Purcell, #2650), so it sits well above
+        # the battery; the shortfall it starts with is a fact this solve cannot
+        # change, so nothing is bought into it and nothing more is sold (#2667).
         late = slice(8, O_N)
         held = battery_soc.overnight_need_targets(
             load_kw=O_LOAD[late],
@@ -196,8 +198,16 @@ class TestReserveWindowAhead(unittest.TestCase):
             contingency_kwh=1.2,
             **O_LIMITS,
         )
-        self.assertAlmostEqual(held[0], 5.0 - 0.5 / 0.97, places=6)
-        self.assertAlmostEqual(min(v for v in held if v > 0.0), 2.0, places=6)
+        full = battery_soc.overnight_need_targets(
+            load_kw=O_LOAD[late],
+            solar_kw=O_SOLAR[late],
+            period_hours=O_HOURS[late],
+            initial_soc_kwh=40.0,
+            contingency_kwh=1.2,
+            **O_LIMITS,
+        )
+        np.testing.assert_allclose(held, full)
+        self.assertGreater(held[0], 5.0 + 1.0)
         short = build_plan(
             periods=PeriodGrid(hours=O_HOURS[late]),
             grid=GridConfig(
