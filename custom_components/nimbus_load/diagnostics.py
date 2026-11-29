@@ -71,7 +71,11 @@ _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
 
 def _slug(text: str) -> str:
-    """The form Home Assistant gives a name inside an entity id."""
+    """The form Home Assistant gives a name inside an entity id.
+
+    A plain-ASCII stand-in for Home Assistant's own `slugify`: exact for an
+    ASCII address (the case #2681 fixes); a non-ASCII local part would be
+    transliterated differently by Home Assistant and not matched here."""
     return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
 
 
