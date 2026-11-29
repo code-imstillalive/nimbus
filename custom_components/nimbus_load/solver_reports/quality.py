@@ -647,6 +647,32 @@ def _compute_report_for_window(
     home_power_coverage = _power_history_coverage(
         battery_hist, grid_times, period_hours
     )
+    # nimbus issue #2653 (golden rules Rule 5): what the plan asked the home
+    # battery for, from the recorded plan-now sensor (+ = discharge, the same
+    # sign as actual_net_kw), set against what it did, by SoC band. Used for
+    # `delivery_limits` only; tracking_fidelity below keeps commanded = actual
+    # until changing it is decided (#1465). Never raises.
+    delivery_limits: list[dict] = []
+    try:
+        planned_hist = sw.fetch_entity_history_range(
+            "sensor.nimbus_solver_current_battery_kw", day_start, day_end
+        )
+        if planned_hist and soc_hist:
+            planned_net_kw = np.array(
+                sw.resample_history_mean(planned_hist, grid_times, period_hours)
+            )
+            soc_pct_now = np.array(
+                sw.resample_history_mean(soc_hist, grid_times, period_hours)
+            )
+            delivery_limits = _find_delivery_limits(
+                commanded_kw=-planned_net_kw,
+                actual_kw=-actual_net_kw,
+                soc_pct=soc_pct_now,
+            )
+    except Exception:  # noqa: BLE001 -- a diagnostic must never take the report down
+        solver_shared._LOGGER.debug(
+            "Nimbus quality: delivery-limit check skipped", exc_info=True
+        )
     actual_charge_kw = np.array([max(0.0, -v) for v in actual_net_kw])
     actual_discharge_kw = np.array([max(0.0, v) for v in actual_net_kw])
     # No generic commanded-dispatch signal exists -- see this function's
@@ -1558,6 +1584,9 @@ def _compute_report_for_window(
             regret_dollars, report.j_star_path_delta
         ),
         "tracking_fidelity": round(report.tracking.tracking_fidelity, 4),
+        # nimbus issue #2653 (Rule 5): a systematic shortfall by SoC band, e.g.
+        # a discharge derate near empty the plan does not model. [] = none.
+        "delivery_limits": delivery_limits,
         "tracking_cost": round(report.tracking_cost, 4),
         "real_p2p_dollars": round(real_p2p_dollars, 4),
         # nimbus issue #1015: says WHY real_p2p_dollars is what it is.
@@ -1782,6 +1811,15 @@ def _compute_report_for_window(
         ),
         **achieved_feasibility,
     }
+
+
+def _find_delivery_limits(**kwargs) -> list[dict]:
+    """tracking.find_delivery_limits(), imported in either package layout."""
+    try:
+        from ..solver.tracking import find_delivery_limits
+    except ImportError:  # the bare-module test harness and standalone mode
+        from solver.tracking import find_delivery_limits  # type: ignore[no-redef]
+    return find_delivery_limits(**kwargs)
 
 
 def _soc_discrepancy_stats(
@@ -2570,7 +2608,7 @@ _QUALITY_HOLD_WARNED: set[str] = set()
 # install (Mark Purcell, #1496): 30 Sep was scored before v0.94.433 reached it,
 # and after the upgrade its sensor still read j_star_path_delta_explained=None
 # while a fresh compute_quality_report for the identical window returned 1.2357.
-QUALITY_REPORT_SCHEMA = 4
+QUALITY_REPORT_SCHEMA = 5
 
 # When each day was last re-scored for an older schema, as time.monotonic().
 # A failed re-score is RETRIED, but no more often than
