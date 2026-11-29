@@ -36,9 +36,27 @@ Left blank, they are learned.
 ## Setting it up
 
 1. **Configure → Solar forecaster**: switch it on.
-2. Tick **Find my panels now**. Nimbus lists the per-MPPT or per-string power sensors from
-   your inverter's own integration; tick the ones that are real arrays. Each becomes a PV
-   String on the hub's device page. (Or add PV Strings by hand there.)
+2. Tick **Find my panels now**. Nimbus lists the per-MPPT, per-string and site-total power
+   sensors of your solar inverters, each labelled with its integration, and ticks the ones
+   to use. Your solar inverters are the integrations behind the **solar production** sources
+   in Home Assistant's Energy dashboard (a source made by a helper, such as a Riemann sum of
+   the inverter's power, counts as the integration it reads). So another integration's "solar
+   power" figure, an EV charger app's say, is never offered, and an existing PV String on one
+   is replaced on Submit. With no solar production source in the Energy dashboard, every
+   integration's sensors are offered. Each ticked one becomes a PV String on the hub's
+   device page. It ticks them so that no panels count twice: a site total that already
+   includes other sensors (a plant meter that counts a second inverter, say) is the one
+   ticked and the sensors it includes are left unticked; a copy of the same panels from
+   another integration is left unticked, or, if an existing PV String is that copy, the
+   inverter's own sensor replaces it. (You can also add PV Strings by hand there.)
+
+   A copy is recognised from recorded readings, never from the readings at that moment:
+   the two sensors' hourly averages must be the same within 1% over at least 24 daylight
+   hours (long-term statistics for both, or the recorder's last 5 days for both), and no
+   other sensor may fit nearly as well. Two separate arrays on the same roof read further
+   apart than that hour by hour, however alike they look, so they are not taken for copies.
+   On a new install with less history than that, nothing is called a copy: check the
+   ticks yourself, and untick a sensor that reads panels another ticked one already reads.
 3. Open each PV String and enter its tilt and direction if you know them.
 4. Choose **what the plan does with it**:
    - **Forecast only** (default): the plan does not use it. Compare it with your other
