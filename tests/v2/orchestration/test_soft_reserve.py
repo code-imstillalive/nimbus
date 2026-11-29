@@ -241,8 +241,10 @@ class TestReserveWindowAhead(unittest.TestCase):
         self.assertEqual(need_rows(5.0), [])
 
         # test_a_battery_already_under_the_need_is_held_not_refilled: solved
-        # inside the night at 5 kWh, the target is the battery's own path
-        # down to the floor, so nothing is sold and nothing is bought back.
+        # inside the night at 5 kWh. The curve is the full need (no cap at what
+        # the battery could reach: Mark Purcell, #2650), so it sits well above
+        # the battery; the shortfall it starts with is a fact this solve cannot
+        # change, so nothing is bought into it and nothing more is sold (#2667).
         late = slice(8, O_N)
         held = battery_soc.overnight_need_targets(
             load_kw=O_LOAD[late],
@@ -252,8 +254,16 @@ class TestReserveWindowAhead(unittest.TestCase):
             contingency_kwh=1.2,
             **O_LIMITS,
         )
-        self.assertAlmostEqual(held[0], 5.0 - 0.5 / 0.97, places=6)
-        self.assertAlmostEqual(min(v for v in held if v > 0.0), 2.0, places=6)
+        full = battery_soc.overnight_need_targets(
+            load_kw=O_LOAD[late],
+            solar_kw=O_SOLAR[late],
+            period_hours=O_HOURS[late],
+            initial_soc_kwh=40.0,
+            contingency_kwh=1.2,
+            **O_LIMITS,
+        )
+        np.testing.assert_allclose(held, full)
+        self.assertGreater(held[0], 5.0 + 1.0)
         short = build_plan(
             periods=PeriodGrid(hours=O_HOURS[late]),
             grid=GridConfig(
@@ -269,6 +279,35 @@ class TestReserveWindowAhead(unittest.TestCase):
         dark = O_COVER - 1 - 8
         self.assertLess(float(np.sum(short.batteries[0].charge_kw[:dark])), 1e-6)
         self.assertLess(float(np.sum(short.grid_export_kw[:dark])), 1e-6)
+
+        # test_a_daytime_solve_fills_to_the_need_only_when_the_premium_pays (#2703):
+        # solved in the day at 5 kWh, with the night starting later in the horizon, the
+        # whole shortfall at nightfall is priced. Export is flat at 8c, so buying to resell
+        # earns nothing; only the premium can make filling before dark worth it.
+        def day_plan(premium, day_import):
+            imports = O_IMPORT.copy()
+            imports[:O_ENTRY] = day_import
+            return build_plan(
+                periods=PeriodGrid(hours=O_HOURS),
+                grid=GridConfig(
+                    import_price=imports,
+                    export_price=np.full(O_N, 0.08),
+                    import_limit_kw=30.0,
+                    export_limit_kw=15.0,
+                ),
+                batteries=[_battery_o(5.0, _need_targets(5.0), premium)],
+                solar=SolarConfig(forecast_kw=O_SOLAR),
+                loads=[LoadConfig(name="house", forecast_kw=O_LOAD)],
+            )
+
+        # buying at 20c to use tonight instead of 20c night power costs only the
+        # losses, well under a 40c premium: it fills before dark
+        filled = day_plan(0.40, 0.20)
+        self.assertGreater(float(np.sum(filled.grid_import_kw[:O_ENTRY] * 0.5)), 1.0)
+        # at 60c by day the fill costs about 40c a kWh more than night power, far
+        # above a 10c premium: it does not
+        kept = day_plan(0.10, 0.60)
+        self.assertLess(float(np.sum(kept.grid_import_kw[:O_ENTRY] * 0.5)), 1e-6)
 
         # test_no_night_in_the_forecast_is_no_curve: no solar at all, and a
         # dull spell in the day with no dark period.
