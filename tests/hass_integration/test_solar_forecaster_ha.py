@@ -15,6 +15,7 @@ One behaviour, in named parts:
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
@@ -173,6 +174,14 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         assert entry.options[CONF_SOLAR_FORECASTER_HISTORY_DAYS] == 14
         await hass.config_entries.async_reload(entry.entry_id)
         await hass.async_block_till_done()
+        # The forecaster's start is a background task: on a loaded CI runner it can
+        # still read "starting" here (seen once, 29 Nov). Let it get past that first.
+        for _ in range(100):
+            state = hass.states.get("sensor.nimbus_solar_forecast")
+            if state is not None and state.attributes.get("status") != "starting":
+                break
+            await asyncio.sleep(0.02)
+            await hass.async_block_till_done()
         state = hass.states.get("sensor.nimbus_solar_forecast")
         assert state is not None and state.attributes["status"] in (
             "fetching_history",
