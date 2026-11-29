@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime, timedelta
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import numpy as np
 from homeassistant.core import HomeAssistant
@@ -116,6 +116,62 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         _power(
             hass, "template", "pv1_mppt_copy_power", "PV1 MPPT copy"
         )  # a template copy loses to the device's own
+        # a second inverter brand (#2678): its own integration names no MPPT or string, and
+        # it is offered too, not dropped because the first brand's integration "won"
+        other = _power(hass, "other_inverter", "inv_b_dc_power", "Inverter B DC power")
+        other_c = _power(
+            hass, "other_inverter", "inv_c_dc_power", "Inverter C DC power"
+        )
+        # a hybrid system's own per-string sensor ("pv1" between underscores, #2678), and
+        # its plant total, which already counts inverters B and C (a site total at the
+        # point of common coupling): the total is the input, B and C are offered unticked
+        pv1 = _power(hass, "hybrid", "hybrid_inverter_pv1_power", "Hybrid PV1 power")
+        plant = _power(hass, "hybrid", "hybrid_plant_pv_power", "Hybrid plant PV power")
+        for eid, kw in ((other, "1.4"), (other_c, "1.6"), (pv1, "0.9"), (plant, "3.0")):
+            hass.states.async_set(
+                eid, kw, {"unit_of_measurement": "kW", "device_class": "power"}
+            )
+        # an earlier PV String on another integration's copy of the plant total (#2678: an
+        # EV app's "Solar power"): the inverter's own total replaces it, with no hand work
+        copy = _power(hass, "ev_app", "ev_app_solar_power", "EV app solar power")
+        flow = await hass.config_entries.subentries.async_init(
+            (entry.entry_id, SUBENTRY_TYPE_PV_STRING), context={"source": "user"}
+        )
+        await hass.config_entries.subentries.async_configure(
+            flow["flow_id"], {CONF_PV_STRING_ENTITY: copy}
+        )
+        await hass.async_block_till_done()
+        day = {
+            h * 3600.0: max(0.0, 3.0 * np.sin(np.pi * ((h % 24) - 6) / 12))
+            for h in range(72)
+        }
+        # Which integrations are solar inverters is the user's own declaration: the Energy
+        # dashboard's solar production sources (#2678, Mark Purcell: "only use real solar
+        # inverters for primary data sources"). Only their sensors are offered; another
+        # integration's "solar power" (an EV wallbox app's, here) is not, and a PV String on
+        # one is replaced on Submit.
+        wallbox = _power(
+            hass, "ev_wallbox", "wallbox_solar_power", "Wallbox solar power"
+        )
+        reg = er.async_get(hass)
+        for plat in ("inverter", "other_inverter", "hybrid"):
+            reg.async_get_or_create(
+                "sensor",
+                plat,
+                f"{plat}_pv_energy",
+                suggested_object_id=f"{plat}_pv_energy",
+            )
+        from homeassistant.components.energy.data import async_get_manager
+
+        energy_prefs = await async_get_manager(hass)
+        await energy_prefs.async_update(
+            {
+                "energy_sources": [
+                    {"type": "solar", "stat_energy_from": f"sensor.{plat}_pv_energy"}
+                    for plat in ("inverter", "other_inverter", "hybrid")
+                ]
+            }
+        )
         result = await hass.config_entries.options.async_init(entry.entry_id)
         if (
             result["type"] is FlowResultType.ABORT
@@ -135,6 +191,12 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         assert result["step_id"] == "solar_forecaster"
         by_day = patch.object(sfs, "sun_elevation", create=True, return_value=45.0)
         by_day.start()
+        same = patch.object(
+            sfs,
+            "hourly_means",
+            AsyncMock(return_value={plant: day, copy: dict(day)}),
+        )
+        same.start()
         result = await hass.config_entries.options.async_configure(
             result["flow_id"],
             {
@@ -148,19 +210,41 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         offered = [
             o["value"] for o in result["data_schema"].schema["arrays"].config["options"]
         ]
+        assert wallbox not in offered
         assert set(offered) == {
             roof1,
             roof2,
             idle,
+            other,
+            other_c,
+            pv1,
+            plant,
         }  # not the battery, not the template copy, not the one already added
         (field,) = [k for k in result["data_schema"].schema if str(k) == "arrays"]
         assert set(field.default()) == {
             roof1,
             roof2,
-        }  # an input with no output: offered, not ticked
+            pv1,
+            plant,
+        }  # an input with no output, or a part of a total also offered: not ticked
         by_day.stop()
+        same.stop()
+        # nothing counted twice against PV Strings already set up (#2678): a site total
+        # whose parts are already PV Strings is offered unticked; a found sensor that is
+        # a part of a PV String total is unticked; a found total over found parts
+        # unticks the parts
+        now = {"t": 3.0, "a": 1.4, "b": 1.6, "x": 0.9}
+        assert sfs.double_counts(
+            {"t": "Plant", "x": "PV1"}, {"a": "A", "b": "B"}, {}, now
+        ) == {"t": "A + B"}
+        assert sfs.double_counts(
+            {"a": "SE 1", "b": "SE 2", "x": "PV1"}, {"t": "Plant"}, {}, now
+        ) == {"a": "Plant", "b": "Plant"}
+        assert sfs.double_counts(
+            {"t": "Plant", "a": "SE 1", "b": "SE 2"}, {}, {}, now
+        ) == {"a": "Plant", "b": "Plant"}
         result = await hass.config_entries.options.async_configure(
-            result["flow_id"], {"arrays": [roof1, roof2]}
+            result["flow_id"], {"arrays": [roof1, roof2, plant]}
         )
         assert result["type"] is FlowResultType.CREATE_ENTRY
         await hass.async_block_till_done()
@@ -169,7 +253,7 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
             for s in entry.subentries.values()
             if s.subentry_type == SUBENTRY_TYPE_PV_STRING
         }
-        assert strings == {wall, roof1, roof2}
+        assert strings == {wall, roof1, roof2, plant}  # the copy's PV String is gone
         assert entry.options[CONF_SOLAR_FORECASTER_ENABLED] is True
         assert entry.options[CONF_SOLAR_FORECASTER_HISTORY_DAYS] == 14
         await hass.config_entries.async_reload(entry.entry_id)
@@ -187,7 +271,7 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
             "fetching_history",
             "learning",
         )
-        assert len(state.attributes["arrays"]) == 3
+        assert len(state.attributes["arrays"]) == 4
         assert "Copernicus/ECMWF" in state.attributes["attribution"]
         # weather.nimbus_weather: the same ECMWF weather as a standard weather entity, present
         # while the forecaster is on (no weather yet: unavailable)
@@ -361,16 +445,21 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         assert set(found) == {"Forecast.Solar", "Solcast"}
         assert [len(found["Forecast.Solar"][k]) for k in (0, 1)] == [1, 2]
         assert set(found["Solcast"]) == {2}
-        # Find my panels: a second sensor on the same panels (same shape, about the same size)
-        # is a duplicate; a different array (another shape) is not
+        # Find my panels: a second sensor on the same panels (the same reading, hour by hour)
+        # is a copy; a different array is not, however alike (#2678: measured on a test
+        # install, two strings on one roof track each other at correlation 0.998, size 0.99)
         from custom_components.nimbus_load.flows import solar_forecaster_steps as fsteps
 
         hours = [3600.0 * h for h in range(72)]
         shape = [max(0.0, 5 * np.sin(np.pi * ((h % 24) - 6) / 12)) for h in range(72)]
         mppt = dict(zip(hours, shape, strict=True))
         copy = {
-            h: v * 1.02 for h, v in mppt.items()
+            h: v * 1.002 for h, v in mppt.items()
         }  # another integration's reading of it
+        alike = {  # another string on the same roof: correlation 0.998, size 0.99
+            h: v * (0.99 + 0.03 * np.sin(1.7 * h / 3600)) for h, v in mppt.items()
+        }
+        bigger = {h: v * 1.02 for h, v in mppt.items()}  # same roof, more panels
         rng = np.random.default_rng(3)
         twin_roof = {h: max(0.0, v + rng.normal(0, 0.25)) for h, v in mppt.items()}
         wall = {
@@ -381,6 +470,49 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
             fsteps.panels_match(mppt, twin_roof) is None
         )  # a second array facing the same way
         assert fsteps.panels_match(mppt, wall) is None
+        assert fsteps.panels_match(mppt, alike) is None
+        assert fsteps.panels_match(mppt, bigger) is None
+        flat = dict.fromkeys(hours, 1.2)  # two readings that never move prove nothing
+        assert fsteps.panels_match(flat, dict(flat)) is None
+        stuck = {h: 1.2 + 1e-12 * (i % 7) for i, h in enumerate(hours)}
+        assert fsteps.panels_match(stuck, dict(stuck)) is None
+        # a dead input beside a copy is not "a total and its parts"; a real total is,
+        # on the recorder's history too when its parts have no statistics
+        dead = dict.fromkeys(hours, 0.0)
+        both = {h: v + copy[h] for h, v in mppt.items()}
+        assert (
+            fsteps.parts_of_totals(
+                ["t", "a", "d"], {"t": mppt, "a": copy, "d": dead}, {}
+            )
+            == {}
+        )
+        assert fsteps.parts_of_totals(
+            ["t", "a", "b"], {"t": both}, {}, {"t": both, "a": mppt, "b": copy}
+        ) == {"a": "t", "b": "t"}
+        # the copy is the best match, not the first one found, and only when no other
+        # sensor fits nearly as well (then it cannot be told which panels it reads)
+        series = {"mppt": mppt, "alike": alike, "copy": copy, "wall": wall}
+        series["c1"] = {h: v * 1.005 for h, v in mppt.items()}
+        series["c2"] = {h: v * 0.993 for h, v in mppt.items()}
+
+        def pair(a, b):
+            return series[a], series[b]
+
+        assert fsteps.best_copy("mppt", ["alike", "copy", "wall"], pair) == "copy"
+        assert fsteps.best_copy("mppt", ["alike", "wall"], pair) is None
+        assert fsteps.best_copy("mppt", ["c1", "c2"], pair) is None
+        # like is compared with like: statistics for both when both have them, else the
+        # recorder's history for both, averaged over time the way statistics are
+        stats, history = {"a": mppt, "b": copy}, {"a": alike, "b": alike, "c": wall}
+        assert fsteps.like_for_like("a", "b", stats, history) == (mppt, copy)
+        assert fsteps.like_for_like("a", "c", stats, history) == (alike, wall)
+        assert fsteps.like_for_like("a", "d", stats, history) == ({}, {})
+        # 1 kW for 59 minutes then 9 kW for one: the hour's mean is 1.13 kW, not 5; the
+        # last reading carries into the next hour, and not past "unavailable"
+        spell = [(0.0, 1.0), (3540.0, 9.0), (9000.0, None)]
+        timed = fsteps.time_weighted_hourly(spell, 10800.0)
+        assert [round(timed[h], 3) for h in (0.0, 3600.0)] == [1.133, 9.0]
+        assert set(timed) == {0.0, 3600.0, 7200.0} and timed[7200.0] == 9.0
         points = [(100.0, 40.0), (200.0, 42.5), (300.0, float("nan")), (400.0, 50.0)]
         assert solar_forecaster_ha.value_at(points, 350.0) == 42.5
         assert solar_forecaster_ha.value_at(points, 50.0) is None
