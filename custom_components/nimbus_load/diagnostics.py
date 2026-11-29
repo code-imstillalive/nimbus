@@ -34,10 +34,16 @@ of integration -- they're needed for real debugging and aren't secrets.
 Kept as an explicit empty tuple (not skipping async_redact_data entirely)
 so a future config field that IS sensitive flows through the redaction
 path automatically rather than needing this file retrofitted.
+
+One exception (#2681): another integration can put a person's email in an
+entity's id and friendly name, and this dump copies entity ids and names. So
+the whole dump is scrubbed of email addresses and their entity-id form
+(`scrub_emails`); the stored config keeps the real values.
 """
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
@@ -57,6 +63,63 @@ from .const import (
 from .coordinator import NimbusConfigEntry
 
 TO_REDACT: tuple[str, ...] = ()
+
+#: An email address, as another integration may put one in an entity's name (#2681).
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+
+
+def _slug(text: str) -> str:
+    """The form Home Assistant gives a name inside an entity id."""
+    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
+
+
+def scrub_emails(payload: Any, extra_text: tuple[str, ...] = ()) -> Any:
+    """`payload` with every email address, and its entity-id form, replaced (#2681).
+
+    Nimbus holds no secrets of its own (TO_REDACT stays empty), but another integration
+    can put a person's email in an entity's id and friendly name, and the dump copies
+    entity ids and names. The addresses are found in the payload itself and in
+    `extra_text` (every entity's friendly name on the install), so an entity id is
+    caught even where no name in the dump shows the address. Only the written-out dump
+    changes; stored config, matching and state keep the real values."""
+    found: set[str] = set()
+
+    def walk(o: Any) -> None:
+        if isinstance(o, str):
+            found.update(_EMAIL.findall(o))
+        elif isinstance(o, dict):
+            for k, v in o.items():
+                walk(k)
+                walk(v)
+        elif isinstance(o, (list, tuple)):
+            for v in o:
+                walk(v)
+
+    walk(payload)
+    for text in extra_text:
+        found.update(_EMAIL.findall(text))
+    pairs = sorted(
+        {(e, "<email redacted>") for e in found}
+        | {(_slug(e), "email_redacted") for e in found if _slug(e)},
+        key=lambda pr: -len(pr[0]),
+    )
+    if not pairs:
+        return payload
+
+    def clean(o: Any) -> Any:
+        if isinstance(o, str):
+            for old, new in pairs:
+                o = o.replace(old, new)
+            return o
+        if isinstance(o, dict):
+            return {clean(k): clean(v) for k, v in o.items()}
+        if isinstance(o, list):
+            return [clean(v) for v in o]
+        if isinstance(o, tuple):
+            return tuple(clean(v) for v in o)
+        return o
+
+    return clean(payload)
 
 
 _SOLVER_ENTITY_ID = "sensor.nimbus_solver_battery_forecast"
@@ -459,19 +522,28 @@ async def async_get_config_entry_diagnostics(
             )
         subentries.append(entry_diag)
 
-    return {
-        "entry": {
-            "title": entry.title,
-            "options": async_redact_data(dict(entry.options), TO_REDACT),
+    names: tuple[str, ...] = ()
+    all_states = getattr(hass.states, "async_all", None)
+    if all_states is not None:
+        names = tuple(
+            str(st.attributes.get("friendly_name", "")) for st in all_states()
+        )
+    return scrub_emails(
+        {
+            "entry": {
+                "title": entry.title,
+                "options": async_redact_data(dict(entry.options), TO_REDACT),
+            },
+            "subentries": subentries,
+            "solver": _solver_diagnostics(hass),
+            "solver_config": _solver_config_diagnostics(hass),
+            # nimbus issue #496's diagnostics criterion, now in all three of
+            # its parts: the flex family's own payload and ranging/degeneracy
+            # flags, the offer curve's sweep timings, and -- since #495's
+            # emitter landed -- the last emitted telemetry record itself.
+            "flex": _flex_diagnostics(hass, entry),
+            "offer_curve": _offer_curve_diagnostics(hass),
+            "flex_telemetry": _flex_telemetry_diagnostics(hass),
         },
-        "subentries": subentries,
-        "solver": _solver_diagnostics(hass),
-        "solver_config": _solver_config_diagnostics(hass),
-        # nimbus issue #496's diagnostics criterion, now in all three of
-        # its parts: the flex family's own payload and ranging/degeneracy
-        # flags, the offer curve's sweep timings, and -- since #495's
-        # emitter landed -- the last emitted telemetry record itself.
-        "flex": _flex_diagnostics(hass, entry),
-        "offer_curve": _offer_curve_diagnostics(hass),
-        "flex_telemetry": _flex_telemetry_diagnostics(hass),
-    }
+        names,
+    )
