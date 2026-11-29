@@ -68,6 +68,8 @@ nav:
       - Solar forecaster: solar-forecaster.md
       - What Nimbus provides: what-nimbus-provides.md
       - Entities: entities.md
+      - Settings history: settings-history.md
+      - Backtest a settings change: backtest-a-settings-change.md
       - How often it updates: how-nimbus-updates.md
       - Known limitations: known-limitations.md
   - Going live: going-live.md

@@ -17,6 +17,7 @@ from solver.elements import (
     SolarConfig,
 )
 from solver.network import build_plan
+from solver_inputs import battery_soc
 
 N = 6
 HOURS = np.full(N, 5 / 60)
@@ -163,6 +164,232 @@ class TestReserveWindowAhead(unittest.TestCase):
         prices[7:11] = 0.88
         plan = self._plan(20.0, 0.30, prices, import_price=0.60)
         self.assertLess(float(min(plan.batteries[0].soc_kwh[6:])), 15.0 - 1.0)
+
+        # ---- #2651: the overnight need, the same idea on a curve ----------
+        # test_the_need_curve_is_the_house_load_left_until_solar_covers_it
+        target = _need_targets(30.0)
+        night_kwh = (0.5 * 0.5 + 26 * 1.0 * 0.5 + 0.5 * 0.5) / 0.97
+        self.assertEqual(target[:O_ENTRY], (0.0,) * O_ENTRY)
+        self.assertAlmostEqual(target[O_ENTRY], 2.0 + night_kwh + 1.2, places=6)
+        self.assertTrue(
+            all(a >= b for a, b in zip(target[O_ENTRY:O_COVER], target[O_ENTRY + 1 :]))
+        )
+        # The last period before solar covers the house: floor + contingency.
+        self.assertAlmostEqual(target[O_COVER - 1], 2.0 + 1.2, places=6)
+        self.assertEqual(target[O_COVER:], (0.0,) * (O_N - O_COVER))
+
+        # test_without_it_the_plan_sells_the_night_and_buys_it_back
+        night = slice(O_ENTRY + 1, O_COVER)
+        off = _need_plan(_battery_o(30.0))
+        self.assertGreater(float(np.sum(off.grid_import_kw[night] * 0.5)), 5.0)
+        # A curve with no premium is off: the same plan.
+        same = _need_plan(_battery_o(30.0, target, 0.0))
+        np.testing.assert_allclose(
+            same.batteries[0].soc_kwh, off.batteries[0].soc_kwh, atol=1e-6
+        )
+
+        # test_with_it_the_night_needs_no_import_and_ends_near_empty
+        on = _need_plan(_battery_o(30.0, target, 0.40))
+        soc = on.batteries[0].soc_kwh
+        self.assertLess(float(np.sum(on.grid_import_kw[night] * 0.5)), 1e-6)
+        self.assertTrue(all(soc[t] >= target[t] - 1e-6 for t in range(O_N)))
+        self.assertAlmostEqual(float(soc[O_COVER - 1]), 2.0 + 1.2, places=4)
+        # It still sells what is above the need at the evening price.
+        self.assertGreater(float(np.sum(on.grid_export_kw[:8] * 0.5)), 5.0)
+
+        # test_a_spike_above_the_premium_still_sells_below_the_need: from
+        # 18 kWh there is little above the need to sell, a 1 kW grid
+        # connection cannot buy much ahead, and an hour at $1.50 is worth
+        # more than the premium and the buy-back together.
+        spike = O_EXPORT.copy()
+        spike[12:14] = 1.50
+        low = _need_targets(18.0)
+        self.assertEqual(low, target)  # solar still fills it to the need
+        kept = _need_plan(_battery_o(18.0, low, 0.40), import_limit_kw=1.0)
+        self.assertGreaterEqual(float(kept.batteries[0].soc_kwh[13]), low[13] - 1e-6)
+        sold = _need_plan(_battery_o(18.0, low, 0.40), spike, import_limit_kw=1.0)
+        self.assertLess(float(sold.batteries[0].soc_kwh[13]), low[13] - 1.0)
+
+        # test_the_need_being_drawn_now_is_listed_at_its_premium (#2684): a
+        # need curve already in force, a $1.50 hour right now and a 1 kW grid
+        # connection. At a 40c premium the plan sells below the need at once,
+        # and that is listed for the battery at the 40c it pays; at $5 it
+        # holds, and a need that is only held is not listed.
+        now = O_EXPORT.copy()
+        now[0:2] = 1.50
+        in_force = (17.0,) * 10 + (0.0,) * (O_N - 10)
+
+        def need_rows(premium):
+            plan = _need_plan(
+                _battery_o(18.0, in_force, premium), now, import_limit_kw=1.0
+            )
+            return [
+                r for r in plan.binding_constraints_now if r["resource"] == "reserve"
+            ]
+
+        self.assertEqual(
+            need_rows(0.40),
+            [
+                {
+                    "constraint": "Overnight need drawn (premium)",
+                    "resource": "reserve",
+                    "participant": "home",
+                    "shadow_price": 0.4,
+                }
+            ],
+        )
+        self.assertEqual(need_rows(5.0), [])
+
+        # test_a_battery_already_under_the_need_is_held_not_refilled: solved
+        # inside the night at 5 kWh, the target is the battery's own path
+        # down to the floor, so nothing is sold and nothing is bought back.
+        late = slice(8, O_N)
+        held = battery_soc.overnight_need_targets(
+            load_kw=O_LOAD[late],
+            solar_kw=O_SOLAR[late],
+            period_hours=O_HOURS[late],
+            initial_soc_kwh=5.0,
+            contingency_kwh=1.2,
+            **O_LIMITS,
+        )
+        self.assertAlmostEqual(held[0], 5.0 - 0.5 / 0.97, places=6)
+        self.assertAlmostEqual(min(v for v in held if v > 0.0), 2.0, places=6)
+        short = build_plan(
+            periods=PeriodGrid(hours=O_HOURS[late]),
+            grid=GridConfig(
+                import_price=O_IMPORT[late],
+                export_price=O_EXPORT[late],
+                import_limit_kw=30.0,
+                export_limit_kw=15.0,
+            ),
+            batteries=[_battery_o(5.0, held, 0.40)],
+            solar=SolarConfig(forecast_kw=O_SOLAR[late]),
+            loads=[LoadConfig(name="house", forecast_kw=O_LOAD[late])],
+        )
+        dark = O_COVER - 1 - 8
+        self.assertLess(float(np.sum(short.batteries[0].charge_kw[:dark])), 1e-6)
+        self.assertLess(float(np.sum(short.grid_export_kw[:dark])), 1e-6)
+
+        # test_no_night_in_the_forecast_is_no_curve: no solar at all, and a
+        # dull spell in the day with no dark period.
+        for solar in (np.zeros(5), np.array([5.0, 5.0, 0.5, 5.0, 5.0])):
+            self.assertIsNone(
+                battery_soc.overnight_need_targets(
+                    load_kw=np.ones(5),
+                    solar_kw=solar,
+                    period_hours=np.full(5, 0.5),
+                    initial_soc_kwh=20.0,
+                    **O_LIMITS,
+                )
+            )
+
+        # test_the_setting_is_off_at_a_premium_of_zero_and_publishes_nothing
+        envelope = battery_soc.SocEnvelope(
+            initial_soc_kwh=30.0,
+            min_soc_kwh=2.0,
+            max_soc_kwh=40.0,
+            charge_discharge_efficiency=0.97,
+        )
+        resolve = {
+            "load_kw": O_LOAD,
+            "solar_kw": O_SOLAR,
+            "period_hours": O_HOURS,
+            "capacity_kwh": 40.0,
+            "soc_envelope": envelope,
+            "max_charge_kw": 12.0,
+            "max_discharge_kw": 12.0,
+        }
+        self.assertEqual(
+            battery_soc.resolve_overnight_need(
+                premium=0.0, contingency_percent=3.0, **resolve
+            ),
+            (None, 0.0),
+        )
+        self.assertEqual(battery_soc.published_overnight_need(), {})
+        curve, premium = battery_soc.resolve_overnight_need(
+            premium=0.40, contingency_percent=3.0, **resolve
+        )
+        self.assertEqual((curve, premium), (target, 0.40))
+        self.assertEqual(
+            battery_soc.published_overnight_need()["overnight_need"],
+            {
+                "premium": 0.4,
+                "contingency_kwh": 1.2,
+                "first_period": O_ENTRY,
+                "target_kwh": round(target[O_ENTRY], 3),
+                "target_percent": round(target[O_ENTRY] / 40.0 * 100.0, 2),
+                "hours_until_solar_covers": O_COVER * 0.5,
+            },
+        )
+        battery_soc.resolve_overnight_need(
+            premium=0.0, contingency_percent=0.0, **resolve
+        )
+
+
+# ---- #2651: an evening, a night and a morning in 30-minute periods, from
+# 16:00. Solar stops covering the 1 kW house in period 3 and covers it again
+# in period 31; the evening pays 30c to export and the night costs 20c to
+# import, so a plan with nothing held sells the night's energy and buys it
+# back.
+
+O_N = 36
+O_ENTRY = 2  # the last period before the night
+O_COVER = 31  # the first period solar covers the house again
+O_HOURS = np.full(O_N, 0.5)
+O_SOLAR = np.array([4.0, 3.0, 2.0, 0.5] + [0.0] * 26 + [0.5, 2.0, 4.0, 5.0, 6.0, 6.0])
+O_LOAD = np.full(O_N, 1.0)
+O_EXPORT = np.full(O_N, 0.08)
+O_EXPORT[2:8] = 0.30
+O_IMPORT = np.full(O_N, 0.20)
+O_IMPORT[2:8] = 0.35
+O_LIMITS = {
+    "min_soc_kwh": 2.0,
+    "max_soc_kwh": 40.0,
+    "max_charge_kw": 12.0,
+    "max_discharge_kw": 12.0,
+    "charge_efficiency": 0.97,
+    "discharge_efficiency": 0.97,
+}
+
+
+def _need_targets(initial_soc):
+    return battery_soc.overnight_need_targets(
+        load_kw=O_LOAD,
+        solar_kw=O_SOLAR,
+        period_hours=O_HOURS,
+        initial_soc_kwh=initial_soc,
+        contingency_kwh=1.2,
+        **O_LIMITS,
+    )
+
+
+def _battery_o(initial_soc, target=None, premium=0.0):
+    return BatteryConfig(
+        name="home",
+        capacity_kwh=40.0,
+        initial_soc_kwh=initial_soc,
+        charge_cost=0.0,
+        discharge_cost=0.01,
+        salvage_value=0.05,
+        need_target_kwh=target,
+        need_premium=premium,
+        **O_LIMITS,
+    )
+
+
+def _need_plan(battery, export_price=O_EXPORT, import_limit_kw=30.0):
+    return build_plan(
+        periods=PeriodGrid(hours=O_HOURS),
+        grid=GridConfig(
+            import_price=O_IMPORT,
+            export_price=np.asarray(export_price, dtype=float),
+            import_limit_kw=import_limit_kw,
+            export_limit_kw=15.0,
+        ),
+        batteries=[battery],
+        solar=SolarConfig(forecast_kw=O_SOLAR),
+        loads=[LoadConfig(name="house", forecast_kw=O_LOAD)],
+    )
 
 
 class TestReserveWindowIndices(unittest.TestCase):

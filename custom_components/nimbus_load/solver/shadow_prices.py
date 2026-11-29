@@ -240,6 +240,32 @@ def _variable_rows(
     return rows
 
 
+_RowSpec = tuple[str, str, str | None, str, float]
+
+
+def _battery_row_specs(b: str) -> list[_RowSpec]:
+    """(row, resource, participant, label, scale) for one battery's own
+    named rows, each already in $/kWh of stored energy."""
+    return [
+        (soc_min_row(b, 0), "battery", b, "Min SoC", 1.0),
+        (soc_max_row(b, 0), "battery", b, "Max SoC", 1.0),
+        # Its departure target (#563): a row of the deadline period, but
+        # what it costs is paid from now. Soft when out of reach (#1818).
+        (f"battery_departure_deadline_{b}", "battery", b, _DEPARTURE, 1.0),
+        (
+            f"battery_departure_deadline_soft_{b}",
+            "battery",
+            b,
+            f"{_DEPARTURE} (out of reach)",
+            1.0,
+        ),
+        # As `reserve_shadow_price_now` reads it (#1654 option C), and the
+        # overnight need's floor beside it (#2651).
+        (f"battery_reserve_floor_{b}_0", "reserve", b, "Reserve floor", 1.0),
+        (f"battery_need_floor_{b}_0", "reserve", b, "Overnight need floor", 1.0),
+    ]
+
+
 def _row_rows(
     duals: dict[str, float],
     hours0: float,
@@ -249,7 +275,7 @@ def _row_rows(
     """Period 0's named constraint rows that carry a price. The two
     balances come first and keep their sign (divided by a signed scale)."""
     rows: list[dict[str, Any]] = []
-    balances: list[tuple[str, str, str | None, str, float]] = [
+    balances: list[_RowSpec] = [
         ("power_balance_t0", "site", None, "Energy balance", hours0)
     ]
     balances += [
@@ -260,27 +286,12 @@ def _row_rows(
         price = float(duals.get(key, 0.0)) / scale
         if abs(price) > BINDING_TOLERANCE:
             rows.append(_entry(label, resource, participant, price, signed=True))
-    specs: list[tuple[str, str, str | None, str, float]] = [
+    specs: list[_RowSpec] = [
         ("p2p_block_floor_t0", "p2p", None, "P2P block delivery", hours0),
         ("min_export_commitment", "grid", None, "Minimum export commitment", 1.0),
     ]
     for b in batteries:
-        specs += [
-            (soc_min_row(b, 0), "battery", b, "Min SoC", 1.0),
-            (soc_max_row(b, 0), "battery", b, "Max SoC", 1.0),
-            # Its departure target (#563): a row of the deadline period, but
-            # what it costs is paid from now. Soft when out of reach (#1818).
-            (f"battery_departure_deadline_{b}", "battery", b, _DEPARTURE, 1.0),
-            (
-                f"battery_departure_deadline_soft_{b}",
-                "battery",
-                b,
-                f"{_DEPARTURE} (out of reach)",
-                1.0,
-            ),
-            # As `reserve_shadow_price_now` reads it (#1654 option C).
-            (f"battery_reserve_floor_{b}_0", "reserve", b, "Reserve floor", 1.0),
-        ]
+        specs += _battery_row_specs(b)
     specs += [
         (f"shared_charger_{g}_t0", "charger", g, "Shared charger limit", hours0)
         for g in charger_groups
@@ -299,24 +310,63 @@ def _row_rows(
     return rows
 
 
+def _budget_rows(
+    duals: dict[str, float], batteries: Sequence[str]
+) -> list[dict[str, Any]]:
+    """A vehicle's discharge budgets (#2652: so many kWh per plug-in). They
+    span periods of the plan, not only this one, but a budget that binds
+    later is what makes the vehicle hold its energy now. One row a battery:
+    the dearest of its budgets."""
+    rows: list[dict[str, Any]] = []
+    for b in batteries:
+        prefix = f"discharge_budget_{b}_"
+        prices = [
+            abs(float(v))
+            for k, v in duals.items()
+            if k.startswith(prefix) and k[len(prefix) :].isdigit()
+        ]
+        if prices and max(prices) > BINDING_TOLERANCE:
+            rows.append(_entry("Discharge budget", "battery", b, max(prices)))
+    return rows
+
+
+#: (the variable that is above zero while it is drawn, the row whose dual is
+#: then the price paid, the label) for the reserve (#1654) and the overnight
+#: need (#2651).
+_DRAWN = (
+    (
+        "battery_reserve_drawn_{b}_0",
+        "battery_reserve_draw_{b}_0",
+        "Reserve drawn (release price)",
+    ),
+    (
+        "battery_need_deeper_{b}_0",
+        "battery_need_draw_{b}_0",
+        "Overnight need drawn (premium)",
+    ),
+)
+
+
 def _reserve_drawn_rows(
     p: _Problem, result: Any, batteries: Sequence[str]
 ) -> list[dict[str, Any]]:
-    """A reserve being drawn in period 0, at the release price it pays.
+    """A reserve, or the overnight need, being drawn in period 0, at the
+    price it pays for that.
 
     Only while it is drawn. The same row is tight whenever the reserve is
     simply held, and its dual then sits anywhere up to the release price:
     not the price of anything, so it is not listed."""
     rows: list[dict[str, Any]] = []
     for b in batteries:
-        drawn = f"battery_reserve_drawn_{b}_0"
-        price = float(result.duals.get(f"battery_reserve_draw_{b}_0", 0.0))
-        if (
-            abs(price) > BINDING_TOLERANCE
-            and p.has_variable(drawn)
-            and p.value_of(result, drawn) > _AT_BOUND
-        ):
-            rows.append(_entry("Reserve drawn (release price)", "reserve", b, price))
+        for drawn, row, label in _DRAWN:
+            var = drawn.format(b=b)
+            price = float(result.duals.get(row.format(b=b), 0.0))
+            if (
+                abs(price) > BINDING_TOLERANCE
+                and p.has_variable(var)
+                and p.value_of(result, var) > _AT_BOUND
+            ):
+                rows.append(_entry(label, "reserve", b, price))
     return rows
 
 
@@ -342,6 +392,7 @@ def binding_now(
         return []
     rows = (
         _row_rows(result.duals, hours0, batteries, charger_groups)
+        + _budget_rows(result.duals, batteries)
         + _reserve_drawn_rows(p, result, batteries)
         + _battery_power_rows(p, result, hours0, batteries)
         + _variable_rows(p, result, hours0, batteries, p2p_pinned)

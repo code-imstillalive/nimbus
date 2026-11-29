@@ -68,6 +68,9 @@
     },
     "set_controllable_load": {
       "service": "mdi:tune-variant"
+    },
+    "backtest_settings_change": {
+      "service": "mdi:scale-balance"
     }
   }
 }

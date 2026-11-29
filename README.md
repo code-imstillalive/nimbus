@@ -650,6 +650,14 @@ Edit inline on the dashboard without touching the wizard:
   with the offset known when the forecast was issued, for several offset
   memories, with the blend rebuilt the same way. For comparing scoring
   methods before a change (#1786). Read-only.
+- `nimbus_load.backtest_settings_change` (`changes`, optional `days`,
+  default 14). Tests a proposed Solver setting on the last N real days
+  before you adopt it: each day planned with the live and the proposed
+  settings, both judged in real money, with a verdict (`beats` over at
+  least 14 days, `does_not_beat`, `not_enough_days`, `untestable`), per-day
+  costs and battery throughput (#2655). See
+  [docs/backtest-a-settings-change.md](docs/backtest-a-settings-change.md).
+  Read-only.
 - `nimbus_load.get_dashboard`. Returns this install's standard Nimbus
   dashboard (Forecaster, Solver, Topology, Control Panel, Regret, Help), with
   every entity filled in, to paste into a dashboard's raw configuration

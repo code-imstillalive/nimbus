@@ -1008,8 +1008,63 @@ class BatteryConfig:
     # of making the plan infeasible. 0 kWh or no periods = off.
     charge_by_kwh: float = 0.0
     charge_by_period_indices: frozenset[int] | None = None
+    # nimbus issue #2651 (Mark Purcell): the overnight need. `need_target_kwh[t]`
+    # is the SoC the battery should still hold at the END of period t to carry
+    # the house until solar next covers it (0 = no target in that period); the
+    # curve itself is built by solver_inputs.battery_soc. Soft: every kWh the
+    # SoC goes further below the curve than it already was costs
+    # `need_premium` ($/kWh), once; following the curve down as the house
+    # uses the energy, and climbing back to it, are free. None / 0 = off,
+    # unchanged plans.
+    need_target_kwh: tuple[float, ...] | None = None
+    need_premium: float = 0.0
+
+    # #2652: a vehicle's availability by period, from where it is plugged in
+    # now (solver_inputs/ev_availability.py). All None (the default) changes
+    # nothing.
+    #
+    # Per-period ceilings under max_charge_kw / max_discharge_kw: period t may
+    # charge at most charge_limit_kw_by_period[t] (and likewise discharge).
+    # A car on a slower charger carries that charger's limits until it can be
+    # moved; a car that is away carries 0. Periods past the tuple's end are
+    # not limited. Unlike `unavailable_period_indices`, each direction has
+    # its own limit.
+    charge_limit_kw_by_period: tuple[float, ...] | None = None
+    discharge_limit_kw_by_period: tuple[float, ...] | None = None
+    # Periods in which this battery draws through another charger than its
+    # `shared_charger_group`'s, so it is left out of that group's power row.
+    off_shared_charger_period_indices: frozenset[int] | None = None
+    # Per-plug discharge budgets: each entry is (periods, kWh), and across
+    # those periods this battery delivers at most that much (one row each).
+    discharge_budgets: tuple[tuple[frozenset[int], float], ...] | None = None
 
     def __post_init__(self) -> None:
+        for _field in ("charge_limit_kw_by_period", "discharge_limit_kw_by_period"):
+            _limits = getattr(self, _field)
+            if _limits is None:
+                continue
+            _limits = tuple(float(v) for v in _limits)
+            if not all(v >= 0.0 for v in _limits):
+                msg = f"{_field} must be non-negative kW figures"
+                raise ValueError(msg)
+            object.__setattr__(self, _field, _limits)
+        if self.off_shared_charger_period_indices is not None and not isinstance(
+            self.off_shared_charger_period_indices, frozenset
+        ):
+            object.__setattr__(
+                self,
+                "off_shared_charger_period_indices",
+                frozenset(int(i) for i in self.off_shared_charger_period_indices),
+            )
+        if self.discharge_budgets is not None:
+            _budgets = tuple(
+                (frozenset(int(i) for i in indices), float(kwh))
+                for indices, kwh in self.discharge_budgets
+            )
+            if not all(kwh >= 0.0 for _indices, kwh in _budgets):
+                msg = "discharge_budgets must be non-negative kWh figures"
+                raise ValueError(msg)
+            object.__setattr__(self, "discharge_budgets", _budgets)
         # nimbus issue #467: accept any iterable of ints (a list
         # comprehension, np.flatnonzero() output, a set) but STORE a
         # frozenset -- this dataclass is frozen=True and therefore
@@ -1040,6 +1095,15 @@ class BatteryConfig:
                 "charge_by_period_indices",
                 frozenset(int(i) for i in self.charge_by_period_indices),
             )
+        if self.need_target_kwh is not None:
+            object.__setattr__(
+                self,
+                "need_target_kwh",
+                tuple(float(v) for v in self.need_target_kwh),
+            )
+        if not self.need_premium >= 0:
+            msg = "need_premium must be >= 0 (0 = off)"
+            raise ValueError(msg)
         if self.stale_history_period_indices is not None and not isinstance(
             self.stale_history_period_indices, frozenset
         ):

@@ -62,6 +62,7 @@ from . import (
     sensor_discovery,
     sensor_flattened,
     sensor_stochastic,
+    settings_history,
     site_limit,
 )
 from .const import (
@@ -129,6 +130,8 @@ from .const import (
     CONF_SOLVER_BATTERY_CHARGE_EARLINESS_BUDGET_KW,
     CONF_SOLVER_BATTERY_MAX_SOC_PERCENT,
     CONF_SOLVER_BATTERY_MIN_SOC_PERCENT,
+    CONF_SOLVER_BATTERY_NEED_CONTINGENCY_PERCENT,
+    CONF_SOLVER_BATTERY_NEED_PREMIUM,
     CONF_SOLVER_BATTERY_POWER_POSITIVE_IS_CHARGE,
     CONF_SOLVER_BATTERY_POWER_SENSOR,
     CONF_SOLVER_BATTERY_RESERVE_END_HOUR,
@@ -571,6 +574,9 @@ _SOLVER_ALL_KEYS = _SOLVER_REQUIRED_KEYS + (
     # 05:30 set, and the plan still sold to 2.8% at 05:00).
     CONF_SOLVER_BATTERY_RESERVE_PERCENT,
     CONF_SOLVER_BATTERY_RESERVE_RELEASE_PRICE,
+    # nimbus issue #2651: the overnight need's two numbers.
+    CONF_SOLVER_BATTERY_NEED_PREMIUM,
+    CONF_SOLVER_BATTERY_NEED_CONTINGENCY_PERCENT,
     CONF_SOLVER_PERIOD0_HYSTERESIS,
     CONF_SOLVER_EXPORT_FLOOR_PRICE,
     CONF_SOLVER_BATTERY_SELL_MARGIN,
@@ -697,6 +703,9 @@ _SOLVER_NUMBER_ENTITY_KEYS = (
     # the sliders would be read from entry.options and do nothing (#538/#837).
     CONF_SOLVER_BATTERY_RESERVE_PERCENT,
     CONF_SOLVER_BATTERY_RESERVE_RELEASE_PRICE,
+    # nimbus issue #2651: the overnight need's two numbers.
+    CONF_SOLVER_BATTERY_NEED_PREMIUM,
+    CONF_SOLVER_BATTERY_NEED_CONTINGENCY_PERCENT,
     CONF_SOLVER_PERIOD0_HYSTERESIS,
     CONF_SOLVER_EXPORT_FLOOR_PRICE,
     CONF_SOLVER_BATTERY_SELL_MARGIN,
@@ -3344,7 +3353,9 @@ class NimbusStatusSensor(SensorEntity):
     _attr_entity_category = None  # the front-page answer, not a diagnostic
     # whats_new is the Help panel's release list (help_tab.WHATS_NEW): large
     # and fixed per release, so not recorded.
-    _unrecorded_attributes = frozenset({"generated_at", "whats_new"})
+    _unrecorded_attributes = frozenset(
+        {"generated_at", "whats_new", "settings_changes"}
+    )
 
     def __init__(self, entry: NimbusConfigEntry, sw_version: str | None) -> None:
         self._entry = entry
@@ -3447,6 +3458,9 @@ class NimbusStatusSensor(SensorEntity):
             "reason": reason,
             "generated_at": datetime.now(UTC).isoformat(),
             "whats_new": _WHATS_NEW,
+            # nimbus issue #2656: the latest setting changes (all of them are in
+            # the diagnostics download), newest last.
+            "settings_changes": settings_history.recent(self._entry.entry_id),
         }
 
 

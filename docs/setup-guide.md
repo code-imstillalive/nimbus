@@ -682,7 +682,7 @@ Each row of `binding_constraints_now` has four fields:
 | Field | Meaning |
 |---|---|
 | `constraint` | What the limit is, in words (see below). |
-| `resource` | What it belongs to: `site`, `grid`, `battery`, `reserve`, `charger` or `p2p`. |
+| `resource` | What it belongs to: `site`, `grid`, `battery`, `reserve` (a battery reserve or the overnight need), `charger` or `p2p`. |
 | `participant` | Which battery it is: `home` for the home battery, or a battery participant's own name. For a shared charger, the charger group. Empty for the site, the grid and P2P. |
 | `shadow_price` | $/kWh. What one more kWh of room in this limit is worth to the plan. |
 
@@ -698,6 +698,8 @@ The rows you can see:
 | `Min SoC`, `Max SoC`, `Battery full`, `Battery empty` | That battery is at an energy limit. |
 | `Departure charge target`, `Departure charge target (out of reach)` | That battery has a charge to reach by its departure time, and reaching it is shaping the plan now. Out of reach: it cannot get there in time, and the price is the penalty for each kWh short. |
 | `Reserve floor`, `Reserve drawn (release price)` | That battery's reserve: held at its floor, or being sold at the release price shown. |
+| `Overnight need floor`, `Overnight need drawn (premium)` | The same for the overnight need: held at the need, or being sold below it at the premium shown. |
+| `Discharge budget` | A vehicle with a discharge budget per plug-in is going to use all of it, so each kWh of it is worth this much. |
 | `Shared charger limit` | Batteries sharing one charger are using all of it. |
 | `Grid import limit`, `Grid export limit` | The site is at its import or export limit. |
 | `Minimum export commitment` | A minimum amount to export over the plan is being met at a cost. |
@@ -1187,6 +1189,77 @@ EV-specific fields worth knowing:
 | Trip calendar | Include distance in the event title, such as "Trip to Brisbane 120 km". Events without distance are ignored. |
 | Shared charger group + max kW | Constrains combined planned charging power for a shared charger. Its batteries all charge or all discharge in a period: one is never charged from another through the charger |
 | Report as | What flex telemetry calls this battery. *Automatic* (the default): a vehicle when a Departure hour or a Trip calendar is set, otherwise a stationary battery. *Vehicle* or *Stationary battery* overrides that, for a car without departure settings or a house battery given a departure deadline for another reason. Changes nothing in the plan |
+
+### Where the car is plugged in, and when it can be used
+
+By default a participant is either available, or (while its Availability sensor
+says it is not) left out of the next hour and planned as usual after that. The
+optional fields below tell the plan more: which charger the car is on, whether
+its session is running, when it will be back, and what it can still discharge.
+Leave them all blank and nothing changes.
+
+Every time below is measured from each solve, so a window keeps moving out
+until the car is really plugged in, moved or replugged. A charge or discharge
+the plan places after a window is a real plan action: it is carried out when
+the car is there, and re-planned otherwise.
+
+| Field | Does |
+|---|---|
+| Away hours | How long a car that is not available is left alone before the plan counts on it again. Blank: 1 hour |
+| Return-by time | An `input_datetime` helper or timestamp sensor. While the car is not plugged in, the plan counts on it from this time if that is later than the away hours. Plugging in always wins; a past or empty time does nothing |
+| This car is the one on the charger | For two cars that share one charger whose own entities do not say which car is on it: an entity that is on while this car is the one, for example a template binary sensor that matches the charger's reading of the connected car's charge level to this car's. The car then counts as on the charger only while the Availability sensor (if set) and this both say so |
+| Session running sensor + its states, or a reading above | A charge switch, a charger status sensor (list its states, e.g. `Charging, Discharging`), or a power sensor with *Session running: reading above* (0 for any power; the size of the reading counts, so negative power does too). Plugged in with the session off, the car is left alone for the away hours, then planned as usual |
+| Second charger: on-it sensor + its states, or a reading above | For a car that also uses a slower or charge-only charger. The Availability sensor is for the main charger (the one *Max charge power* and *Max discharge power* describe); this says the car is on the second one. A charger with nothing but a power sensor: choose that and set *Second charger: reading above* |
+| Second charger: this car is the one on it | As above, for the second charger. With the on-it sensor both must say so; it also works by itself |
+| Second charger: max charge and discharge power | That charger's own limits. Leave discharge blank for a charge-only charger |
+| Second charger: swap hours | On the second charger, the plan uses its limits for this long, then counts on the main charger again. Blank: 2 hours |
+| Second charger: after the swap hours | *Charge and discharge on the main charger* (blank means this), or *Discharge only on the main charger*: the car keeps charging at the second charger's rate and only its discharge moves to the main charger |
+| Second charger: stays on it until | An `input_datetime` helper or timestamp sensor that keeps the car on the second charger until a later time |
+| Plugged-in-only window: start and end | A daily window in which nobody moves a car, e.g. 22:00 to 06:00. In the current or next one a car has only what it is plugged into now: nothing if it is not plugged in, the second charger's limits if it is on that. Later nights are not restricted. Set both or neither |
+| Discharge budget per plug-in (kWh, or Ah) + Discharged this plug-in sensor | For a car that ends a discharge session by itself after so much energy and needs replugging. Enter the budget in kWh, or in Ah for a car whose limit is in amp-hours (the Ah figure wins). The sensor counts what this plug-in has discharged, in kWh, Wh or MWh, or in Ah or mAh, by its unit, and must go back to 0 on a replug: that is how the plan knows a new plug-in has begun |
+| Pack voltage, or a pack voltage sensor | Converts an Ah budget and an Ah counter to kWh (Ah x V / 1000). The sensor is used while it reads; otherwise the entered figure. With neither, an Ah budget is not applied |
+| Assume a replug every | Blank: the plan never assumes a replug. Set (hours): the plan may count on one more plug-in's budget per interval |
+
+What the plan gives the car in each state:
+
+| The car is | Next hours | After that | In the current or next plugged-in-only window |
+|---|---|---|---|
+| On its charger, session running (or no session sensor) | Its own limits | Its own limits | Its own limits |
+| On its charger, session off | Nothing for the away hours | Its own limits | Its own limits |
+| On its second charger | The second charger's limits for the swap hours | The better of the two chargers' limits | The second charger's limits |
+| Not plugged in | Nothing for the away hours, or until the return-by time if later | The better of the two chargers' limits | Nothing |
+
+With a discharge budget, the plan never counts on more than the car can
+deliver without someone replugging it:
+
+- **No replug interval (the default).** A car on its charger has what is left
+  of this plug-in for the whole plan. Spent (under 0.1 kWh left), it discharges
+  nothing until its counter goes back to 0. A car that is away or on its second
+  charger gets one plug-in's budget from when it is planned back.
+- **With *Assume a replug every* set.** What is left covers the first interval
+  and the current or next plugged-in-only window. Each later interval gets one
+  plug-in's budget at most, so a three-hour evening window with a 45-minute
+  interval is planned at four plug-ins, not at the charger's full power. Spent,
+  the first interval is nothing, and it keeps moving out until the car is
+  really replugged.
+
+While a car is on its second charger it is left out of its *Shared charger
+group*'s power limit, so one car can charge on each charger at once.
+
+Limits of this model:
+
+- One battery stands for the car on either charger. Once the plan may assume
+  the car can be moved, the shared charger's limit applies to it again, so two
+  cars are not planned on the main and the second charger at once that far
+  ahead.
+- Which car is on a shared charger is read from the entity you give it; Nimbus
+  does not work it out from the charger's own readings.
+- The daily quality score's best-possible plan does not apply these fields
+  yet, so it can assume more of a car than the live plan did.
+
+The plan re-solves about 10 seconds after any of these entities changes
+([How Nimbus updates](how-nimbus-updates.md)). A participant's diagnostics
+download shows the state the plan read (`ev_availability`).
 
 Each battery's planned power now is on its own sensor,
 `sensor.nimbus_solver_battery_N_kw` (positive = discharge, negative = charge),
