@@ -144,6 +144,33 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
             h * 3600.0: max(0.0, 3.0 * np.sin(np.pi * ((h % 24) - 6) / 12))
             for h in range(72)
         }
+        # Which integrations are solar inverters is the user's own declaration: the Energy
+        # dashboard's solar production sources (#2678, Mark Purcell: "only use real solar
+        # inverters for primary data sources"). Only their sensors are offered; another
+        # integration's "solar power" (an EV wallbox app's, here) is not, and a PV String on
+        # one is replaced on Submit.
+        wallbox = _power(
+            hass, "ev_wallbox", "wallbox_solar_power", "Wallbox solar power"
+        )
+        reg = er.async_get(hass)
+        for plat in ("inverter", "other_inverter", "hybrid"):
+            reg.async_get_or_create(
+                "sensor",
+                plat,
+                f"{plat}_pv_energy",
+                suggested_object_id=f"{plat}_pv_energy",
+            )
+        from homeassistant.components.energy.data import async_get_manager
+
+        energy_prefs = await async_get_manager(hass)
+        await energy_prefs.async_update(
+            {
+                "energy_sources": [
+                    {"type": "solar", "stat_energy_from": f"sensor.{plat}_pv_energy"}
+                    for plat in ("inverter", "other_inverter", "hybrid")
+                ]
+            }
+        )
         result = await hass.config_entries.options.async_init(entry.entry_id)
         if (
             result["type"] is FlowResultType.ABORT
@@ -182,6 +209,7 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         offered = [
             o["value"] for o in result["data_schema"].schema["arrays"].config["options"]
         ]
+        assert wallbox not in offered
         assert set(offered) == {
             roof1,
             roof2,
