@@ -1259,6 +1259,12 @@
       "solver_battery_min_soc_percent": {
         "name": "Battery Min SoC"
       },
+      "solver_battery_need_contingency_percent": {
+        "name": "Battery Morning Contingency"
+      },
+      "solver_battery_need_premium": {
+        "name": "Battery Overnight Need Premium"
+      },
       "solver_battery_reserve_percent": {
         "name": "Battery Reserve"
       },

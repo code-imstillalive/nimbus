@@ -2729,6 +2729,7 @@ def _build_plan_once(
             p.set_cost(underfill_vars[b.name][t], soft_soc_penalty_per_kwh)
             p.set_cost(overfill_vars[b.name][t], soft_soc_penalty_per_kwh)
         _add_soft_reserve(p, b, soc_vars[b.name], n)
+        _add_overnight_need(p, b, soc_vars[b.name], n)
         _add_charge_by(p, b, soc_vars[b.name], n)
     # A P2P-pinned period's export is NET export: no ordinary grid import
     # alongside it (see p2p_export.grid_import_ub's docstring).
@@ -5745,6 +5746,61 @@ def _add_soft_reserve(p, b, soc_vars: list[str], n: int) -> None:
                 {held[t - 1]: 1.0, held[t]: -1.0, drawn[t]: -1.0}, 0.0, name=draw_name
             )
         p.set_cost(drawn[t], price)
+
+
+def _add_overnight_need(p, b, soc_vars: list[str], n: int) -> None:
+    """nimbus issue #2651: selling below the overnight need costs a premium.
+
+    below[t] >= need_target_kwh[t] - soc[t] is how far the battery sits under
+    the need curve at the end of period t, and deeper[t] >= below[t] -
+    below[t-1] is how much further under it went in that period, costed at
+    `need_premium` per kWh. So a kWh sold below the curve pays the premium
+    once, on top of what buying it back costs; a battery that stays the same
+    distance under a falling curve (it is covering the house) pays nothing,
+    and neither does one climbing back.
+
+    A period with no target (0) has below[t] fixed at 0 and no rows, so each
+    night is priced on its own and the first period of a night is measured
+    from the curve itself. The caller caps the curve at what the battery can
+    reach from its present SoC without the grid, so a battery already short
+    is held where it is and is not made to buy the difference back.
+
+    `below` cannot be overstated to dodge the cost: it starts at 0 and every
+    rise is paid for. Off (no variables at all) unless the premium and at
+    least one target are positive.
+    """
+    targets = b.need_target_kwh
+    premium = float(b.need_premium)
+    if targets is None or premium <= 0.0:
+        return
+    target = [
+        min(max(float(targets[t]), 0.0), float(b.capacity_kwh))
+        if t < len(targets)
+        else 0.0
+        for t in range(n)
+    ]
+    if not any(v > 0.0 for v in target):
+        return
+    previous: str | None = None
+    for t in range(n):
+        if target[t] <= 0.0:
+            previous = None
+            continue
+        below = p.add_variable(f"battery_need_below_{b.name}_{t}", lb=0.0, ub=target[t])
+        deeper = p.add_variable(f"battery_need_deeper_{b.name}_{t}", lb=0.0)
+        # target[t] - soc[t] - below[t] <= 0
+        p.add_ub_constraint(
+            {soc_vars[t]: -1.0, below: -1.0},
+            -target[t],
+            name=f"battery_need_floor_{b.name}_{t}",
+        )
+        # below[t] - below[t-1] - deeper[t] <= 0
+        terms = {below: 1.0, deeper: -1.0}
+        if previous is not None:
+            terms[previous] = -1.0
+        p.add_ub_constraint(terms, 0.0, name=f"battery_need_draw_{b.name}_{t}")
+        p.set_cost(deeper, premium)
+        previous = below
 
 
 # Household, 14 Oct 2026: $/kWh for each kWh the battery is short of its
