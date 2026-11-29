@@ -852,8 +852,8 @@ class SolarForecasterSteps:
         self._solar_replaces = replaces
         self._solar_not_solar = not_solar
         replaced = (
-            " Replaced on Submit, as not from a solar inverter: "
-            + ", ".join(f"PV String {t}" for t in not_solar.values())
+            " PV Strings replaced on Submit, as not from a solar inverter: "
+            + ", ".join(not_solar.values())
             + "."
             if not_solar
             else ""
