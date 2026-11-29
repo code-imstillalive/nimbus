@@ -140,6 +140,7 @@ RISK_TIERS: list[tuple[str, str, int]] = [
     ("health.py", "setup", 3),
     ("services.py", "HA plumbing", 3),
     ("__init__.py", "HA plumbing", 3),
+    ("participant_watch.py", "HA plumbing", 3),
     ("const.py", "HA plumbing", 3),
     ("solver_shared.py", "HA plumbing", 3),
     # Tier 4 -- what is shown, reported or recorded for later.

@@ -34,7 +34,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.loader import async_get_integration
 
-from . import frontend, health, services, solver_runtime
+from . import frontend, health, participant_watch, services, solver_runtime
 from .const import (
     CONF_LOAD_SENSOR,
     CONF_SOLVE_ON_PRICE_CHANGE,
@@ -782,6 +782,10 @@ async def _async_setup_entry_impl(
     # revisions" reasoning.
     _configure_price_watcher(hass, entry)
 
+    # #2659: one solve shortly after a battery participant's availability
+    # changes (a car plugged in or out). See participant_watch.py.
+    participant_watch.configure(hass, entry)
+
     # One immediate solve at setup, in the background, retried (see
     # _STARTUP_RETRY_ATTEMPTS) since it can race the number restore. Cancelled on
     # unload, and a background task so async_block_till_done() doesn't wait out the
@@ -1128,6 +1132,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: NimbusConfigEntry) -> b
     if old_p2p_unsub is not None:
         old_p2p_unsub()
     _cancel_price_watcher(entry.entry_id)
+    participant_watch.cancel(entry.entry_id)
     old_startup_task = _startup_solve_tasks.pop(entry.entry_id, None)
     if old_startup_task is not None:
         old_startup_task.cancel()
