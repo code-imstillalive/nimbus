@@ -115,6 +115,9 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         _power(
             hass, "template", "pv1_mppt_copy_power", "PV1 MPPT copy"
         )  # a template copy loses to the device's own
+        # a second inverter brand (#2678): its own integration names no MPPT or string, and
+        # it is offered too, not dropped because the first brand's integration "won"
+        other = _power(hass, "other_inverter", "inv_b_dc_power", "Inverter B DC power")
         result = await hass.config_entries.options.async_init(entry.entry_id)
         if (
             result["type"] is FlowResultType.ABORT
@@ -151,11 +154,13 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
             roof1,
             roof2,
             idle,
+            other,
         }  # not the battery, not the template copy, not the one already added
         (field,) = [k for k in result["data_schema"].schema if str(k) == "arrays"]
         assert set(field.default()) == {
             roof1,
             roof2,
+            other,
         }  # an input with no output: offered, not ticked
         by_day.stop()
         result = await hass.config_entries.options.async_configure(
