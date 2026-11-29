@@ -1241,10 +1241,11 @@ adds a stand-in inverter and tower of its own, so with one there is no banner.
 Either way, the Grid box shows `—` until a Grid-role Power Signal exists
 (step 1), and there are no Load tiles until you add a Load (step 6).
 
-> **The stand-in disappears when you add any real Power Source, PV String or
-> Battery Tower.** Nimbus never mixes real and stand-in entries. Add the Power
-> Source first: a PV String or Battery Tower on its own replaces the stand-in with
-> an empty diagram.
+> **The stand-in disappears when you add a real Power Source.** Until then, any
+> PV String or Battery Tower you add (including the PV Strings *Find my panels*
+> makes for the solar forecaster) is drawn under the stand-in, in place of its own
+> solar sensor or battery. Once a Power Source exists, assign each PV String and
+> Battery Tower to its Power Source.
 
 ### The empty-state banner
 

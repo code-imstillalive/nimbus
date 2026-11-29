@@ -422,8 +422,11 @@ wholesale-overrides the card's own `inverters`. When none of the three
 entry types exists, the sensor publishes a stand-in inverter named
 "Nimbus" from the Solver's measured battery and solar power sensors
 (when either is set) and its SoC sensor, plus one per Battery Participant (nimbus issue #575). Add
-any real entry and the stand-in is dropped. A PV String or Battery Tower
-is drawn only under the Power Source it is assigned to.
+a real Power Source and the stand-in is dropped. Until then, PV Strings and
+Battery Towers (for example the PV Strings *Find my panels* makes for the solar
+forecaster) are drawn under the stand-in, in place of its own solar sensor or
+battery, so nothing is drawn twice. Once a Power Source exists, a PV String or
+Battery Tower is drawn only under the Power Source it is assigned to.
 
 `switchboard` and `inverters` are both **optional** (nimbus issue #551 —
 a card added directly from HA's own card picker, with no config at all,
