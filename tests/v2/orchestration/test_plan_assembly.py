@@ -118,6 +118,22 @@ def test_a_forecast_swapped_with_its_own_band_cannot_build(
         with pytest.raises(ValueError, match="confidence band"):
             _assemble(**kwargs)
 
+    # test_a_p2p_block_above_the_export_limit_is_capped (a tester, 29 Nov 2026): a
+    # block of 21 kW against a 20 kW export limit failed every solve with
+    # "fixed_export_kw's non-NaN entries must be within [0, export_limit_kw]", so all
+    # of Nimbus went unavailable. The block is capped at the limit instead.
+    over = solver_plan.assemble_and_solve_plan(
+        {
+            **CFG,
+            "solver_p2p_block_1_rate_kw": 31.0,  # export_limit_kw is 30
+            "solver_p2p_block_1_start_hour": 12.0,
+            "solver_p2p_block_1_end_hour": 16.0,
+        },
+        **_inputs(),
+    )
+    assert over.plan.status == "optimal"
+    assert np.nanmax(over.grid.fixed_export_kw) == 30.0
+
     # test_midnight_credits_only_with_p2p_blocks (a tester, 29 Nov 2026): with no P2P
     # block, stored energy is valued at the horizon's end only. A credit at every
     # midnight paid for energy merely held through it, so the plan skipped 15.6 c

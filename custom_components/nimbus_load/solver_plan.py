@@ -1459,6 +1459,50 @@ class PlanAssembly:
     stochastic: dict | None = None
 
 
+#: Caps already warned about, so one over-limit block logs once, not every solve.
+_FIXED_EXPORT_CAPS_WARNED: set[tuple[float, float]] = set()
+
+
+def cap_fixed_export_at_limit(
+    fixed_export_kw: list[float] | None, export_limit_kw: float | list[float]
+) -> list[float] | None:
+    """A P2P block's rate above that period's export limit, capped at the limit.
+
+    A tester (29 Nov 2026) set a 21 kW block against a 20 kW export limit;
+    `GridConfig` rejects a fixed export above the limit, so every solve failed
+    and every Nimbus sensor went unavailable. The plan cannot export more than
+    the limit anyway, so the block is held at the limit and the household is
+    told once in the log. NaN (no block in that period) is left alone.
+    """
+    if fixed_export_kw is None:
+        return None
+    n = len(fixed_export_kw)
+    limits = (
+        [float(x) for x in export_limit_kw]
+        if isinstance(export_limit_kw, (list, tuple, np.ndarray))
+        else [float(export_limit_kw)] * n
+    )
+    out = []
+    for value, limit in zip(fixed_export_kw, limits, strict=False):
+        v = float(value)
+        if not np.isnan(v) and v > limit:
+            key = (round(v, 3), round(limit, 3))
+            if key not in _FIXED_EXPORT_CAPS_WARNED:
+                _FIXED_EXPORT_CAPS_WARNED.add(key)
+                solver_shared._LOGGER.warning(
+                    "Nimbus Solver: a P2P block of %.2f kW is above the export limit "
+                    "of %.2f kW; planning it at %.2f kW. Lower the block's rate to "
+                    "the limit or below to clear this.",
+                    v,
+                    limit,
+                    limit,
+                )
+            v = limit
+        out.append(v)
+    out.extend(float(x) for x in fixed_export_kw[len(out) :])
+    return out
+
+
 def spike_export_ceiling(
     cfg: dict,
     fixed_export_kw: list[float] | None,
@@ -1721,6 +1765,7 @@ def assemble_and_solve_plan(
         grid_times,
         p2p_recent_volume_kwh,
     )
+    fixed_export_kw = cap_fixed_export_at_limit(fixed_export_kw, export_limit_kw)
     spike_ceiling = spike_export_ceiling(
         cfg, fixed_export_kw, import_price, export_limit_kw
     )
