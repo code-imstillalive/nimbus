@@ -8,8 +8,18 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **A P2P block above the export limit no longer stops Nimbus** (#2674). A block rate above the export limit (a tester set 21 kW against a 20 kW limit) made every solve fail, so every Nimbus sensor went unavailable. The block is now planned at the export limit, with a warning in the log saying to lower it.
+
+## [0.120.0] - 2026-11-29
+
+**With no P2P block, the plan sells at the best prices again.**
+
+- **With no P2P block, the plan sells on price** (#2671). The battery's end-of-horizon value was also credited at every midnight in the plan, so energy merely held through midnight earned a credit and was sold an hour later: a tester's plan skipped 15.0-15.6 c hours before midnight to sell at 12.2-12.9 c after it. The midnight credits now apply only while a P2P block is configured (the committed-window case they were built for); installs with blocks are unchanged.
+
 - **Docs: why the battery dispatch blueprint's *Minimum dwell* is in the follower** (#2658, part of #2650). It is the follower's one deliberate exception to "followers add no logic": it holds only the inverter's mode (never the power) to spare the mode switch, a hardware cost the plan doesn't see; the economic damping is the plan's own *Direction Change Margin*. Set it to 0 for a pure follower. No behaviour change (the default stays 3 minutes).
 - **The plan re-solves when a car is plugged in or out** (#2659, part of #2650). A Battery Participant's availability change used to reach the plan at the next regular solve, up to five minutes later. Now one solve runs about 10 seconds after its **Availability sensor** changes between available and not. Changes within those 10 seconds make one solve, two of these solves start at least a minute apart, and a change that means the same (one listed state to another, a dropout that comes back, an attribute update) makes none. Nothing to set; a participant with no availability sensor is not watched. See [How Nimbus updates](docs/how-nimbus-updates.md).
+- Internal: tests 1020 -> 1020 (the guard is a named part of an existing test).
+- Install shapes (#2394): changes the plan only on installs with no P2P block configured (all three block rates 0) and a horizon crossing midnight; seen on a tester's install. The reference household and any install with a block: unchanged (verified by the golden snapshots of block scenarios, unchanged).
 
 ## [0.119.0] - 2026-11-29
 
@@ -19,6 +29,11 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - Reviewed by Mark Purcell across several passes (#2644, #2645, #2646), no blockers.
 - Internal: tests 1020 → 1020 (the new checks went into existing tests).
 - Install shapes (#2394): off by default, so nothing changes until it is turned on in Configure. Once on, the plan uses it only as chosen (forecast only, blend or alone), and the days after tomorrow only once learned. Seen on the reference household and the test box; Mark Purcell's install: unseen, nothing changes unless turned on.
+- Devhub validation: **confirmed live on devhub (HA 2026.11.3) at 29a0d80d** (`release/0.119.0`, installed untagged through Home Assistant's marketplace by branch at 06:36 AEST, 29 Nov, restarted; read through 06:41).
+  - 125 of the 129 Nimbus entities carrying a version read 0.119.0; the other four are the daily reports (0.118.0). No Nimbus entity unavailable; plan `optimal` (solved 06:41). All 63 Solver numbers present and unchanged from a read just before the restart. No Nimbus Repair; no Nimbus error in the system log.
+  - With the solar forecaster on: `sensor.nimbus_solar_forecast`, `weather.nimbus_weather` and the three kWh sensors report values after the restart; the forecast carries its weather strip and `plan_until`; the served `nimbus-solar-card.js` has the weather strip.
+  - `sensor.nimbus_status` What's new leads with 0.119.0.
+- Consumer check: the solar forecaster is off by default. New entities only while it is on: `sensor.nimbus_solar_forecast`, `weather.nimbus_weather`, `sensor.nimbus_solar_forecast_today`, `_today_remaining` and `_tomorrow`; a Solar Lab tab after Forecaster. New options under Configure → Solar forecaster; PV Strings gain optional tilt and direction. No existing setting, entity id or name changes.
 
 ## [0.118.0] - 2026-11-27
 
