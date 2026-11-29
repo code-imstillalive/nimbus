@@ -16,7 +16,7 @@ One behaviour, in named parts:
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import numpy as np
 from homeassistant.core import HomeAssistant
@@ -115,35 +115,6 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         _power(
             hass, "template", "pv1_mppt_copy_power", "PV1 MPPT copy"
         )  # a template copy loses to the device's own
-        # a second inverter brand (#2678): its own integration names no MPPT or string, and
-        # it is offered too, not dropped because the first brand's integration "won"
-        other = _power(hass, "other_inverter", "inv_b_dc_power", "Inverter B DC power")
-        other_c = _power(
-            hass, "other_inverter", "inv_c_dc_power", "Inverter C DC power"
-        )
-        # a hybrid system's own per-string sensor ("pv1" between underscores, #2678), and
-        # its plant total, which already counts inverters B and C (a site total at the
-        # point of common coupling): the total is the input, B and C are offered unticked
-        pv1 = _power(hass, "hybrid", "hybrid_inverter_pv1_power", "Hybrid PV1 power")
-        plant = _power(hass, "hybrid", "hybrid_plant_pv_power", "Hybrid plant PV power")
-        for eid, kw in ((other, "1.4"), (other_c, "1.6"), (pv1, "0.9"), (plant, "3.0")):
-            hass.states.async_set(
-                eid, kw, {"unit_of_measurement": "kW", "device_class": "power"}
-            )
-        # an earlier PV String on another integration's copy of the plant total (#2678: an
-        # EV app's "Solar power"): the inverter's own total replaces it, with no hand work
-        copy = _power(hass, "ev_app", "ev_app_solar_power", "EV app solar power")
-        flow = await hass.config_entries.subentries.async_init(
-            (entry.entry_id, SUBENTRY_TYPE_PV_STRING), context={"source": "user"}
-        )
-        await hass.config_entries.subentries.async_configure(
-            flow["flow_id"], {CONF_PV_STRING_ENTITY: copy}
-        )
-        await hass.async_block_till_done()
-        day = {
-            h * 3600.0: max(0.0, 3.0 * np.sin(np.pi * ((h % 24) - 6) / 12))
-            for h in range(72)
-        }
         result = await hass.config_entries.options.async_init(entry.entry_id)
         if (
             result["type"] is FlowResultType.ABORT
@@ -163,12 +134,6 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         assert result["step_id"] == "solar_forecaster"
         by_day = patch.object(sfs, "sun_elevation", create=True, return_value=45.0)
         by_day.start()
-        same = patch.object(
-            sfs,
-            "hourly_means",
-            AsyncMock(return_value={plant: day, copy: dict(day)}),
-        )
-        same.start()
         result = await hass.config_entries.options.async_configure(
             result["flow_id"],
             {
@@ -186,36 +151,15 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
             roof1,
             roof2,
             idle,
-            other,
-            other_c,
-            pv1,
-            plant,
         }  # not the battery, not the template copy, not the one already added
         (field,) = [k for k in result["data_schema"].schema if str(k) == "arrays"]
         assert set(field.default()) == {
             roof1,
             roof2,
-            pv1,
-            plant,
-        }  # an input with no output, or a part of a total also offered: not ticked
+        }  # an input with no output: offered, not ticked
         by_day.stop()
-        same.stop()
-        # nothing counted twice against PV Strings already set up (#2678): a site total
-        # whose parts are already PV Strings is offered unticked; a found sensor that is
-        # a part of a PV String total is unticked; a found total over found parts
-        # unticks the parts
-        now = {"t": 3.0, "a": 1.4, "b": 1.6, "x": 0.9}
-        assert sfs.double_counts(
-            {"t": "Plant", "x": "PV1"}, {"a": "A", "b": "B"}, {}, now
-        ) == {"t": "A + B"}
-        assert sfs.double_counts(
-            {"a": "SE 1", "b": "SE 2", "x": "PV1"}, {"t": "Plant"}, {}, now
-        ) == {"a": "Plant", "b": "Plant"}
-        assert sfs.double_counts(
-            {"t": "Plant", "a": "SE 1", "b": "SE 2"}, {}, {}, now
-        ) == {"a": "Plant", "b": "Plant"}
         result = await hass.config_entries.options.async_configure(
-            result["flow_id"], {"arrays": [roof1, roof2, plant]}
+            result["flow_id"], {"arrays": [roof1, roof2]}
         )
         assert result["type"] is FlowResultType.CREATE_ENTRY
         await hass.async_block_till_done()
@@ -224,7 +168,7 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
             for s in entry.subentries.values()
             if s.subentry_type == SUBENTRY_TYPE_PV_STRING
         }
-        assert strings == {wall, roof1, roof2, plant}  # the copy's PV String is gone
+        assert strings == {wall, roof1, roof2}
         assert entry.options[CONF_SOLAR_FORECASTER_ENABLED] is True
         assert entry.options[CONF_SOLAR_FORECASTER_HISTORY_DAYS] == 14
         await hass.config_entries.async_reload(entry.entry_id)
@@ -234,7 +178,7 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
             "fetching_history",
             "learning",
         )
-        assert len(state.attributes["arrays"]) == 4
+        assert len(state.attributes["arrays"]) == 3
         assert "Copernicus/ECMWF" in state.attributes["attribution"]
         # weather.nimbus_weather: the same ECMWF weather as a standard weather entity, present
         # while the forecaster is on (no weather yet: unavailable)

@@ -229,11 +229,6 @@ WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "29 Nov 2026",
         (
             (
-                "Find my panels offers every inverter's panels and never counts them "
-                "twice. If it picked the wrong sensor before, open Configure, Solar "
-                "forecaster, Find my panels once and press Submit."
-            ),
-            (
                 "Turning the solar forecaster on no longer hides your home system on "
                 "the Topology diagram."
             ),
