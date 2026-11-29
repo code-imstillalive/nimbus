@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from datetime import UTC, datetime
 from typing import Any
 
@@ -176,3 +177,45 @@ async def async_record(hass, entry) -> int:
     except Exception:  # the history must never stop setup
         _LOGGER.exception("Nimbus: the settings history was not updated")
         return 0
+
+
+def _entry_id_from_store_key(store_key: str) -> str | None:
+    """`nimbus_load_<entry_id>_<what>` (the Solver-tab stores' own naming)."""
+    m = re.match(r"^nimbus_load_([A-Za-z0-9]+)_", store_key or "")
+    return m.group(1) if m else None
+
+
+async def async_note(hass, store_key: str, key: str, old: Any, new: Any) -> None:
+    """One Solver-tab change, recorded when its value is saved (nimbus #2656).
+
+    Solver-tab numbers, selects, switches and times save to their own stores
+    without a reload, so the setup-time comparison above never sees them. Called
+    from those stores' write paths with the value that was there before; only a
+    real change of an existing value is recorded (a first value, or a restore that
+    writes back the same value, is not). Never raises."""
+    if old is None or old == new:
+        return
+    entry_id = _entry_id_from_store_key(store_key)
+    if entry_id is None:
+        return
+    try:
+        store = _store(hass, entry_id)
+        data = await store.async_load() or {}
+        history = list(data.get("history") or [])
+        history.append(
+            {
+                "time": datetime.now(UTC).isoformat(timespec="seconds"),
+                "part": "Solver tab",
+                "key": key,
+                "old": _short(old),
+                "new": _short(new),
+            }
+        )
+        history = history[-MAX_ENTRIES:]
+        data["history"] = history
+        await store.async_save(data)
+        _RECENT[entry_id] = history[-RECENT_ON_STATUS:]
+    except Exception:  # never let the history stop a setting being saved
+        _LOGGER.exception(
+            "Nimbus: a Solver-tab change was not added to the settings history"
+        )

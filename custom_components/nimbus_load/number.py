@@ -265,10 +265,22 @@ class _SharedNumberStore:
                 data = await self.store.async_load() or {}
             except Exception:  # noqa: BLE001 -- same reasoning as async_read
                 data = {}
+            # nimbus #2656: a Solver-tab change goes in the settings history.
+            prev = data.get(key)
+            old = prev.get("value") if isinstance(prev, dict) else prev
             # #342: record when this layer wrote, so async_added_to_hass()
             # can keep a newer Store edit over a stale restore-state dump.
             data[key] = {"value": value, "written_at": time.time()}
             await self.store.async_save(data)
+        from . import settings_history
+
+        await settings_history.async_note(
+            getattr(self.store, "hass", None),
+            getattr(self.store, "key", ""),
+            key,
+            old,
+            value,
+        )
 
 
 class _CurrencyUnitMixin:

@@ -291,3 +291,22 @@ def test_a_fresh_install_says_each_part_is_not_configured_yet(
         ("hub", "solver_battery_reserve_percent", 4.0, 5.0),
         ("Boost", "(name)", "Hot water", "Boost"),
     ]
+
+    # nimbus #2656, found on a real Home Assistant: Solver-tab values save to
+    # their own stores with no reload, so each save notes its own change. A first
+    # value or an unchanged one is not a change.
+    asyncio.run(
+        sh.async_note(
+            None, "nimbus_load_e1_solver_numbers", "battery_need_premium", 0.0, 0.4
+        )
+    )
+    asyncio.run(sh.async_note(None, "nimbus_load_e1_selects", "mode", None, "drive"))
+    asyncio.run(sh.async_note(None, "nimbus_load_e1_switches", "armed", True, True))
+    assert sh.recent("e1")[-1] == {
+        "time": sh.recent("e1")[-1]["time"],
+        "part": "Solver tab",
+        "key": "battery_need_premium",
+        "old": 0.0,
+        "new": 0.4,
+    }
+    assert len(sh.recent("e1")) == 3

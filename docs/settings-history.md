@@ -17,11 +17,15 @@ long value is shortened to 200 characters.
 
 ## How it works
 
-Every settings edit makes Nimbus reload. At each start Nimbus compares its settings
-with the copy it saved last time, writes one line per difference, and saves the new
-copy. So every change is caught, whichever screen, service or Solver-tab number made
-it, including one made while Home Assistant was stopped. The very first start only
-saves the copy; there is nothing to compare with yet.
+Two paths, so nothing is missed:
+
+- **The Solver tab** (its numbers, selects, switches and times) saves each value to its
+  own store without a reload. Each save writes one line the moment the value changes,
+  with the part shown as `Solver tab`.
+- **Everything else** (the hub's options and each part's settings) makes Nimbus reload.
+  At each start Nimbus compares those settings with the copy it saved last time, writes
+  one line per difference, and saves the new copy, so a change made while Home Assistant
+  was stopped is caught too. The very first start only saves the copy.
 
 ## What it does not record
 
