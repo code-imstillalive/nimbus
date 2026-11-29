@@ -1902,7 +1902,7 @@ def assemble_and_solve_plan(
     # to pass. Native-mode-only, a real no-op ([], [], []) in standalone/
     # cron mode -- see that function's own docstring for why.
     sheddable_loads, adequacy_loads, thermal_loads = build_controllable_loads(
-        now, grid_times, n_periods, import_price
+        now, grid_times, n_periods, import_price, solar_kw=solar_kw, load_kw=load_kw
     )
     # nimbus issue #563: real battery_participant subentries, in
     # addition to the household's own single "home" battery above --
