@@ -3089,24 +3089,20 @@ class NimbusTopologyConfigSensor(SensorEntity):
         if not (power_sources or pv_strings or battery_towers):
             return self._derive_topology()
         if not power_sources:
-            # PV Strings or Battery Towers with no Power Source (Find my panels makes a PV
-            # String for the solar forecaster): the home stand-in is still derived, and
-            # these are drawn under it in place of its own solar sensor or battery, so
-            # nothing is drawn twice and the home system never vanishes.
+            # PV Strings or Battery Towers but no Power Source (Find my panels makes PV
+            # Strings for the solar forecaster; or the Power Source they named was
+            # deleted): the home stand-in is still derived and they are drawn under it, in
+            # place of its own solar sensor or battery, so nothing is drawn twice and the
+            # home system never vanishes. With no Power Source, every assignment they
+            # carry points nowhere, so all of them go under the stand-in.
             derived, derived_pv, derived_towers = self._derive_topology()
-            home = [p for p in derived if p["subentry_id"] == "derived_home"]
-            if home:
-                home_id = home[0]["subentry_id"]
+            if any(p["subentry_id"] == "derived_home" for p in derived):
                 strings = [
-                    {**p, CONF_PV_STRING_POWER_SOURCE: home_id}
-                    if not p.get(CONF_PV_STRING_POWER_SOURCE)
-                    else p
+                    {**p, CONF_PV_STRING_POWER_SOURCE: "derived_home"}
                     for p in pv_strings
-                ] or derived_pv
+                ] or [p for p in derived_pv if p["subentry_id"] == "derived_home_pv"]
                 towers = [
-                    {**t, CONF_BATTERY_TOWER_POWER_SOURCE: home_id}
-                    if not t.get(CONF_BATTERY_TOWER_POWER_SOURCE)
-                    else t
+                    {**t, CONF_BATTERY_TOWER_POWER_SOURCE: "derived_home"}
                     for t in battery_towers
                 ] or [
                     t
