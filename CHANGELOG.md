@@ -8,6 +8,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **With no P2P block, the plan sells on price** (#2671). The battery's end-of-horizon value was also credited at every midnight in the plan, so energy merely held through midnight earned a credit and was sold an hour later: a tester's plan skipped 15.0-15.6 c hours before midnight to sell at 12.2-12.9 c after it. The midnight credits now apply only while a P2P block is configured (the committed-window case they were built for); installs with blocks are unchanged.
+
 - **Docs: why the battery dispatch blueprint's *Minimum dwell* is in the follower** (#2658, part of #2650). It is the follower's one deliberate exception to "followers add no logic": it holds only the inverter's mode (never the power) to spare the mode switch, a hardware cost the plan doesn't see; the economic damping is the plan's own *Direction Change Margin*. Set it to 0 for a pure follower. No behaviour change (the default stays 3 minutes).
 
 ## [0.119.0] - 2026-11-29
