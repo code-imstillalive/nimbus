@@ -17,7 +17,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 from solver import lp as _solver_lp
-from solver import network
+from solver import network, shadow_prices
 from solver.elements import (
     AdequacyLoadConfig,
     BatteryConfig,
@@ -336,6 +336,23 @@ def test_a_circuit_naming_an_unknown_load_is_refused_by_name():
     free, margined = _pinned(0.0), _pinned(0.04)
     assert float(margined.grid_export_kw[0]) == pytest.approx(5.0, abs=1e-6)
     assert free.total_cost == pytest.approx(margined.total_cost, abs=1e-6)
+    # #2684: inside the block the grid's binding constraints are the P2P
+    # commitment's own, named as P2P and never as the export limit; the
+    # battery discharging into it lists no idle charge side.
+    p2p = {
+        r["constraint"] for r in free.binding_constraints_now if r["resource"] == "p2p"
+    }
+    assert {
+        "Grid export pinned by P2P export commitment",
+        "Grid import held at zero by P2P export commitment",
+    } <= p2p
+    assert not [r for r in free.binding_constraints_now if r["resource"] == "grid"]
+    assert not [
+        r
+        for r in free.binding_constraints_now
+        if r["participant"] == "home" and r["constraint"].startswith("Charge")
+    ]
+    assert len(free.battery_stored_energy_value["home"]) == 3
 
 
 def _tank_plan(n=24, **coupling):
@@ -948,6 +965,30 @@ def test_one_charger_never_charges_one_member_from_another():
     discharging = sum(b.discharge_kw for b in plan.batteries)
     assert (np.minimum(charging, discharging) <= 1e-6).all()
     assert float(charging[0]) == pytest.approx(7.0, abs=1e-6)
+    # #2684: the full charger is named as its own binding constraint, and
+    # each member has its own value of stored energy for every period. Paid
+    # to import, more stored energy is worth less than nothing to both.
+    rows = plan.binding_constraints_now
+    (charger,) = [r for r in rows if r["resource"] == "charger"]
+    assert (charger["constraint"], charger["participant"]) == (
+        "Shared charger limit",
+        "g",
+    )
+    assert charger["shadow_price"] > 0
+    stored = plan.battery_stored_energy_value
+    assert list(stored) == ["a", "c"] and all(len(v) == 3 for v in stored.values())
+    for name in ("a", "c"):
+        (own,) = [
+            r["shadow_price"]
+            for r in rows
+            if r["participant"] == name and r["constraint"] == "Stored energy value"
+        ]
+        assert own == stored[name][0] < 0
+    # A fault in this readout never costs the plan: both come back empty.
+    assert shadow_prices.for_plan(None, None, [1.0], ["a"]) == {
+        "binding_constraints_now": [],
+        "battery_stored_energy_value": {},
+    }
 
     # --- #2652: a vehicle's per-period limits ---------------------------------
     # test_a_member_on_another_charger_is_left_out_of_the_shared_limit: two
@@ -1018,6 +1059,25 @@ def test_one_charger_never_charges_one_member_from_another():
     assert float(b.discharge_kw[8]) == pytest.approx(3.0, abs=1e-6)
     assert float(b.discharge_kw[9]) == pytest.approx(10.0, abs=1e-6)
     assert {"discharge_budget_ev_0", "discharge_budget_ev_1"} <= set(budget.duals)
+    # #2684: the dearest of them is listed as that car's own binding
+    # constraint, at that row's dual; a car with no budget lists none. A
+    # period limit of 0 reads as not available, never as a limit reached.
+    (listed,) = [
+        r
+        for r in budget.binding_constraints_now
+        if r["constraint"] == "Discharge budget"
+    ]
+    assert (listed["resource"], listed["participant"]) == ("battery", "ev")
+    assert listed["shadow_price"] > 0
+    assert listed["shadow_price"] == pytest.approx(
+        max(abs(budget.duals[f"discharge_budget_ev_{i}"]) for i in (0, 1)), abs=1e-4
+    )
+    assert "Discharge budget" not in {
+        r["constraint"] for r in free.binding_constraints_now
+    }
+    assert not {"Max charge power", "Charge at zero (not economical right now)"} & {
+        r["constraint"] for r in held.binding_constraints_now
+    }
 
     # test_a_bonus_window_with_no_replug_plans_one_plug_in_at_most (Mark
     # Purcell, #2652: the plan once counted on far more in the bonus than one

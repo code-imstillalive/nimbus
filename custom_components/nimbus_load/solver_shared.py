@@ -865,6 +865,40 @@ def last_posted_at(entity_id: str) -> datetime | None:
     return _LAST_POSTED_AT.get(entity_id)
 
 
+# nimbus #2684: what a publish adds BESIDE the payload it posts, per
+# entity_id. `live` joins the entity's own state attributes when the entity
+# writes them (sensor.py, the way `nimbus_version` does); `diagnostics` joins
+# the diagnostics download only, for series too large for any attribute.
+#
+# Beside it, not in it, so the posted payload stays exactly what it was: the
+# golden master compares that payload whole, and it passing unchanged is the
+# proof that the per-constraint shadow prices altered no existing field.
+_PUBLISH_EXTRAS: dict[str, dict[str, dict]] = {}
+
+
+def set_publish_extras(
+    entity_id: str, *, live: dict | None = None, diagnostics: dict | None = None
+) -> None:
+    """Replace what `entity_id`'s next publish carries beside its payload.
+    Called before ha_post_state(), so the entity reads this solve's own."""
+    _PUBLISH_EXTRAS[entity_id] = {
+        "live": dict(live or {}),
+        "diagnostics": dict(diagnostics or {}),
+    }
+
+
+def live_extras(entity_id: str) -> dict:
+    """The attributes `entity_id`'s last publish added to its live state."""
+    return _PUBLISH_EXTRAS.get(entity_id, {}).get("live", {})
+
+
+def diagnostics_extras(entity_id: str) -> dict:
+    """What `entity_id`'s last publish added for the diagnostics download:
+    its live extras, then the series kept out of every attribute."""
+    extras = _PUBLISH_EXTRAS.get(entity_id, {})
+    return {**extras.get("live", {}), **extras.get("diagnostics", {})}
+
+
 # --- moved from solver_writer.py (#2289 item 6, step 7b): the entity-handler registry ---
 
 

@@ -1512,6 +1512,14 @@ class LPProblem:
             raise KeyError(msg)
         return self._ub[self._var_index[name]]
 
+    def lower_bound(self, name: str) -> float:
+        """The lower bound `name` was registered with (nimbus #2684: which
+        of its two bounds a variable's reduced cost belongs to)."""
+        if name not in self._var_index:
+            msg = f"Unknown variable {name!r}"
+            raise KeyError(msg)
+        return self._lb[self._var_index[name]]
+
     def set_cost(self, name: str, cost: float) -> None:
         """Add to (not replace) this variable's objective coefficient --
         multiple cost contributions (e.g. a discharge cost AND a shadow

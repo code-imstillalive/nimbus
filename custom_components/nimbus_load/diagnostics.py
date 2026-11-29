@@ -343,6 +343,15 @@ def _solver_diagnostics(hass: HomeAssistant) -> dict[str, Any]:
         "entity_found": solver_state is not None or posted is not None,
         "state": plan_state,
         "plan_source": plan_source,
+        # nimbus #2684: the shadow prices per constraint and per battery.
+        # In full here: every binding constraint, and each battery's value
+        # of stored energy for every period (too large for an attribute).
+        # Only beside this install's own plan, never another's.
+        **(
+            solver_shared.diagnostics_extras(_SOLVER_ENTITY_ID)
+            if posted is not None
+            else {}
+        ),
         **dict(solver_attrs),
         # Real, direct answer to "is my load forecast actually feeding
         # the solver, or silently falling back to something wrong" --

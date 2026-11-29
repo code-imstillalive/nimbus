@@ -665,6 +665,55 @@ savings. Some model limits can carry penalties rather than prevent a solution.
 `binding_constraint_now` explains the model's current constraint.
 It helps diagnose a plan but does not confirm that hardware followed it.
 
+#### What is limiting the plan, and what each limit is worth
+
+The plan sensor (`sensor.nimbus_solver_battery_forecast`) carries the Solver's shadow prices for the current period. A shadow price is what one more kWh of room in a limit would be worth to the plan, in $/kWh: a limit with a high price is the one holding the plan back.
+
+| Attribute | Meaning |
+|---|---|
+| `energy_shadow_price_now` | What one more kWh of energy is worth to the whole site right now. Usually close to the price you would buy or sell it at. |
+| `binding_constraint_now`, `binding_constraint_shadow_price` | The largest single power limit, as one label, and its price. |
+| `reserve_shadow_price_now` | With a battery reserve set: what one more kWh above the reserve is worth. |
+| `p2p_volume_cap_shadow_price` | With a P2P volume cap: what one more kWh of the current cap is worth. |
+| `binding_constraints_now` | The same picture as a list: every limit that carries a price right now, largest first, each with the battery it belongs to. Up to 12 rows. |
+
+Each row of `binding_constraints_now` has four fields:
+
+| Field | Meaning |
+|---|---|
+| `constraint` | What the limit is, in words (see below). |
+| `resource` | What it belongs to: `site`, `grid`, `battery`, `reserve` (a battery reserve or the overnight need), `charger` or `p2p`. |
+| `participant` | Which battery it is: `home` for the home battery, or a battery participant's own name. For a shared charger, the charger group. Empty for the site, the grid and P2P. |
+| `shadow_price` | $/kWh. What one more kWh of room in this limit is worth to the plan. |
+
+The rows you can see:
+
+| `constraint` | Means |
+|---|---|
+| `Energy balance` | The site's energy price, the same figure as `energy_shadow_price_now`. |
+| `Stored energy value` | What one more kWh already stored in that battery is worth. Each battery has its own: a car that leaves soon and a home battery with a full night ahead can value the same kWh differently. |
+| `Max charge power`, `Max discharge power` | That battery is running at its power limit, and more power would be worth this much per kWh. |
+| `Charge not available`, `Discharge not available` | That battery cannot charge (or discharge) this period: it is away, or it is not allowed to (inside a P2P block, for example). |
+| `Charge at zero (not economical right now)`, `Discharge at zero (not economical right now)` | That battery is idle by choice. The price is how far the market is from making it worth running. |
+| `Min SoC`, `Max SoC`, `Battery full`, `Battery empty` | That battery is at an energy limit. |
+| `Departure charge target`, `Departure charge target (out of reach)` | That battery has a charge to reach by its departure time, and reaching it is shaping the plan now. Out of reach: it cannot get there in time, and the price is the penalty for each kWh short. |
+| `Reserve floor`, `Reserve drawn (release price)` | That battery's reserve: held at its floor, or being sold at the release price shown. |
+| `Overnight need floor`, `Overnight need drawn (premium)` | The same for the overnight need: held at the need, or being sold below it at the premium shown. |
+| `Discharge budget` | A vehicle with a discharge budget per plug-in is going to use all of it, so each kWh of it is worth this much. |
+| `Shared charger limit` | Batteries sharing one charger are using all of it. |
+| `Grid import limit`, `Grid export limit` | The site is at its import or export limit. |
+| `Minimum export commitment` | A minimum amount to export over the plan is being met at a cost. |
+| `Grid import at zero (not economical right now)`, `Grid export at zero (not economical right now)` | The plan is choosing not to buy, or not to sell. |
+| A name ending `pinned`, `minimum` or `not available` | A setting is holding that flow at a fixed value, at a floor, or at zero: a price spike override, or a limit set to 0. |
+| `Grid export pinned by P2P export commitment`, `Grid import held at zero by P2P export commitment`, `P2P block delivery`, `P2P volume cap` | A P2P commitment is setting the grid's flows. |
+
+Two things to know when reading it:
+
+- `Energy balance` and `Stored energy value` can be negative: energy is worth less than nothing when you are paid to import and have nowhere to put it. Every other row is zero or above.
+- When several limits bind at once, the Solver can share one price between them in more than one valid way. Read a row as "this limit matters now" and its figure as a guide, not as a quote.
+
+The list is for the live state and is not recorded; the single figures above have their own sensors with history (`sensor.nimbus_solver_binding_constraint_now`, `sensor.nimbus_solver_energy_shadow_price_now` and the others). **Download diagnostics** carries the list in full, with no 12-row limit, and `battery_stored_energy_value`: each battery's value of stored energy for every period of the plan, by battery name.
+
 ### First-run acceptance gate
 
 - [ ] Capacity, SoH, SoC limits and power limits match the equipment and connection.
