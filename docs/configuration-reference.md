@@ -174,7 +174,7 @@ Nimbus's own solar forecast of your panels ([how it works](solar-forecaster.md))
 | Turn on Nimbus's solar forecaster | Publishes `sensor.nimbus_solar_forecast`. It downloads about 230 MB of weather a day (less in winter). |
 | What the plan does with it | *Forecast only* (default: the plan does not use it), *Blend* (one more solar source), or *Plan on it alone* (other solar forecasts fill in only where it has none). |
 | Days of weather history to start from | 7 to 60, default 30; about 35 MB per day, once. |
-| Find my panels now | Lists per-MPPT or per-string power sensors from your inverter's own integration; the ticked ones become PV Strings. |
+| Find my panels now | Lists per-MPPT, per-string and site-total power sensors from every inverter integration, each labelled with its integration; the ticked ones become PV Strings. A part of a site total, or a copy of panels already counted, is left unticked (see [Solar forecaster](solar-forecaster.md)). |
 
 ## Adding a Load
 
@@ -341,10 +341,12 @@ tune these directly, no need to re-run the wizard. Every entry in
   in the plan, on top of what buying it back costs, so only a price spike
   uses it: set the premium above your ordinary evening export price (0.40
   means only a sale about 40c better than keeping the energy goes ahead).
-  Nothing is bought from the grid to reach the amount: it is capped at what
-  the battery can hold from its present charge and the solar forecast, so a
-  battery already below it is kept on the house and not refilled at any
-  price. It is worked out from the load and solar forecasts the plan already
+  The amount is the whole night's need (capped only at Battery Max SoC), so
+  on a day the battery is filled from cheap midday grid the evening is still
+  held back for the night; whether to fill a gap from the grid before dark is
+  decided on price against the premium. A battery already below the amount
+  when the plan is solved during the night is kept on the house and not
+  refilled: only selling further below it pays the premium. It is worked out from the load and solar forecasts the plan already
   uses, with no clock times; with no solar forecast, or no night in it,
   nothing is held. The flat **Battery Reserve** above is separate and works
   as before, alone or together with it. While it is on,

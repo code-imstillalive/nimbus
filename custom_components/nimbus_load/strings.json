@@ -379,7 +379,7 @@
       },
       "solar_forecaster": {
         "title": "Solar forecaster",
-        "description": "Nimbus forecasts your panels itself, from three free global weather models (ECMWF, NOAA GFS and NOAA's 31-run GEFS ensemble), learning each array's size, its shading and how much scattered light it gets from your own measured output. No account or key; your location is never sent anywhere. It downloads about 230 MB a day (less in winter), plus about 35 MB per day of history the first time.\n\nIt forecasts these PV Strings (add or edit them on the Nimbus hub's device page):\n{strings}",
+        "description": "Nimbus forecasts your panels itself, from three free global weather models (ECMWF, NOAA GFS and NOAA's 31-run GEFS ensemble), learning each array's size, its shading and how much scattered light it gets from your own measured output. No account or key; your location is never sent anywhere. It downloads about 230 MB a day (less in winter), plus about 35 MB per day of history the first time.\n\nIt forecasts these PV Strings:\n{strings}\n\nTo change them, tick **Find my panels now** at the bottom of this form (it offers your solar inverters' sensors and replaces any PV String that isn't from one), or add, edit or delete them on the Nimbus hub's device page.",
         "data": {
           "solar_forecaster_enabled": "Turn on Nimbus's solar forecaster",
           "solar_forecaster_use": "What the plan does with it",
@@ -397,7 +397,7 @@
       },
       "solar_forecaster_find": {
         "title": "Find my panels",
-        "description": "Found {count} power sensor(s) that look like separate arrays (per MPPT or per string). The ticked ones become PV Strings; an input that made no power in the last 14 days is left unticked (no panels on it). Afterwards, open each PV String on the Nimbus hub's device page to enter its tilt and the direction it faces, if you know them; left blank, they are learned.",
+        "description": "Found {count} power sensor(s) that look like separate arrays (per MPPT or per string, or a site total), from each solar inverter in your Energy dashboard's solar production (every inverter integration when it has none); each is labelled with its integration.{replaced} The ticked ones become PV Strings. Left unticked: an input that made no power in the last 14 days (no panels on it), and a sensor whose panels are already counted (a part of a site total offered or set up, or a copy of the same panels). A sensor marked \"replaces PV String\" takes the place of an existing PV String that reads the same panels through another integration's copy. Afterwards, open each PV String on the Nimbus hub's device page to enter its tilt and the direction it faces, if you know them; left blank, they are learned.",
         "data": {
           "arrays": "Arrays to add"
         }
@@ -699,6 +699,8 @@
             "battery_participant_away_hours": "Away hours (optional)",
             "battery_participant_return_by_entity": "Return-by time (optional)",
             "battery_participant_charger_car_entity": "This car is the one on the charger (optional)",
+            "battery_participant_charge_power_forecast_entity": "Charge power limit forecast (optional)",
+            "battery_participant_discharge_power_forecast_entity": "Discharge power limit forecast (optional)",
             "battery_participant_session_entity": "Session running sensor (optional)",
             "battery_participant_session_states": "States that mean a session is running (optional)",
             "battery_participant_session_above": "Session running: reading above (optional)",
@@ -746,6 +748,8 @@
             "battery_participant_asset_kind": "What Nimbus's flex telemetry reports this battery as. Automatic: a vehicle when a Departure hour or a Trip calendar is set, otherwise a stationary battery. Choose Vehicle or Stationary battery to override that.",
             "battery_participant_away_hours": "While this participant is not available (not plugged in, or plugged in with its session off), the plan leaves it alone for this long, then counts on it again. The time is measured from each solve, so it keeps moving out until the car is really back. Leave blank for 1 hour.",
             "battery_participant_return_by_entity": "An input_datetime helper or timestamp sensor holding when the car is expected back. While it is not plugged in, the plan counts on it from this time if that is later than the away hours. A time in the past, an empty value, or the car being plugged in means it has no effect.",
+            "battery_participant_charge_power_forecast_entity": "An entity whose forecast attribute says how much this battery can charge in each period, in kW or W (for example a template that reads 25 while the car is on a DC charger, 11.52 on an AC one and 0 on neither, with a forecast of the hours ahead). Each period's charge limit comes from it, under Max charge power above. With no forecast, its reading now holds for every period. A sensor, input_number or number.",
+            "battery_participant_discharge_power_forecast_entity": "The same for discharge: an entity whose forecast attribute says how much this battery can discharge in each period, in kW or W. Each period's discharge limit comes from it, under Max discharge power above.",
             "battery_participant_charger_car_entity": "For two cars that share one charger whose own entities do not say which car is on it: an entity that is on while this car is the one (for example a template binary sensor that matches the charger's reading of the connected car's charge level to this car's). With it set, this car counts as on the charger only while the Availability sensor above (if set) and this entity both say so. A binary_sensor, input_boolean or switch.",
             "battery_participant_session_entity": "An entity that says a charge or discharge session is running on this participant's charger: a charge switch, a charger status sensor, or a power sensor (with the reading below). Plugged in with the session off, the car is left alone for the away hours (someone has to start it), then planned as usual. Leave blank if being plugged in is enough.",
             "battery_participant_session_states": "The states of the session entity that mean a session is running, comma-separated, e.g. \"Charging, Discharging\". Leave blank to use \"on\" for a binary_sensor, input_boolean or switch; a plain sensor needs its states listed here, or the reading below.",

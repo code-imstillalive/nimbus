@@ -94,6 +94,49 @@ _LAST_GOOD_SOC: dict[str, tuple[float, float]] = {}
 _SOC_UNREADABLE_WARNED: set[str] = set()
 
 
+def power_limit_forecast(
+    entity_id: str | None, period_starts: list[datetime]
+) -> tuple[float, ...] | None:
+    """kW by period from an entity that forecasts this battery's charge or
+    discharge power limit (#2699): its `forecast` attribute (a list of
+    {"time", "value"}, read like a solar or load forecast), each period taking
+    the value at or before its start and the last value past the forecast's
+    end; with no forecast, its reading now for every period. In kW whatever
+    the entity's own unit. None when it is not set or cannot be read, so the
+    participant's own fields apply as before."""
+    if not entity_id or not period_starts:
+        return None
+    hass = getattr(solver_shared.NATIVE, "hass", None)
+    state = hass.states.get(entity_id) if hass is not None else None
+    if state is None:
+        return None
+    attrs = dict(state.attributes or {})
+    unit = attrs.get("unit_of_measurement")
+    try:
+        from ..power_units import is_power_unit, power_to_kw
+    except ImportError:  # pragma: no cover - standalone/cron path
+        from power_units import is_power_unit, power_to_kw  # type: ignore[no-redef]
+
+    def kw(value: object) -> float:
+        v = float(value)  # type: ignore[arg-type]
+        v = power_to_kw(v, unit) if unit and is_power_unit(unit) else v
+        return max(v, 0.0)
+
+    sw = _solver_writer()
+    try:
+        entries = sw._solar_entries_from_attributes(attrs)
+        if entries:
+            return tuple(
+                kw(v) for v in sw.resample_forecast(entries, "value", period_starts)
+            )
+        return tuple(kw(state.state) for _ in period_starts)
+    except (KeyError, TypeError, ValueError) as err:
+        solver_shared._LOGGER.debug(
+            "Nimbus #2699: power-limit forecast %s not read (%s)", entity_id, err
+        )
+        return None
+
+
 def _participant_soc_pct(
     sw, subentry_id: str, name: str, soc_sensor: str, now: float | None = None
 ) -> float | None:
@@ -290,9 +333,11 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
             CONF_BATTERY_PARTICIPANT_AVAILABLE_STATES,
             CONF_BATTERY_PARTICIPANT_CAPACITY_KWH,
             CONF_BATTERY_PARTICIPANT_CHARGE_LIMIT_ENTITY,
+            CONF_BATTERY_PARTICIPANT_CHARGE_POWER_FORECAST_ENTITY,
             CONF_BATTERY_PARTICIPANT_CHARGER_CAR_ENTITY,
             CONF_BATTERY_PARTICIPANT_DEGRADATION_COST_PER_KWH,
             CONF_BATTERY_PARTICIPANT_DEPARTURE_HOUR,
+            CONF_BATTERY_PARTICIPANT_DISCHARGE_POWER_FORECAST_ENTITY,
             CONF_BATTERY_PARTICIPANT_EFFICIENCY_PERCENT,
             CONF_BATTERY_PARTICIPANT_KWH_PER_100KM,
             CONF_BATTERY_PARTICIPANT_MAX_CHARGE_KW,
@@ -316,9 +361,11 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
             CONF_BATTERY_PARTICIPANT_AVAILABLE_STATES,
             CONF_BATTERY_PARTICIPANT_CAPACITY_KWH,
             CONF_BATTERY_PARTICIPANT_CHARGE_LIMIT_ENTITY,
+            CONF_BATTERY_PARTICIPANT_CHARGE_POWER_FORECAST_ENTITY,
             CONF_BATTERY_PARTICIPANT_CHARGER_CAR_ENTITY,
             CONF_BATTERY_PARTICIPANT_DEGRADATION_COST_PER_KWH,
             CONF_BATTERY_PARTICIPANT_DEPARTURE_HOUR,
+            CONF_BATTERY_PARTICIPANT_DISCHARGE_POWER_FORECAST_ENTITY,
             CONF_BATTERY_PARTICIPANT_EFFICIENCY_PERCENT,
             CONF_BATTERY_PARTICIPANT_KWH_PER_100KM,
             CONF_BATTERY_PARTICIPANT_MAX_CHARGE_KW,
@@ -780,6 +827,32 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
                 ),
                 "discharge_budgets": ev_schedule.budgets or None,
             }
+        # #2699: power limits by period from a forecast entity, each under
+        # whatever the charger model above already set (the lower of the two).
+        # The forecast decides when the battery can be used, so the
+        # whole-solve gate is left open.
+        for key, field in (
+            (
+                "charge_limit_kw_by_period",
+                CONF_BATTERY_PARTICIPANT_CHARGE_POWER_FORECAST_ENTITY,
+            ),
+            (
+                "discharge_limit_kw_by_period",
+                CONF_BATTERY_PARTICIPANT_DISCHARGE_POWER_FORECAST_ENTITY,
+            ),
+        ):
+            limits = power_limit_forecast(data.get(field), ev_starts)
+            if limits is None:
+                continue
+            before = ev_limits.get(key)
+            if before is not None:  # past its end a tuple limits nothing
+                limits = tuple(
+                    min(v, before[i]) if i < len(before) else v
+                    for i, v in enumerate(limits)
+                )
+            ev_limits[key] = limits
+            available = True
+            unavailable_until_period_index = None
         batteries.append(
             elements.BatteryConfig(
                 **ev_limits,

@@ -540,6 +540,17 @@ CONF_BATTERY_PARTICIPANT_RETURN_BY_ENTITY: Final = (
 CONF_BATTERY_PARTICIPANT_CHARGER_CAR_ENTITY: Final = (
     "battery_participant_charger_car_entity"
 )
+# #2699: an entity whose `forecast` attribute says how much this battery can
+# charge (or discharge) in each period, in kW or W (a charger-availability
+# template: 25 kW on a DC charger, 11.52 kW on an AC one, 0 on neither). Each
+# period's limit comes from it, under the battery's own max charge/discharge;
+# with no forecast its reading now holds for every period. Blank: no change.
+CONF_BATTERY_PARTICIPANT_CHARGE_POWER_FORECAST_ENTITY: Final = (
+    "battery_participant_charge_power_forecast_entity"
+)
+CONF_BATTERY_PARTICIPANT_DISCHARGE_POWER_FORECAST_ENTITY: Final = (
+    "battery_participant_discharge_power_forecast_entity"
+)
 # An entity that says a charge or discharge session is running on the main
 # charger (a charge switch, a charger status), and its "running" states; or,
 # for a sensor with no such states (a power reading), the size above which a
