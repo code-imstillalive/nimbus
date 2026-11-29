@@ -141,6 +141,17 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
             flow["flow_id"], {CONF_PV_STRING_ENTITY: copy}
         )
         await hass.async_block_till_done()
+        # a PV String on a second, older inverter the Energy dashboard doesn't list (a tester's
+        # Fronius beside a declared GoodWe): nothing is removed without the household's tick,
+        # so it is offered for removal, unticked, and kept on a Submit that adds other arrays
+        older = _power(hass, "fronius", "fronius_south_ac_power", "Fronius south")
+        flow = await hass.config_entries.subentries.async_init(
+            (entry.entry_id, SUBENTRY_TYPE_PV_STRING), context={"source": "user"}
+        )
+        await hass.config_entries.subentries.async_configure(
+            flow["flow_id"], {CONF_PV_STRING_ENTITY: older}
+        )
+        await hass.async_block_till_done()
         day = {
             h * 3600.0: max(0.0, 3.0 * np.sin(np.pi * ((h % 24) - 6) / 12))
             for h in range(72)
@@ -316,8 +327,15 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
                 ]
             }
         )
+        (remove,) = [k for k in result["data_schema"].schema if str(k) == "remove"]
+        assert remove.default() == []  # offered for removal, never ticked
+        removable = {
+            entry.subentries[o["value"]].data[CONF_PV_STRING_ENTITY]
+            for o in result["data_schema"].schema["remove"].config["options"]
+        }
+        assert older in removable and wall not in removable
         result = await hass.config_entries.options.async_configure(
-            result["flow_id"], {"arrays": [roof1, roof2, plant]}
+            result["flow_id"], {"arrays": [roof1, roof2, plant], "remove": []}
         )
         assert result["type"] is FlowResultType.CREATE_ENTRY
         await hass.async_block_till_done()
@@ -326,7 +344,9 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
             for s in entry.subentries.values()
             if s.subentry_type == SUBENTRY_TYPE_PV_STRING
         }
-        assert strings == {wall, roof1, roof2, plant}  # the copy's PV String is gone
+        # the copy's PV String is replaced by the inverter's own total; the older
+        # inverter's is kept, as it was not ticked for removal
+        assert strings == {wall, roof1, roof2, plant, older}
         assert entry.options[CONF_SOLAR_FORECASTER_ENABLED] is True
         assert entry.options[CONF_SOLAR_FORECASTER_HISTORY_DAYS] == 14
         await hass.config_entries.async_reload(entry.entry_id)
@@ -344,7 +364,7 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
             "fetching_history",
             "learning",
         )
-        assert len(state.attributes["arrays"]) == 4
+        assert len(state.attributes["arrays"]) == 5  # the older inverter's is kept
         assert "Copernicus/ECMWF" in state.attributes["attribution"]
         # weather.nimbus_weather: the same ECMWF weather as a standard weather entity, present
         # while the forecaster is on (no weather yet: unavailable)
