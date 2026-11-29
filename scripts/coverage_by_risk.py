@@ -56,6 +56,7 @@ RISK_TIERS: list[tuple[str, str, int]] = [
     ("solver/network.py", "solver (LP)", 1),
     ("solver/elements.py", "solver (LP)", 1),
     ("solver/p2p_export.py", "solver (LP)", 1),
+    ("solver/shadow_prices.py", "solver (LP)", 1),
     ("solver/cycle_lock.py", "solver (LP)", 1),
     ("solver/modes.py", "solver (LP)", 1),
     ("solver/pin_blockers.py", "solver (LP)", 1),

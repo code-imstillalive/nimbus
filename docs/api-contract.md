@@ -124,6 +124,17 @@ Anything not named above, including but not limited to:
   to confirm their final shape.
 - `detailedForecast` on the two price entities (#1657 gate 1, #1671) — schema
   below. Live only: excluded from Recorder by design.
+- `binding_constraints_now` on `sensor.nimbus_solver_battery_forecast` (#2684):
+  the current period's binding constraints as a list, largest shadow price
+  first, at most 12 rows, each `{constraint, resource, participant,
+  shadow_price}` ($/kWh). Beside the existing `energy_shadow_price_now`,
+  `reserve_shadow_price_now`, `p2p_volume_cap_shadow_price`,
+  `binding_constraint_now` and `binding_constraint_shadow_price`, which are
+  unchanged. Live only: excluded from Recorder. The diagnostics download
+  carries the full list and `battery_stored_energy_value`, each battery's
+  value of stored energy per period (`{battery name: [$/kWh, ...]}`). The
+  `constraint` wording may still change; see the setup guide, *What is
+  limiting the plan, and what each limit is worth*.
 
 ### `detailedForecast` (not yet stable)
 

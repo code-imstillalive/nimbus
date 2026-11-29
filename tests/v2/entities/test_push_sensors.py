@@ -158,6 +158,55 @@ def test_a_pushed_plan_is_published_and_goes_stale_after_five_minutes(
             == 1
         )
 
+    # test_what_a_publish_sets_beside_its_payload_joins_the_live_attributes
+    # nimbus #2684: the per-constraint shadow prices are set beside the
+    # posted payload (solver_shared.set_publish_extras) and join the entity's
+    # own attributes when it writes them, for that entity only. A key the
+    # payload carries wins, and nothing is left once the extras are gone.
+    shared = importlib.import_module("custom_components.nimbus_load.solver_shared")
+    plan_id = PUSH["NimbusSolverBatteryForecastSensor"][0]
+    rows = [
+        {
+            "constraint": "Grid import limit",
+            "resource": "grid",
+            "participant": None,
+            "shadow_price": 0.12,
+        }
+    ]
+    sensor, _ = _make("NimbusSolverBatteryForecastSensor")
+    other, _ = _make("NimbusHouseholdLoadTotalForecastSensor")
+    sensor.update_from_solver(1.0, {"k": "payload"})
+    other.update_from_solver(1.0, {"k": "payload"})
+    try:
+        shared.set_publish_extras(
+            plan_id,
+            live={"binding_constraints_now": rows, "k": "beside"},
+            diagnostics={"battery_stored_energy_value": {"home": [0.1, 0.2]}},
+        )
+        assert sensor.extra_state_attributes == {
+            "binding_constraints_now": rows,
+            "k": "payload",
+            "nimbus_version": "0.94.485",
+        }
+        assert other.extra_state_attributes == {
+            "k": "payload",
+            "nimbus_version": "0.94.485",
+        }
+        assert shared.diagnostics_extras(plan_id) == {
+            "binding_constraints_now": rows,
+            "k": "beside",
+            "battery_stored_energy_value": {"home": [0.1, 0.2]},
+        }
+    finally:
+        shared._PUBLISH_EXTRAS.pop(plan_id, None)
+    assert sensor.extra_state_attributes == {
+        "k": "payload",
+        "nimbus_version": "0.94.485",
+    }
+    assert shared.live_extras(plan_id) == {} == shared.diagnostics_extras(plan_id)
+    # A list recomputed every solve and read from the live state: not history.
+    assert "binding_constraints_now" in sensor._unrecorded_attributes
+
     # test_the_flex_record_goes_stale_only_when_an_interval_is_missed
     # #2123 (Mark Purcell): the record comes once per 5-minute interval, so a
     # late solve leaves 6 minutes between pushes; that is not stale, a whole

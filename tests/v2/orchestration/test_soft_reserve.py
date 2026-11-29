@@ -114,6 +114,32 @@ class TestReserveWindow(unittest.TestCase):
         )
         np.testing.assert_allclose(a.batteries[0].soc_kwh, b.batteries[0].soc_kwh)
 
+        # test_a_reserve_being_drawn_is_listed_at_its_release_price (#2684)
+        # Starting AT the reserve, selling before the drop draws it from the
+        # first period: listed for that battery at the 5c it pays. A reserve
+        # that is only held (release price out of reach) is not a binding
+        # constraint of period 0 and is not listed.
+        def reserve_rows(release):
+            plan = _window_plan(
+                _windowed(15.0, 15.0, release, self.WINDOW), prices, 0.228
+            )
+            return [
+                r for r in plan.binding_constraints_now if r["resource"] == "reserve"
+            ]
+
+        self.assertEqual(
+            reserve_rows(0.05),
+            [
+                {
+                    "constraint": "Reserve drawn (release price)",
+                    "resource": "reserve",
+                    "participant": "home",
+                    "shadow_price": 0.05,
+                }
+            ],
+        )
+        self.assertEqual(reserve_rows(5.0), [])
+
 
 class TestReserveWindowAhead(unittest.TestCase):
     """A window that opens LATER in the plan (household, 20 Oct 2026): the
@@ -183,6 +209,36 @@ class TestReserveWindowAhead(unittest.TestCase):
         self.assertGreaterEqual(float(kept.batteries[0].soc_kwh[13]), low[13] - 1e-6)
         sold = _need_plan(_battery_o(18.0, low, 0.40), spike, import_limit_kw=1.0)
         self.assertLess(float(sold.batteries[0].soc_kwh[13]), low[13] - 1.0)
+
+        # test_the_need_being_drawn_now_is_listed_at_its_premium (#2684): a
+        # need curve already in force, a $1.50 hour right now and a 1 kW grid
+        # connection. At a 40c premium the plan sells below the need at once,
+        # and that is listed for the battery at the 40c it pays; at $5 it
+        # holds, and a need that is only held is not listed.
+        now = O_EXPORT.copy()
+        now[0:2] = 1.50
+        in_force = (17.0,) * 10 + (0.0,) * (O_N - 10)
+
+        def need_rows(premium):
+            plan = _need_plan(
+                _battery_o(18.0, in_force, premium), now, import_limit_kw=1.0
+            )
+            return [
+                r for r in plan.binding_constraints_now if r["resource"] == "reserve"
+            ]
+
+        self.assertEqual(
+            need_rows(0.40),
+            [
+                {
+                    "constraint": "Overnight need drawn (premium)",
+                    "resource": "reserve",
+                    "participant": "home",
+                    "shadow_price": 0.4,
+                }
+            ],
+        )
+        self.assertEqual(need_rows(5.0), [])
 
         # test_a_battery_already_under_the_need_is_held_not_refilled: solved
         # inside the night at 5 kWh, the target is the battery's own path
