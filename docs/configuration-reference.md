@@ -341,10 +341,12 @@ tune these directly, no need to re-run the wizard. Every entry in
   in the plan, on top of what buying it back costs, so only a price spike
   uses it: set the premium above your ordinary evening export price (0.40
   means only a sale about 40c better than keeping the energy goes ahead).
-  Nothing is bought from the grid to reach the amount: it is capped at what
-  the battery can hold from its present charge and the solar forecast, so a
-  battery already below it is kept on the house and not refilled at any
-  price. It is worked out from the load and solar forecasts the plan already
+  The amount is the whole night's need (capped only at Battery Max SoC), so
+  on a day the battery is filled from cheap midday grid the evening is still
+  held back for the night; whether to fill a gap from the grid before dark is
+  decided on price against the premium. A battery already below the amount
+  when the plan is solved during the night is kept on the house and not
+  refilled: only selling further below it pays the premium. It is worked out from the load and solar forecasts the plan already
   uses, with no clock times; with no solar forecast, or no night in it,
   nothing is held. The flat **Battery Reserve** above is separate and works
   as before, alone or together with it. While it is on,
