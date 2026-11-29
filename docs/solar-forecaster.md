@@ -37,8 +37,13 @@ Left blank, they are learned.
 
 1. **Configure → Solar forecaster**: switch it on.
 2. Tick **Find my panels now**. Nimbus lists the per-MPPT, per-string and site-total power
-   sensors from every inverter integration on your Home Assistant, each labelled with its
-   integration, and ticks the ones to use. Each ticked one becomes a PV String on the hub's
+   sensors of your solar inverters, each labelled with its integration, and ticks the ones
+   to use. Your solar inverters are the integrations behind the **solar production** sources
+   in Home Assistant's Energy dashboard (a source made by a helper, such as a Riemann sum of
+   the inverter's power, counts as the integration it reads). So another integration's "solar
+   power" figure, an EV charger app's say, is never offered, and an existing PV String on one
+   is replaced on Submit. With no solar production source in the Energy dashboard, every
+   integration's sensors are offered. Each ticked one becomes a PV String on the hub's
    device page. It ticks them so that no panels count twice: a site total that already
    includes other sensors (a plant meter that counts a second inverter, say) is the one
    ticked and the sensors it includes are left unticked; a copy of the same panels from

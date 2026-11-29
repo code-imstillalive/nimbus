@@ -55,13 +55,61 @@ _NOT_ARRAY = re.compile(
 )
 
 
-def find_array_sensors(hass, taken: set[str]) -> list[dict[str, str]]:
+#: Helpers that turn another sensor into energy for the Energy dashboard (a Riemann sum, a
+#: utility meter, a template): the solar source's integration is that of the sensor they read.
+_ENERGY_HELPERS = frozenset({"integration", "utility_meter", "template", "statistics"})
+
+
+async def solar_platforms(hass) -> set[str]:
+    """The integrations that are the site's solar inverters, as the user declared them: the
+    Energy dashboard's solar production sources (#2678, Mark Purcell: only real solar
+    inverters are primary PV sources). A source made by a helper (a Riemann sum of the
+    inverter's power, say) counts as the integration of the sensor the helper reads. Empty
+    when there is no Energy dashboard or no solar source in it; then nothing is filtered."""
+    from ..device_resolver import parse_energy_sources
+
+    try:
+        from homeassistant.components.energy.data import async_get_manager
+
+        prefs = (await async_get_manager(hass)).data
+    except Exception as err:  # noqa: BLE001 -- no Energy dashboard: nothing to filter by
+        _LOGGER.debug("Find my panels: no Energy dashboard (%s)", err)
+        return set()
+    reg = er.async_get(hass)
+    out: set[str] = set()
+    for src in parse_energy_sources(prefs):
+        if src.kind != "solar":
+            continue
+        for eid in (*src.energy_from, *src.rate):
+            for _ in range(3):  # follow a helper to what it reads, at most a few steps
+                entry = reg.async_get(eid)
+                if entry is None:
+                    break
+                if entry.platform not in _ENERGY_HELPERS:
+                    out.add(entry.platform)
+                    break
+                cfg = (
+                    hass.config_entries.async_get_entry(entry.config_entry_id)
+                    if entry.config_entry_id
+                    else None
+                )
+                source = (cfg.options.get("source") if cfg else None) or None
+                if not isinstance(source, str):
+                    break
+                eid = source
+    return out
+
+
+def find_array_sensors(
+    hass, taken: set[str], solar: set[str] | None = None
+) -> list[dict[str, str]]:
     """Per-array power sensors from every integration that has them (#2678: a site with two
     inverter brands needs both). Within one integration, per-MPPT sensors are offered if it has
     any, else per-string, else all its candidates. Template copies are offered only when no
     device integration has a candidate. The integration with the most per-MPPT, then per-string,
     then candidates comes first, so a later copy of the same panels is the one left unticked.
-    `taken` = entities already PV Strings."""
+    `taken` = entities already PV Strings. `solar` = the site's solar inverter integrations
+    (`solar_platforms`): when given, only their sensors are offered."""
     reg = er.async_get(hass)
     fam: dict[str, list[str]] = {}
     for st in hass.states.async_all("sensor"):
@@ -75,7 +123,10 @@ def find_array_sensors(hass, taken: set[str]) -> list[dict[str, str]]:
         if not _ARRAY_WORDS.search(name) or _NOT_ARRAY.search(name):
             continue
         entry = reg.async_get(st.entity_id)
-        fam.setdefault(entry.platform if entry else "template", []).append(st.entity_id)
+        platform = entry.platform if entry else "template"
+        if solar and platform not in solar:
+            continue  # not one of the site's solar inverters (#2678)
+        fam.setdefault(platform, []).append(st.entity_id)
     if len(fam) > 1:
         fam.pop("template", None)
 
@@ -653,8 +704,25 @@ class SolarForecasterSteps:
         self, user_input: dict[str, Any] | None = None
     ) -> Any:
         taken = {s.data.get(CONF_PV_STRING_ENTITY) for s in self._pv_strings()}
-        found = find_array_sensors(self.hass, taken)
+        solar = await solar_platforms(self.hass)
+        found = find_array_sensors(self.hass, taken, solar)
+        # PV Strings on a sensor that is not from one of the site's solar inverters (another
+        # integration's "solar power") are replaced by the inverters' own sensors (#2678)
+        reg = er.async_get(self.hass)
+        not_solar = {}
+        if solar and found:
+            for sub in self._pv_strings():
+                eid = sub.data.get(CONF_PV_STRING_ENTITY)
+                entry = reg.async_get(eid) if eid else None
+                if entry is not None and entry.platform not in solar:
+                    not_solar[sub.subentry_id] = sub.title
         if user_input is not None:
+            if user_input.get("arrays"):
+                for sid in getattr(self, "_solar_not_solar", {}) or {}:
+                    if sid in self.config_entry.subentries:
+                        self.hass.config_entries.async_remove_subentry(
+                            self.config_entry, sid
+                        )
             replaces = getattr(self, "_solar_replaces", {}) or {}
             for eid in user_input.get("arrays", []):
                 if eid in replaces and replaces[eid] in self.config_entry.subentries:
@@ -678,7 +746,7 @@ class SolarForecasterSteps:
                 step_id="solar_forecaster_find",
                 data_schema=vol.Schema({}),
                 errors={"base": "no_arrays_found"},
-                description_placeholders={"count": "0"},
+                description_placeholders={"count": "0", "replaced": ""},
             )
         made = await producing(self.hass, [f["value"] for f in found])
         # a sensor that reads the same panels as an existing PV String (another integration's
@@ -782,6 +850,14 @@ class SolarForecasterSteps:
                 f["label"] += f" — no output in the last {PRODUCING_LOOKBACK_DAYS} days"
         made -= set(twin)
         self._solar_replaces = replaces
+        self._solar_not_solar = not_solar
+        replaced = (
+            " Replaced on Submit, as not from a solar inverter: "
+            + ", ".join(f"PV String {t}" for t in not_solar.values())
+            + "."
+            if not_solar
+            else ""
+        )
         return self.async_show_form(
             step_id="solar_forecaster_find",
             data_schema=vol.Schema(
@@ -801,7 +877,7 @@ class SolarForecasterSteps:
                     )
                 }
             ),
-            description_placeholders={"count": str(len(found))},
+            description_placeholders={"count": str(len(found)), "replaced": replaced},
         )
 
     def _solar_save(self) -> Any:
