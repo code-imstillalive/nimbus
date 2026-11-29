@@ -184,31 +184,95 @@ async def producing(hass, ids: list[str]) -> set[str]:
     return out
 
 
-#: Two power sensors are the same panels when their hourly means move together this closely, over
-#: at least DUPLICATE_MIN_HOURS daylight hours, at the same size (a device's sensor and an older
-#: Modbus copy of it, say). Measured on the reference household: each real pair 0.999-1.000 at a
-#: size ratio of 1.00-1.02, while two separate roof arrays facing the same way reach 0.993 -- so
-#: the bar sits between, and a second identical array is never mistaken for a copy.
-DUPLICATE_CORR = 0.998
-DUPLICATE_RATIO = (0.9, 1.1)
+#: Two power sensors read the same panels (a device's sensor and another integration's copy of
+#: it) when their hourly means are the same number, hour by hour: the difference between them,
+#: summed over the daylight hours and divided by what they read, is at most COPY_RESIDUAL.
+#: Only hours where either reads above COPY_PEAK_SHARE of the pair's largest hourly mean are
+#: compared (in low light one sensor often reads 0 a while before the other), and there
+#: must be at least DUPLICATE_MIN_HOURS of them.
+#:
+#: Measured on a test install with two integrations reading the same inverter, over every
+#: 3- to 10-day window of 10 recorded days: each true copy differs by 0.1-0.5%, while two
+#: different strings on the same roof differ by 1.3-3.2% -- although those two strings track
+#: each other at a correlation of 0.998 and a size ratio of about 0.99, which is why neither
+#: correlation nor size can tell a copy from a similar array (#2678).
+COPY_RESIDUAL = 0.01
+COPY_PEAK_SHARE = 0.2
 DUPLICATE_MIN_HOURS = 24
+#: A copy must also be the only good fit: every other candidate (that is not itself a copy of
+#: the best one) must differ by at least COPY_MARGIN times as much as the best, and by more
+#: than COPY_RESIDUAL. Otherwise it cannot be told which panels the sensor reads, and it is
+#: not called a copy. Measured: the best fit 0.5% at most, the next 1.3% at the least.
+COPY_MARGIN = 2.0
 
 
-def panels_match(a: dict[float, float], b: dict[float, float]) -> float | None:
-    """How closely two sensors' hourly means {hour start: kW} track (their correlation over the
-    daylight hours either reports) when they look like the same panels; None when they do not."""
+def copy_residual(a: dict[float, float], b: dict[float, float]) -> float | None:
+    """How far apart two sensors' hourly means {hour start: kW} are, as a share of what they
+    read, over the daylight hours both report; None when there is too little to judge (too
+    few hours, or a reading that hardly moves)."""
     import numpy as np
 
     hours = sorted(set(a) & set(b))
+    if not hours:
+        return None
     x = np.array([a[h] for h in hours], dtype=float)
     y = np.array([b[h] for h in hours], dtype=float)
-    sun = (x > PRODUCING_KW) | (y > PRODUCING_KW)
-    if sun.sum() < DUPLICATE_MIN_HOURS or x[sun].std() == 0 or y[sun].std() == 0:
+    top = np.maximum(x, y)
+    peak = float(top.max())
+    day = top > max(COPY_PEAK_SHARE * peak, PRODUCING_KW)
+    if day.sum() < DUPLICATE_MIN_HOURS:
         return None
-    corr = float(np.corrcoef(x[sun], y[sun])[0, 1])
-    ratio = float(x[sun].sum() / max(y[sun].sum(), 1e-9))
-    same = corr >= DUPLICATE_CORR and DUPLICATE_RATIO[0] <= ratio <= DUPLICATE_RATIO[1]
-    return corr if same else None
+    if min(np.ptp(x[day]), np.ptp(y[day])) <= COPY_PEAK_SHARE * peak:
+        return None  # a reading that hardly moves (a stuck value) proves nothing
+    return float(np.abs(x - y)[day].sum() / top[day].sum())
+
+
+def panels_match(a: dict[float, float], b: dict[float, float]) -> float | None:
+    """The difference between two sensors' hourly means (`copy_residual`) when they read the
+    same panels; None when they do not, or it cannot be judged. 0.0 is a perfect copy, so
+    test the result with `is not None`."""
+    residual = copy_residual(a, b)
+    return residual if residual is not None and residual <= COPY_RESIDUAL else None
+
+
+def like_for_like(
+    a: str,
+    b: str,
+    stats: dict[str, dict[float, float]],
+    history: dict[str, dict[float, float]],
+) -> tuple[dict[float, float], dict[float, float]]:
+    """The two sensors' hourly means from the same source: long-term statistics for both
+    when both have them, otherwise the recorder's history for both (averaged over time, as
+    statistics are). ({}, {}) when they share neither, and then nothing is concluded."""
+    for source in (stats, history):
+        if source.get(a) and source.get(b):
+            return source[a], source[b]
+    return {}, {}
+
+
+def best_copy(eid: str, others: list[str], series) -> str | None:
+    """Which of `others` reads the same panels as `eid`, or None. `series(a, b)` gives the
+    two sensors' hourly means, like for like. It is the closest fit, not the first one
+    found, and only when it is the one clear fit (COPY_MARGIN)."""
+    scores = {}
+    for other in others:
+        residual = copy_residual(*series(eid, other))
+        if residual is not None:
+            scores[other] = residual
+    if not scores:
+        return None
+    best = min(scores, key=lambda k: scores[k])
+    if scores[best] > COPY_RESIDUAL:
+        return None
+    bar = max(COPY_MARGIN * scores[best], COPY_RESIDUAL)
+    for other, residual in scores.items():
+        if (
+            other != best
+            and residual <= bar
+            and panels_match(*series(best, other)) is None
+        ):
+            return None  # another sensor fits about as well: it cannot be told which
+    return best
 
 
 #: A site total (the plant meter at the point of common coupling) reads the sum of other
@@ -221,7 +285,8 @@ TOTAL_MIN_KW = 0.5
 
 def _sums_match(total: dict[float, float], parts: list[dict[float, float]]) -> bool:
     """Whether a total's hourly means equal the parts' summed hourly means, over the daylight
-    hours all of them report."""
+    hours all of them report. Each part must be more than TOTAL_TOLERANCE of the total: a
+    dead input beside a copy of the "total" is not a total and its parts."""
     import numpy as np
 
     hours = sorted(set(total).intersection(*parts))
@@ -230,18 +295,28 @@ def _sums_match(total: dict[float, float], parts: list[dict[float, float]]) -> b
     sun = x > PRODUCING_KW
     if sun.sum() < DUPLICATE_MIN_HOURS or x[sun].std() == 0 or y[sun].std() == 0:
         return False
+    whole = float(x[sun].sum())
+    for p in parts:  # a part too small to show in the total cannot be shown to be in it
+        if sum(p[h] for h, lit in zip(hours, sun, strict=True) if lit) <= (
+            TOTAL_TOLERANCE * whole
+        ):
+            return False
     corr = float(np.corrcoef(x[sun], y[sun])[0, 1])
-    ratio = float(y[sun].sum() / max(x[sun].sum(), 1e-9))
+    ratio = float(y[sun].sum() / max(whole, 1e-9))
     return corr >= 0.99 and abs(ratio - 1.0) <= TOTAL_TOLERANCE
 
 
 def parts_of_totals(
-    ids: list[str], means: dict[str, dict[float, float]], now: dict[str, float]
+    ids: list[str],
+    means: dict[str, dict[float, float]],
+    now: dict[str, float],
+    history: dict[str, dict[float, float]] | None = None,
 ) -> dict[str, str]:
     """{part: its total} where a candidate reads the sum of two or more others (a plant meter
-    that already counts other inverters, #2678). Judged on the recorder's hourly means where
-    all of them have statistics, else on the readings now. The total stays the input: the
-    figure comes from the authority source, and its parts only check it."""
+    that already counts other inverters, #2678). Judged on hourly means from one source for
+    all of them: long-term statistics (`means`) where all have them, else the recorder's
+    history (`history`) where all have that, else the readings now. The total stays the
+    input: the figure comes from the authority source, and its parts only check it."""
     from itertools import combinations
 
     out: dict[str, str] = {}
@@ -252,9 +327,17 @@ def parts_of_totals(
         best = None
         for k in range(2, min(TOTAL_MAX_PARTS, len(others)) + 1):
             for parts in combinations(others, k):
-                if all(means.get(i) for i in (total, *parts)):
+                source = next(
+                    (
+                        m
+                        for m in (means, history or {})
+                        if all(m.get(i) for i in (total, *parts))
+                    ),
+                    None,
+                )
+                if source is not None:
                     if best is None and _sums_match(
-                        means[total], [means[i] for i in parts]
+                        source[total], [source[i] for i in parts]
                     ):
                         best = (0.0, parts)
                     continue
@@ -276,6 +359,7 @@ def double_counts(
     strings: dict[str, str],
     means: dict[str, dict[float, float]],
     now: dict[str, float],
+    history: dict[str, dict[float, float]] | None = None,
 ) -> dict[str, str]:
     """{found sensor: what already counts it} for every found sensor that would count
     panels twice (#2678), judged with the PV Strings already set up (`strings`, entity:
@@ -286,7 +370,7 @@ def double_counts(
     - a found total over found parts: the parts (the total is the input)."""
     ids = list(found) + [e for e in strings if e not in found]
     groups: dict[str, list[str]] = {}
-    for part, total in parts_of_totals(ids, means, now).items():
+    for part, total in parts_of_totals(ids, means, now, history).items():
         groups.setdefault(total, []).append(part)
     out: dict[str, str] = {}
     for total, parts in groups.items():
@@ -303,10 +387,9 @@ def double_counts(
 
 async def hourly_means(hass, ids: list[str]) -> dict[str, dict[float, float]]:
     """{entity: {hour start (UTC seconds): mean kW}} over the last PRODUCING_LOOKBACK_DAYS of
-    long-term statistics. A sensor with no long-term statistics (no state class, as a
-    template copy of another integration's reading often is) is read from the recorder's
-    own history instead, over the last HISTORY_LOOKBACK_DAYS, averaged per hour, so a copy
-    of the same panels is still recognised (#2678). {} where the recorder has neither."""
+    long-term statistics. A sensor with none (no state class, as a template copy of another
+    integration's reading often is) is left out: `history_hourly_means` reads those, and
+    `like_for_like` keeps the two sources apart (#2678)."""
     import datetime as dt
 
     from homeassistant.util import dt as dt_util
@@ -343,64 +426,92 @@ async def hourly_means(hass, ids: list[str]) -> dict[str, dict[float, float]]:
                 else float(m)
             )
         out[eid] = series
-    missing = [i for i in ids if not out.get(i)]
-    if missing:
-        out.update(await _history_hourly_means(hass, missing))
     return out
 
 
-#: How far back the recorder's own history is read for a sensor with no statistics.
-HISTORY_LOOKBACK_DAYS = 3
+#: How far back the recorder's own history is read when a sensor has no statistics.
+HISTORY_LOOKBACK_DAYS = 5
+#: An hour counts when the sensor had a reading for at least this much of it (seconds).
+HISTORY_MIN_COVER_S = 1800.0
 
 
-async def _history_hourly_means(hass, ids: list[str]) -> dict[str, dict[float, float]]:
-    """{entity: {hour start (UTC seconds): mean kW}} from the recorder's state history."""
+def time_weighted_hourly(
+    points: list[tuple[float, float | None]], end: float
+) -> dict[float, float]:
+    """{hour start (UTC seconds): mean} of readings [(time, value or None)] in time order,
+    each weighted by how long it stood (until the next one, or `end`), which is how
+    long-term statistics average. None (unavailable) stands for no reading. A plain mean of
+    the samples is not the same number: a sensor that reports more often while it changes
+    is pulled towards those moments."""
+    acc: dict[float, list[float]] = {}
+    for (t, value), (until, _) in zip(points, [*points[1:], (end, None)], strict=True):
+        if value is None:
+            continue
+        while t < until:
+            hour = float(int(t) // 3600 * 3600)
+            stop = min(until, hour + 3600.0)
+            cell = acc.setdefault(hour, [0.0, 0.0])
+            cell[0] += value * (stop - t)
+            cell[1] += stop - t
+            t = stop
+    return {
+        hour: total / cover
+        for hour, (total, cover) in acc.items()
+        if cover >= HISTORY_MIN_COVER_S
+    }
+
+
+async def history_hourly_means(hass, ids: list[str]) -> dict[str, dict[float, float]]:
+    """{entity: {hour start (UTC seconds): mean kW}} from the recorder's state history over
+    the last HISTORY_LOOKBACK_DAYS, time-weighted. {} where the recorder has none."""
     import datetime as dt
 
     from homeassistant.util import dt as dt_util
 
     from ..power_units import is_power_unit, power_to_kw
 
-    out: dict[str, dict[float, float]] = {}
-    try:
-        from homeassistant.components.recorder import get_instance
+    units = {}
+    for eid in ids:
+        st = hass.states.get(eid)
+        units[eid] = st.attributes.get("unit_of_measurement") if st else None
+    end = dt_util.utcnow()
+    start = end - dt.timedelta(days=HISTORY_LOOKBACK_DAYS)
+
+    def read() -> dict[str, dict[float, float]]:
         from homeassistant.components.recorder.history import get_significant_states
 
-        end = dt_util.utcnow()
-        start = end - dt.timedelta(days=HISTORY_LOOKBACK_DAYS)
-        rows = await get_instance(hass).async_add_executor_job(
-            lambda: get_significant_states(
-                hass,
-                start,
-                end,
-                list(ids),
-                significant_changes_only=False,
-                no_attributes=True,
-            )
+        rows = get_significant_states(
+            hass,
+            start,
+            end,
+            list(ids),
+            significant_changes_only=False,
+            no_attributes=True,
         )
+        out: dict[str, dict[float, float]] = {}
+        for eid, states in rows.items():
+            unit = units.get(eid)
+            points: list[tuple[float, float | None]] = []
+            for h in states:
+                try:
+                    value: float | None = float(h.state)
+                except (AttributeError, TypeError, ValueError):
+                    value = None  # unavailable / unknown: no reading from here on
+                if value is not None and unit and is_power_unit(unit):
+                    value = power_to_kw(value, unit)
+                # the reading in force at the start may be older than the window
+                at = max(h.last_updated.timestamp(), start.timestamp())
+                points.append((at, value))
+            out[eid] = time_weighted_hourly(points, end.timestamp())
+        return out
+
+    try:  # recorder imports here: the options flow stays importable without the recorder
+        from homeassistant.components.recorder import get_instance
+
+        return await get_instance(hass).async_add_executor_job(read)
     except Exception as err:  # noqa: BLE001 -- no recorder or no history
         _LOGGER.debug("Find my panels: no history (%s)", err)
-        return out
-    for eid, states in rows.items():
-        st = hass.states.get(eid)
-        unit = st.attributes.get("unit_of_measurement") if st else None
-        sums: dict[float, list[float]] = {}
-        for h in states:
-            try:
-                v = float(h.state)
-            except (AttributeError, TypeError, ValueError):
-                continue
-            hour = float(int(h.last_updated.timestamp()) // 3600 * 3600)
-            acc = sums.setdefault(hour, [0.0, 0.0])
-            acc[0] += v
-            acc[1] += 1
-        out[eid] = {
-            hour: (
-                power_to_kw(tot / n, unit) if unit and is_power_unit(unit) else tot / n
-            )
-            for hour, (tot, n) in sums.items()
-        }
-    return out
+        return {}
 
 
 class SolarForecasterSteps:
@@ -596,26 +707,32 @@ class SolarForecasterSteps:
             return rank.get(entry.platform if entry else "template", len(rank))
 
         replaces: dict[str, str] = {}
-        means = await hourly_means(
-            self.hass, [f["value"] for f in found] + list(strings)
+        ids = [f["value"] for f in found] + list(strings)
+        means = await hourly_means(self.hass, ids)
+        # a sensor with no long-term statistics is judged on the recorder's history, and
+        # then so is the one it is compared with: like with like
+        history = (
+            await history_hourly_means(self.hass, ids)
+            if any(not means.get(i) for i in ids)
+            else {}
         )
+
+        def series(a: str, b: str):
+            return like_for_like(a, b, means, history)
+
         twin = {}
-        for f in found:  # the PV String it tracks most closely, if any
-            scores = {
-                eid: panels_match(means.get(f["value"], {}), means.get(eid, {}))
-                for eid in strings
-            }
-            scores = {k: v for k, v in scores.items() if v is not None}
-            if scores:
-                eid = max(scores, key=scores.get)
-                if rank.get(f.get("platform"), len(rank)) < rank_of(eid):
-                    # the inverter's own reading of panels a PV String already reads
-                    # through a weaker source (#2678: another integration's copy): it
-                    # replaces that PV String, rather than being left out
-                    replaces[f["value"]] = string_ids[eid]
-                    f["label"] += f" — replaces PV String {strings[eid]}"
-                else:
-                    twin[f["value"]] = strings[eid]
+        for f in found:  # the PV String that reads the same panels, if one clearly does
+            eid = best_copy(f["value"], list(strings), series)
+            if eid is None:
+                continue
+            if rank.get(f.get("platform"), len(rank)) < rank_of(eid):
+                # the inverter's own reading of panels a PV String already reads
+                # through a weaker source (#2678: another integration's copy): it
+                # replaces that PV String, rather than being left out
+                replaces[f["value"]] = string_ids[eid]
+                f["label"] += f" — replaces PV String {strings[eid]}"
+            else:
+                twin[f["value"]] = strings[eid]
         from ..power_units import is_power_unit, power_to_kw
 
         now = {}
@@ -642,17 +759,17 @@ class SolarForecasterSteps:
             kept,
             means,
             now,
+            history,
         ).items():  # it would count panels twice: offered, unticked
             twin[eid] = by
         offered: dict[str, str] = {}  # earlier candidates, by entity: their name
-        for (
-            f
-        ) in found:  # or an earlier candidate it copies (another integration's reading)
+        # or an earlier candidate it copies (another integration's reading); never on the
+        # readings now: two arrays can read the same at any one moment
+        for f in found:
             if f["value"] not in twin and f["value"] in made:
-                for eid, title in offered.items():
-                    if panels_match(means.get(f["value"], {}), means.get(eid, {})):
-                        twin[f["value"]] = title
-                        break
+                eid = best_copy(f["value"], list(offered), series)
+                if eid is not None:
+                    twin[f["value"]] = offered[eid]
             if f["value"] not in twin:
                 st = self.hass.states.get(f["value"])
                 offered[f["value"]] = (

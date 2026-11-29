@@ -39,11 +39,19 @@ Left blank, they are learned.
 2. Tick **Find my panels now**. Nimbus lists the per-MPPT, per-string and site-total power
    sensors from every inverter integration on your Home Assistant, each labelled with its
    integration, and ticks the ones to use. Each ticked one becomes a PV String on the hub's
-   device page. It never counts panels twice: a site total that already includes other
-   sensors (a plant meter that counts a second inverter, say) is the one ticked and the
-   sensors it includes are left unticked; a copy of the same panels from another
-   integration is left unticked, or, if an existing PV String is that copy, the inverter's
-   own sensor replaces it. (You can also add PV Strings by hand there.)
+   device page. It ticks them so that no panels count twice: a site total that already
+   includes other sensors (a plant meter that counts a second inverter, say) is the one
+   ticked and the sensors it includes are left unticked; a copy of the same panels from
+   another integration is left unticked, or, if an existing PV String is that copy, the
+   inverter's own sensor replaces it. (You can also add PV Strings by hand there.)
+
+   A copy is recognised from recorded readings, never from the readings at that moment:
+   the two sensors' hourly averages must be the same within 1% over at least 24 daylight
+   hours (long-term statistics for both, or the recorder's last 5 days for both), and no
+   other sensor may fit nearly as well. Two separate arrays on the same roof read further
+   apart than that hour by hour, however alike they look, so they are not taken for copies.
+   On a new install with less history than that, nothing is called a copy: check the
+   ticks yourself, and untick a sensor that reads panels another ticked one already reads.
 3. Open each PV String and enter its tilt and direction if you know them.
 4. Choose **what the plan does with it**:
    - **Forecast only** (default): the plan does not use it. Compare it with your other
