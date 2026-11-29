@@ -303,7 +303,10 @@ def double_counts(
 
 async def hourly_means(hass, ids: list[str]) -> dict[str, dict[float, float]]:
     """{entity: {hour start (UTC seconds): mean kW}} over the last PRODUCING_LOOKBACK_DAYS of
-    long-term statistics; {} where the recorder has none."""
+    long-term statistics. A sensor with no long-term statistics (no state class, as a
+    template copy of another integration's reading often is) is read from the recorder's
+    own history instead, over the last HISTORY_LOOKBACK_DAYS, averaged per hour, so a copy
+    of the same panels is still recognised (#2678). {} where the recorder has neither."""
     import datetime as dt
 
     from homeassistant.util import dt as dt_util
@@ -340,6 +343,63 @@ async def hourly_means(hass, ids: list[str]) -> dict[str, dict[float, float]]:
                 else float(m)
             )
         out[eid] = series
+    missing = [i for i in ids if not out.get(i)]
+    if missing:
+        out.update(await _history_hourly_means(hass, missing))
+    return out
+
+
+#: How far back the recorder's own history is read for a sensor with no statistics.
+HISTORY_LOOKBACK_DAYS = 3
+
+
+async def _history_hourly_means(hass, ids: list[str]) -> dict[str, dict[float, float]]:
+    """{entity: {hour start (UTC seconds): mean kW}} from the recorder's state history."""
+    import datetime as dt
+
+    from homeassistant.util import dt as dt_util
+
+    from ..power_units import is_power_unit, power_to_kw
+
+    out: dict[str, dict[float, float]] = {}
+    try:
+        from homeassistant.components.recorder import get_instance
+        from homeassistant.components.recorder.history import get_significant_states
+
+        end = dt_util.utcnow()
+        start = end - dt.timedelta(days=HISTORY_LOOKBACK_DAYS)
+        rows = await get_instance(hass).async_add_executor_job(
+            lambda: get_significant_states(
+                hass,
+                start,
+                end,
+                list(ids),
+                significant_changes_only=False,
+                no_attributes=True,
+            )
+        )
+    except Exception as err:  # noqa: BLE001 -- no recorder or no history
+        _LOGGER.debug("Find my panels: no history (%s)", err)
+        return out
+    for eid, states in rows.items():
+        st = hass.states.get(eid)
+        unit = st.attributes.get("unit_of_measurement") if st else None
+        sums: dict[float, list[float]] = {}
+        for h in states:
+            try:
+                v = float(h.state)
+            except (AttributeError, TypeError, ValueError):
+                continue
+            hour = float(int(h.last_updated.timestamp()) // 3600 * 3600)
+            acc = sums.setdefault(hour, [0.0, 0.0])
+            acc[0] += v
+            acc[1] += 1
+        out[eid] = {
+            hour: (
+                power_to_kw(tot / n, unit) if unit and is_power_unit(unit) else tot / n
+            )
+            for hour, (tot, n) in sums.items()
+        }
     return out
 
 
