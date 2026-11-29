@@ -391,16 +391,21 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         assert set(found) == {"Forecast.Solar", "Solcast"}
         assert [len(found["Forecast.Solar"][k]) for k in (0, 1)] == [1, 2]
         assert set(found["Solcast"]) == {2}
-        # Find my panels: a second sensor on the same panels (same shape, about the same size)
-        # is a duplicate; a different array (another shape) is not
+        # Find my panels: a second sensor on the same panels (the same reading, hour by hour)
+        # is a copy; a different array is not, however alike (#2678: measured on a test
+        # install, two strings on one roof track each other at correlation 0.998, size 0.99)
         from custom_components.nimbus_load.flows import solar_forecaster_steps as fsteps
 
         hours = [3600.0 * h for h in range(72)]
         shape = [max(0.0, 5 * np.sin(np.pi * ((h % 24) - 6) / 12)) for h in range(72)]
         mppt = dict(zip(hours, shape, strict=True))
         copy = {
-            h: v * 1.02 for h, v in mppt.items()
+            h: v * 1.002 for h, v in mppt.items()
         }  # another integration's reading of it
+        alike = {  # another string on the same roof: correlation 0.998, size 0.99
+            h: v * (0.99 + 0.03 * np.sin(1.7 * h / 3600)) for h, v in mppt.items()
+        }
+        bigger = {h: v * 1.02 for h, v in mppt.items()}  # same roof, more panels
         rng = np.random.default_rng(3)
         twin_roof = {h: max(0.0, v + rng.normal(0, 0.25)) for h, v in mppt.items()}
         wall = {
@@ -411,6 +416,34 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
             fsteps.panels_match(mppt, twin_roof) is None
         )  # a second array facing the same way
         assert fsteps.panels_match(mppt, wall) is None
+        assert fsteps.panels_match(mppt, alike) is None
+        assert fsteps.panels_match(mppt, bigger) is None
+        flat = dict.fromkeys(hours, 1.2)  # two readings that never move prove nothing
+        assert fsteps.panels_match(flat, dict(flat)) is None
+        # the copy is the best match, not the first one found, and only when no other
+        # sensor fits nearly as well (then it cannot be told which panels it reads)
+        series = {"mppt": mppt, "alike": alike, "copy": copy, "wall": wall}
+        series["c1"] = {h: v * 1.005 for h, v in mppt.items()}
+        series["c2"] = {h: v * 0.993 for h, v in mppt.items()}
+
+        def pair(a, b):
+            return series[a], series[b]
+
+        assert fsteps.best_copy("mppt", ["alike", "copy", "wall"], pair) == "copy"
+        assert fsteps.best_copy("mppt", ["alike", "wall"], pair) is None
+        assert fsteps.best_copy("mppt", ["c1", "c2"], pair) is None
+        # like is compared with like: statistics for both when both have them, else the
+        # recorder's history for both, averaged over time the way statistics are
+        stats, history = {"a": mppt, "b": copy}, {"a": alike, "b": alike, "c": wall}
+        assert fsteps.like_for_like("a", "b", stats, history) == (mppt, copy)
+        assert fsteps.like_for_like("a", "c", stats, history) == (alike, wall)
+        assert fsteps.like_for_like("a", "d", stats, history) == ({}, {})
+        # 1 kW for 59 minutes then 9 kW for one: the hour's mean is 1.13 kW, not 5; the
+        # last reading carries into the next hour, and not past "unavailable"
+        spell = [(0.0, 1.0), (3540.0, 9.0), (9000.0, None)]
+        timed = fsteps.time_weighted_hourly(spell, 10800.0)
+        assert [round(timed[h], 3) for h in (0.0, 3600.0)] == [1.133, 9.0]
+        assert set(timed) == {0.0, 3600.0, 7200.0} and timed[7200.0] == 9.0
         points = [(100.0, 40.0), (200.0, 42.5), (300.0, float("nan")), (400.0, 50.0)]
         assert solar_forecaster_ha.value_at(points, 350.0) == 42.5
         assert solar_forecaster_ha.value_at(points, 50.0) is None
