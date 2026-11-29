@@ -16,6 +16,11 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **"What's limiting the plan now" names a battery at its power limit** (#2692). `binding_constraint_now` looked up battery variables under names the plan never uses, so a battery charging or discharging at its full rate was never named; only grid limits could be. It now reads the home battery's real variables and its own power, not the fleet total.
 - Internal: tests 1020 -> 1020 (each guard is a named part of an existing test).
 - Install shapes (#2394): the restart fix applies only where the solar forecaster is on; the label fix changes only `binding_constraint_now` (and its shadow price) on a period where a battery sits at its own power limit. The plan itself is unchanged everywhere (golden snapshots unchanged).
+- Devhub validation: **confirmed live on devhub (HA 2026.11.3) at a284b066** (`release/0.123.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 18:21 AEST, 29 Nov; read through 18:27).
+  - 125 of the 129 Nimbus entities carrying a version read 0.123.0; the other four are the daily reports. No Nimbus entity unavailable; plan `optimal` (solved 18:25). All 65 Solver numbers present and unchanged from a read before the restart. No Nimbus Repair; no Nimbus error in the system log. What's new leads with 0.123.0. Topology unchanged; the diagnostics download works and carries no email address.
+  - #2695, measured on devhub with the solar forecaster on (`ready`): a restart shut down by 0.122.0 took 3 min 45 s from the restart call to the API answering (18:21:16 to 18:25:01); the next restart, shut down by 0.123.0, took 71 s (down after 24 s, back at 18:27:23).
+  - #2692 is verified by its guard test, shown failing first ("Nothing currently binding" for a battery at its discharge limit); devhub's plan had no battery at its power limit at read time.
+- Consumer check: no setting, entity id or name changes. A restart with the solar forecaster on no longer waits for its worker. `binding_constraint_now` can now name a battery at its power limit (and give that limit's shadow price) where it used to say nothing or name a grid row.
 
 ## [0.122.0] - 2026-11-29
 
