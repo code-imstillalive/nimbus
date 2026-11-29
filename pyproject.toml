@@ -635,6 +635,9 @@ ignore_imports = [
     # landing ADDED an entry rather than removing any, because the guard reaches
     # the same top-layer helpers every module above does.
     "custom_components.nimbus_load.solver_reports.backtest -> custom_components.nimbus_load.solver_writer",
+    # nimbus issue #2655: the settings-change backtest reaches the same top-layer
+    # helpers through the same deferred, by-module seam as backtest above.
+    "custom_components.nimbus_load.solver_reports.settings_backtest -> custom_components.nimbus_load.solver_writer",
     "custom_components.nimbus_load.solver_reports.counterfactual -> custom_components.nimbus_load.solver_writer",
     "custom_components.nimbus_load.solver_reports.flex -> custom_components.nimbus_load.solver_writer",
     "custom_components.nimbus_load.solver_reports.quality -> custom_components.nimbus_load.solver_writer",

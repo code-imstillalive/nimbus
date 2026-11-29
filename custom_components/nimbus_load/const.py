@@ -519,6 +519,106 @@ CONF_BATTERY_PARTICIPANT_SHARED_CHARGER_MAX_KW: Final = (
     "battery_participant_shared_charger_max_kw"
 )
 
+# #2652: charger-aware availability that rolls with the clock. All optional;
+# a participant that sets none of them is planned as before. The model, and
+# what each setting does, is in solver_inputs/ev_availability.py.
+#
+# How long a car that is not plugged in (or is plugged in with its session
+# off) is held out of the plan before it is planned back. Was a fixed 1 hour.
+CONF_BATTERY_PARTICIPANT_AWAY_HOURS: Final = "battery_participant_away_hours"
+DEFAULT_PARTICIPANT_AWAY_HOURS: Final = 1.0
+# An input_datetime or timestamp sensor: while the car is not plugged in it
+# is planned back at this time, if that is later than the away hours.
+CONF_BATTERY_PARTICIPANT_RETURN_BY_ENTITY: Final = (
+    "battery_participant_return_by_entity"
+)
+# Where two cars share the main charger and its own entities do not say
+# which one is on it: an entity that is on while THIS car is the one (a
+# template matching the charger's reading of the connected car to this car,
+# for instance). With it set, the car is on the charger only when the
+# availability entity (if any) and this both say so.
+CONF_BATTERY_PARTICIPANT_CHARGER_CAR_ENTITY: Final = (
+    "battery_participant_charger_car_entity"
+)
+# An entity that says a charge or discharge session is running on the main
+# charger (a charge switch, a charger status), and its "running" states; or,
+# for a sensor with no such states (a power reading), the size above which a
+# session is running.
+CONF_BATTERY_PARTICIPANT_SESSION_ENTITY: Final = "battery_participant_session_entity"
+CONF_BATTERY_PARTICIPANT_SESSION_STATES: Final = "battery_participant_session_states"
+CONF_BATTERY_PARTICIPANT_SESSION_ABOVE: Final = "battery_participant_session_above"
+# A second, slower or charge-only charger this car also uses: the entity that
+# says the car is on it, that entity's "on it" states, the charger's own
+# limits, and how long before the plan may assume the car is moved to its
+# main charger (or an entity giving a later time).
+CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_ENTITY: Final = (
+    "battery_participant_second_charger_entity"
+)
+CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_STATES: Final = (
+    "battery_participant_second_charger_states"
+)
+# A threshold for a second-charger entity with no on/off state (its power),
+# and the same "this car is the one on it" entity as the main charger's.
+CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_ABOVE: Final = (
+    "battery_participant_second_charger_above"
+)
+CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_CAR_ENTITY: Final = (
+    "battery_participant_second_charger_car_entity"
+)
+# What the plan may count on once the swap hours have passed: the main
+# charger both ways (the default), or its discharge only, the car still
+# charging at the second charger's rate.
+CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_AFTER_SWAP: Final = (
+    "battery_participant_second_charger_after_swap"
+)
+PARTICIPANT_AFTER_SWAP_BOTH: Final = "charge_and_discharge"
+PARTICIPANT_AFTER_SWAP_DISCHARGE_ONLY: Final = "discharge_only"
+CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_MAX_CHARGE_KW: Final = (
+    "battery_participant_second_charger_max_charge_kw"
+)
+CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_MAX_DISCHARGE_KW: Final = (
+    "battery_participant_second_charger_max_discharge_kw"
+)
+CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_SWAP_HOURS: Final = (
+    "battery_participant_second_charger_swap_hours"
+)
+DEFAULT_PARTICIPANT_SWAP_HOURS: Final = 2.0
+CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_UNTIL_ENTITY: Final = (
+    "battery_participant_second_charger_until_entity"
+)
+# A daily window (local times of day) in whose current or next occurrence a
+# car has only what it is plugged into now. Both set, or neither.
+CONF_BATTERY_PARTICIPANT_PLUGGED_ONLY_START: Final = (
+    "battery_participant_plugged_only_start"
+)
+CONF_BATTERY_PARTICIPANT_PLUGGED_ONLY_END: Final = (
+    "battery_participant_plugged_only_end"
+)
+# A per-plug discharge budget: the most the car discharges per plug-in, in
+# kWh or in Ah (converted at the pack voltage: a sensor, or an entered
+# figure), and the entity counting what this plug-in has discharged (kWh, Wh
+# or Ah by its unit). Until the counter goes back to 0 the plan has only what
+# is left; with a replug interval set it may count on one more budget per
+# interval, and with none it assumes no replug at all.
+CONF_BATTERY_PARTICIPANT_SESSION_BUDGET_KWH: Final = (
+    "battery_participant_session_budget_kwh"
+)
+CONF_BATTERY_PARTICIPANT_SESSION_BUDGET_AH: Final = (
+    "battery_participant_session_budget_ah"
+)
+CONF_BATTERY_PARTICIPANT_SESSION_PACK_VOLTAGE: Final = (
+    "battery_participant_session_pack_voltage"
+)
+CONF_BATTERY_PARTICIPANT_SESSION_PACK_VOLTAGE_ENTITY: Final = (
+    "battery_participant_session_pack_voltage_entity"
+)
+CONF_BATTERY_PARTICIPANT_SESSION_ENERGY_ENTITY: Final = (
+    "battery_participant_session_energy_entity"
+)
+CONF_BATTERY_PARTICIPANT_SESSION_REPLUG_HOURS: Final = (
+    "battery_participant_session_replug_hours"
+)
+
 # 2026-09-03: a real household was guided to add a temperature/humidity
 # Power Signal using SIGNAL_ROLE_OTHER, since no dedicated role existed --
 # NimbusForecastSensor unconditionally builds every power-signal subentry
@@ -1508,6 +1608,17 @@ CONF_SOLVER_BATTERY_RESERVE_RELEASE_PRICE: Final = (
     "solver_battery_reserve_release_price"
 )
 DEFAULT_SOLVER_BATTERY_RESERVE_RELEASE_PRICE: Final = 0.0
+# nimbus issue #2651 (Mark Purcell): the overnight need. Through each night
+# the battery keeps the forecast house load until solar next covers the
+# house, plus `contingency` percent of capacity; selling below that costs
+# `premium` ($/kWh) in the plan. Premium 0 (the default) = off, plans
+# unchanged, and the flat reserve above works as before either way.
+CONF_SOLVER_BATTERY_NEED_PREMIUM: Final = "solver_battery_need_premium"
+DEFAULT_SOLVER_BATTERY_NEED_PREMIUM: Final = 0.0
+CONF_SOLVER_BATTERY_NEED_CONTINGENCY_PERCENT: Final = (
+    "solver_battery_need_contingency_percent"
+)
+DEFAULT_SOLVER_BATTERY_NEED_CONTINGENCY_PERCENT: Final = 0.0
 # Household, 20 Oct 2026: "Don't sell below" ($/kWh). Below this export price
 # an exported kWh is worth next to nothing to the plan, so energy that could
 # go into the battery is stored instead of sold cheaply; a full battery still

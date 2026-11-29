@@ -406,6 +406,16 @@ _ADDED_AFTER_REFERENCE = {
     # reserve.
     "charge_by_kwh": 0.0,
     "charge_by_period_indices": None,
+    # #2652: a vehicle's per-period availability. None of these scenarios'
+    # participants sets a field that turns the model on, so each is built
+    # as at the reference and these must stay unset.
+    "charge_limit_kw_by_period": None,
+    "discharge_limit_kw_by_period": None,
+    "off_shared_charger_period_indices": None,
+    "discharge_budgets": None,
+    # nimbus issue #2651: the overnight need, primary battery only as well.
+    "need_target_kwh": None,
+    "need_premium": 0.0,
 }
 
 

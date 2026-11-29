@@ -19,6 +19,7 @@ import pytest
 import solver_plan
 import solver_publish as publish
 import solver_writer as sw
+from solver_inputs import battery_soc
 
 AEST = timezone(timedelta(hours=10))
 N = 8
@@ -117,6 +118,27 @@ def test_a_forecast_swapped_with_its_own_band_cannot_build(
         kwargs[a], kwargs[b] = kwargs[b], kwargs[a]
         with pytest.raises(ValueError, match="confidence band"):
             _assemble(**kwargs)
+
+    # test_the_overnight_need_settings_reach_the_home_battery (#2651): off
+    # by default; a premium builds the curve from this solve's own forecasts.
+    assert _assemble(**_inputs()).all_batteries[0].need_target_kwh is None
+    assert battery_soc.published_overnight_need() == {}
+    need = solver_plan.assemble_and_solve_plan(
+        {
+            **CFG,
+            "solver_battery_need_premium": 0.4,
+            "solver_battery_need_contingency_percent": 5.0,
+        },
+        **_inputs(),
+    )
+    home = need.all_batteries[0]
+    assert home.name == "home" and home.need_premium == 0.4
+    assert len(home.need_target_kwh) == N
+    assert max(home.need_target_kwh) > Envelope.min_soc_kwh
+    published = battery_soc.published_overnight_need()["overnight_need"]
+    assert (published["premium"], published["contingency_kwh"]) == (0.4, 2.0)
+    _assemble(**_inputs())
+    assert battery_soc.published_overnight_need() == {}
 
     # test_a_p2p_block_above_the_export_limit_is_capped (a tester, 29 Nov 2026): a
     # block of 21 kW against a 20 kW export limit failed every solve with

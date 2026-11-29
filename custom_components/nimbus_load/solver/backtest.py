@@ -345,3 +345,142 @@ def run_efficiency_sensitivity_sweep(
             )
         )
     return results
+
+
+#: Golden rules Rule 6 step 1 (nimbus issue #2655): a tuning change is tested on
+#: at least this many real days before it is adopted.
+MIN_GATE_DAYS = 14
+
+
+def _money_day(
+    day: dict,
+    plan_battery: BatteryConfig,
+    live_battery: BatteryConfig,
+    grid: GridConfig,
+) -> dict:
+    """Plan one real day with `plan_battery`, then judge it in real money: the
+    plan's grid exchange at the real prices, its energy carried under the LIVE
+    battery's own efficiency, wear priced at zero (wear is a tuning knob, not a
+    bill), and the energy left at the end valued at the live salvage value (the
+    same for every candidate)."""
+    plan = oracle_dispatch(
+        periods=day["periods"],
+        grid=grid,
+        batteries=[plan_battery],
+        solar=day["solar"],
+        loads=[day["load"]],
+    )
+    final_soc, undeliverable = _final_soc_under(
+        battery=live_battery,
+        charge_kw=plan.battery_charge_kw,
+        discharge_kw=plan.battery_discharge_kw,
+        hours=day["periods"].hours,
+    )
+    result = evaluate_realized_cost(
+        hours=day["periods"].hours,
+        load_real_kw=day["load"].forecast_kw,
+        solar_real_kw=day["solar"].forecast_kw,
+        import_price_real=day["grid"].import_price,
+        export_price_real=day["grid"].export_price,
+        charge_committed_kw=plan.battery_charge_kw,
+        discharge_committed_kw=plan.battery_discharge_kw,
+        charge_cost=0.0,
+        discharge_cost=0.0,
+        final_soc_kwh=final_soc,
+        salvage_value=live_battery.salvage_value,
+        grid_import_limit_kw=day["grid"].import_limit_kw,
+        grid_export_limit_kw=day["grid"].export_limit_kw,
+    )
+    hours = np.asarray(day["periods"].hours, dtype=float)
+    throughput = float(
+        np.sum(
+            (np.asarray(plan.battery_charge_kw) + np.asarray(plan.battery_discharge_kw))
+            * hours
+        )
+    )
+    return {
+        "cost": float(result.total_cost),
+        "undeliverable": float(undeliverable),
+        "throughput": throughput,
+    }
+
+
+def compare_settings_over_days(
+    *,
+    days: list[dict],
+    live_battery: BatteryConfig,
+    candidate_battery: BatteryConfig,
+    candidate_grid_limits: tuple[float, float] | None = None,
+    min_days: int = MIN_GATE_DAYS,
+) -> dict:
+    """nimbus issue #2655: does a proposed setting beat the live one on real days?
+
+    Each day (`periods`, `grid`, `solar`, `load` from that real, elapsed day, and an
+    optional `label`) is planned twice, with `live_battery` and with
+    `candidate_battery`, and both plans are judged in real money by `_money_day()`
+    (the live battery's efficiency, wear at zero, end energy at the live salvage
+    value). Judging in money rather than in the live settings' own costs matters:
+    under the live costs the live plan is optimal by construction and no candidate
+    could ever win. Battery throughput is reported for both sides, because a
+    candidate that cycles harder can earn more money and wear the battery more;
+    that trade is the household's to weigh. `candidate_grid_limits` (import,
+    export kW) replaces the day's grid limits for the candidate only. A day either
+    side cannot solve is skipped and counted.
+
+    Verdict: "beats" (cheaper in total over at least `min_days` scored days),
+    "does_not_beat", or "not_enough_days".
+    """
+    rows = []
+    skipped = 0
+    for day in days:
+        cand_grid = day["grid"]
+        if candidate_grid_limits is not None:
+            cand_grid = replace(
+                cand_grid,
+                import_limit_kw=candidate_grid_limits[0],
+                export_limit_kw=candidate_grid_limits[1],
+            )
+        try:
+            live = _money_day(day, live_battery, live_battery, day["grid"])
+            cand = _money_day(day, candidate_battery, live_battery, cand_grid)
+        except Exception:  # noqa: BLE001 -- one unsolvable day must not void the rest
+            skipped += 1
+            continue
+        if not (np.isfinite(live["cost"]) and np.isfinite(cand["cost"])):
+            skipped += 1
+            continue
+        rows.append(
+            {
+                "day": day.get("label"),
+                "live_cost": round(live["cost"], 4),
+                "candidate_cost": round(cand["cost"], 4),
+                "candidate_minus_live": round(cand["cost"] - live["cost"], 4),
+                "live_throughput_kwh": round(live["throughput"], 2),
+                "candidate_throughput_kwh": round(cand["throughput"], 2),
+                "candidate_undeliverable_kwh": round(cand["undeliverable"], 3),
+            }
+        )
+    live_total = float(sum(r["live_cost"] for r in rows))
+    cand_total = float(sum(r["candidate_cost"] for r in rows))
+    if len(rows) < min_days:
+        verdict = "not_enough_days"
+    elif cand_total < live_total - 1e-6:
+        verdict = "beats"
+    else:
+        verdict = "does_not_beat"
+    return {
+        "verdict": verdict,
+        "scored_days": len(rows),
+        "skipped_days": skipped,
+        "min_days": min_days,
+        "judged_in": "real money: grid cost at real prices, live battery efficiency, wear at 0, end energy at the live salvage value",
+        "live_total_cost": round(live_total, 4),
+        "candidate_total_cost": round(cand_total, 4),
+        "candidate_minus_live": round(cand_total - live_total, 4),
+        "days_candidate_cheaper": sum(1 for r in rows if r["candidate_minus_live"] < 0),
+        "live_throughput_kwh": round(sum(r["live_throughput_kwh"] for r in rows), 2),
+        "candidate_throughput_kwh": round(
+            sum(r["candidate_throughput_kwh"] for r in rows), 2
+        ),
+        "days": rows,
+    }

@@ -34,7 +34,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.loader import async_get_integration
 
-from . import frontend, health, services, solver_runtime
+from . import frontend, health, participant_watch, services, solver_runtime
 from .const import (
     CONF_LOAD_SENSOR,
     CONF_SOLVE_ON_PRICE_CHANGE,
@@ -683,6 +683,13 @@ async def _async_setup_entry_impl(
         except Exception:  # a unit check fault must not stop the rest of setup
             _LOGGER.exception("Nimbus: device setup unit check failed")
 
+    # nimbus issue #2656: every settings edit reloads the hub, so comparing the
+    # settings with the last saved snapshot here records each change (dated) in
+    # the settings history. Never raises.
+    from . import settings_history
+
+    await settings_history.async_record(hass, entry)
+
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 
     # No dashboard is created or written at setup (HACS review,
@@ -781,6 +788,10 @@ async def _async_setup_entry_impl(
     # measured-evidence "why the periodic cron alone misses intra-block
     # revisions" reasoning.
     _configure_price_watcher(hass, entry)
+
+    # #2659: one solve shortly after a battery participant's availability
+    # changes (a car plugged in or out). See participant_watch.py.
+    participant_watch.configure(hass, entry)
 
     # One immediate solve at setup, in the background, retried (see
     # _STARTUP_RETRY_ATTEMPTS) since it can race the number restore. Cancelled on
@@ -1128,6 +1139,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: NimbusConfigEntry) -> b
     if old_p2p_unsub is not None:
         old_p2p_unsub()
     _cancel_price_watcher(entry.entry_id)
+    participant_watch.cancel(entry.entry_id)
     old_startup_task = _startup_solve_tasks.pop(entry.entry_id, None)
     if old_startup_task is not None:
         old_startup_task.cancel()

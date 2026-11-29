@@ -76,6 +76,8 @@ from .const import (
     CONF_SOLVER_BATTERY_CHARGE_EARLINESS_BUDGET_KW,
     CONF_SOLVER_BATTERY_MAX_SOC_PERCENT,
     CONF_SOLVER_BATTERY_MIN_SOC_PERCENT,
+    CONF_SOLVER_BATTERY_NEED_CONTINGENCY_PERCENT,
+    CONF_SOLVER_BATTERY_NEED_PREMIUM,
     CONF_SOLVER_BATTERY_RESERVE_PERCENT,
     CONF_SOLVER_BATTERY_RESERVE_RELEASE_PRICE,
     CONF_SOLVER_BATTERY_SELL_MARGIN,
@@ -139,6 +141,8 @@ from .const import (
     DEFAULT_SOLVE_ON_PRICE_CHANGE_DEBOUNCE_S,
     DEFAULT_SOLVER_AEMO_P5MIN_DISAGREEMENT_THRESHOLD_DOLLARS,
     DEFAULT_SOLVER_BATTERY_CHARGE_EARLINESS_BUDGET_KW,
+    DEFAULT_SOLVER_BATTERY_NEED_CONTINGENCY_PERCENT,
+    DEFAULT_SOLVER_BATTERY_NEED_PREMIUM,
     DEFAULT_SOLVER_BATTERY_RESERVE_PERCENT,
     DEFAULT_SOLVER_BATTERY_RESERVE_RELEASE_PRICE,
     DEFAULT_SOLVER_BATTERY_SELL_MARGIN,
@@ -265,10 +269,22 @@ class _SharedNumberStore:
                 data = await self.store.async_load() or {}
             except Exception:  # noqa: BLE001 -- same reasoning as async_read
                 data = {}
+            # nimbus #2656: a Solver-tab change goes in the settings history.
+            prev = data.get(key)
+            old = prev.get("value") if isinstance(prev, dict) else prev
             # #342: record when this layer wrote, so async_added_to_hass()
             # can keep a newer Store edit over a stale restore-state dump.
             data[key] = {"value": value, "written_at": time.time()}
             await self.store.async_save(data)
+        from . import settings_history
+
+        await settings_history.async_note(
+            getattr(self.store, "hass", None),
+            getattr(self.store, "key", ""),
+            key,
+            old,
+            value,
+        )
 
 
 class _CurrencyUnitMixin:
@@ -410,6 +426,25 @@ _DESCRIPTIONS: tuple[_SolverNumberDescription, ...] = (
         20,
         0.01,
         _CURRENCY_PER_KWH,
+    ),
+    # nimbus issue #2651: the overnight need (see const.py). Off at premium 0.
+    _SolverNumberDescription(
+        CONF_SOLVER_BATTERY_NEED_PREMIUM,
+        "Battery Overnight Need Premium",
+        DEFAULT_SOLVER_BATTERY_NEED_PREMIUM,
+        0,
+        20,
+        0.01,
+        _CURRENCY_PER_KWH,
+    ),
+    _SolverNumberDescription(
+        CONF_SOLVER_BATTERY_NEED_CONTINGENCY_PERCENT,
+        "Battery Morning Contingency",
+        DEFAULT_SOLVER_BATTERY_NEED_CONTINGENCY_PERCENT,
+        0,
+        50,
+        0.5,
+        "%",
     ),
     # Household, 20 Oct 2026: "Don't sell below" (const.py).
     _SolverNumberDescription(

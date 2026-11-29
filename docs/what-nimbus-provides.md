@@ -16,6 +16,7 @@ Nimbus adds five kinds of entity.
 | The battery plan: power, state of charge, prices and costs for the next 96 hours | `sensor.nimbus_solver_battery_forecast` | [Going live](going-live.md) |
 | Whether the last solve succeeded, and when | `sensor.nimbus_solver_lp_status` | [Troubleshooting](troubleshooting.md) |
 | Status and health of the whole install, including What's New | `sensor.nimbus_status` | [Dashboard tabs](tabs.md) (Help) |
+| A dated history of every settings change (Solver tab, hub options, each part): the latest on `sensor.nimbus_status` (`settings_changes`), all of it in **Download diagnostics** (`settings_history`) | `sensor.nimbus_status` | [Settings history](settings-history.md) |
 | The daily reports: quality score, backtest, counterfactual and flex | `sensor.nimbus_solver_quality_report`, `sensor.nimbus_efficiency_backtest`, `sensor.nimbus_counterfactual_soc`, `sensor.nimbus_flex_report` | [Entities](entities.md) |
 | Flex telemetry for the last 5-minute interval | `sensor.nimbus_flex_telemetry` | [Entities](entities.md) |
 | What Nimbus's own dispatcher would send, while dry run is on | `sensor.nimbus_solver_dispatch_dry_run` | [Every setting](configuration-reference.md) |

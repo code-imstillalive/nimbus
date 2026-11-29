@@ -63,6 +63,8 @@ from custom_components.nimbus_load import (
     _price_watcher_entities,
     _price_watcher_unload_hooked,
     _price_watcher_unsub,
+    const,
+    participant_watch,
 )
 from custom_components.nimbus_load.const import (
     CONF_SOLVE_ON_PRICE_CHANGE,
@@ -348,6 +350,180 @@ def test_debounce_coalesces_a_burst_of_state_changes_into_one_solve():
     combined()
     assert one_shot.calls == 1
 
+    # --- #2659: a battery participant's availability change re-plans -------
+    # test_a_plug_change_makes_one_solve_and_a_blip_makes_none
+    async def _run_participants() -> None:
+        loop = asyncio.get_event_loop()
+        states = {
+            "binary_sensor.car_plugged": "off",
+            "sensor.charger_status": "Connected",
+        }
+        hass = MagicMock()
+        hass.loop = loop
+        hass.states.get = lambda eid: (
+            SimpleNamespace(state=states[eid]) if eid in states else None
+        )
+        hass.async_create_task = lambda coro: asyncio.ensure_future(coro)
+        fake_solve = AsyncMock(return_value=True)
+        fake_record = MagicMock()
+        entry = _participants_entry(
+            "entry_participants",
+            {
+                const.CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY: "binary_sensor.car_plugged"
+            },
+            {
+                const.CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY: "sensor.charger_status",
+                const.CONF_BATTERY_PARTICIPANT_AVAILABLE_STATES: "Charging, Connected",
+            },
+            {},  # a participant with no availability entity is not watched
+        )
+        captured: dict[str, object] = {}
+        unsub = _OneShotUnsub()
+
+        def _capture(_hass, entities, callback):
+            captured["entities"] = list(entities)
+            captured["callback"] = callback
+            return unsub
+
+        def _change(entity_id: str, new: str) -> None:
+            old = states[entity_id]
+            states[entity_id] = new
+            captured["callback"](
+                SimpleNamespace(
+                    data={
+                        "entity_id": entity_id,
+                        "old_state": SimpleNamespace(state=old),
+                        "new_state": SimpleNamespace(state=new),
+                    }
+                )
+            )
+
+        with (
+            patch(
+                "custom_components.nimbus_load.participant_watch."
+                "async_track_state_change_event",
+                side_effect=_capture,
+            ),
+            patch(
+                "custom_components.nimbus_load.solver_runtime.async_run_solve",
+                fake_solve,
+            ),
+            patch(
+                "custom_components.nimbus_load.solver_runtime.record_solve_completed",
+                fake_record,
+            ),
+        ):
+            participant_watch.configure(hass, entry, debounce_s=0.05, min_gap_s=0.6)
+            assert sorted(captured["entities"]) == [
+                "binary_sensor.car_plugged",
+                "sensor.charger_status",
+            ]
+            assert entry.async_on_unload.call_count == 1
+
+            # Plugging in is several changes in a row: one solve.
+            _change("binary_sensor.car_plugged", "unavailable")
+            _change("binary_sensor.car_plugged", "on")
+            await _wait_until(lambda: fake_record.called)
+            fake_solve.assert_called_once_with(hass)
+            fake_record.assert_called_once_with(
+                trigger_source="participant_availability",
+                triggering_entity="binary_sensor.car_plugged",
+            )
+
+            # test_a_change_that_means_the_same_makes_no_solve: one listed
+            # state to another, a dropout that comes back, and an
+            # attribute-only update.
+            _change("sensor.charger_status", "Charging")
+            _change("binary_sensor.car_plugged", "unavailable")
+            _change("binary_sensor.car_plugged", "on")
+            _change("binary_sensor.car_plugged", "on")
+            await asyncio.sleep(0.2)
+            assert fake_solve.call_count == 1
+
+            # test_two_plug_solves_start_at_least_the_gap_apart: unplugged
+            # straight after the first solve, the second waits for the gap.
+            _change("binary_sensor.car_plugged", "off")
+            await asyncio.sleep(0.2)
+            assert fake_solve.call_count == 1
+            await _wait_until(lambda: fake_solve.call_count == 2)
+
+            # test_a_solve_already_running_is_not_recorded: the running
+            # cycle's own follow-up reads the new state.
+            fake_solve.return_value = False
+            _change("sensor.charger_status", "Faulted")
+            await _wait_until(lambda: fake_solve.call_count == 3)
+            assert fake_record.call_count == 2
+
+            # test_cancel_drops_a_waiting_solve_and_is_safe_twice
+            _change("sensor.charger_status", "Charging")
+            participant_watch.cancel("entry_participants")
+            participant_watch.cancel("entry_participants")
+            entry.async_on_unload.call_args.args[0]()
+            await asyncio.sleep(0.2)
+            assert fake_solve.call_count == 3
+            assert unsub.calls == 1
+
+            # test_an_install_with_no_participant_entity_registers_nothing
+            captured.clear()
+            participant_watch.configure(hass, _participants_entry("entry_none", {}))
+            assert captured == {}
+
+            # test_the_session_charger_and_return_time_entities_are_watched
+            # (#2652): the session and second-charger entities by what their
+            # states mean, the two times by any new value; the session-energy
+            # counter (it moves all through a session) is not.
+            watched = participant_watch.watched(
+                _participants_entry(
+                    "entry_model",
+                    {
+                        const.CONF_BATTERY_PARTICIPANT_SESSION_ENTITY: "switch.dc",
+                        const.CONF_BATTERY_PARTICIPANT_CHARGER_CAR_ENTITY: (
+                            "binary_sensor.is_this_car"
+                        ),
+                        const.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_ENTITY: (
+                            "sensor.ac"
+                        ),
+                        const.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_STATES: (
+                            "Charging, Connected"
+                        ),
+                        const.CONF_BATTERY_PARTICIPANT_RETURN_BY_ENTITY: (
+                            "input_datetime.back"
+                        ),
+                        const.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_UNTIL_ENTITY: (
+                            "input_datetime.ac_until"
+                        ),
+                        const.CONF_BATTERY_PARTICIPANT_SESSION_ENERGY_ENTITY: (
+                            "sensor.dc_session"
+                        ),
+                    },
+                )
+            )
+            assert sorted(watched) == [
+                "binary_sensor.is_this_car",
+                "input_datetime.ac_until",
+                "input_datetime.back",
+                "sensor.ac",
+                "switch.dc",
+            ]
+            (ac,) = watched["sensor.ac"]
+            assert ac("Charging") == ac("connected") and ac("Charging") != ac("Idle")
+            (back,) = watched["input_datetime.back"]
+            assert back("2026-09-09 01:30:00") != back("2026-09-09 02:30:00")
+            # A power sensor read against a threshold: only crossing it counts.
+            (power,) = participant_watch.watched(
+                _participants_entry(
+                    "entry_power",
+                    {
+                        const.CONF_BATTERY_PARTICIPANT_SESSION_ENTITY: "sensor.dc_kw",
+                        const.CONF_BATTERY_PARTICIPANT_SESSION_ABOVE: 0.5,
+                    },
+                )
+            )["sensor.dc_kw"]
+            assert power("-3.1") == power("12") and power("12") != power("0.2")
+            assert power("0.2") == power("unavailable")
+
+    asyncio.run(_run_participants())
+
 
 # 2026-08-29 (issue #232 follow-up): the toggle and debounce moved out
 # to a live switch.nimbus_solve_on_price_change and
@@ -388,3 +564,21 @@ def _entry_with_watcher(entry_id: str):
             CONF_SOLVE_ON_PRICE_CHANGE: True,
         },
     )
+
+
+def _participants_entry(entry_id: str, *participants: dict):
+    """An entry whose subentries are battery participants with these fields,
+    plus one subentry of another kind (never watched)."""
+    entry = _fake_entry(entry_id, {})
+    subentries = {
+        f"p{i}": SimpleNamespace(
+            subentry_type=const.SUBENTRY_TYPE_BATTERY_PARTICIPANT, data=data
+        )
+        for i, data in enumerate(participants)
+    }
+    subentries["load"] = SimpleNamespace(
+        subentry_type=const.SUBENTRY_TYPE_LOAD,
+        data={const.CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY: "sensor.not_a_car"},
+    )
+    entry.subentries = subentries
+    return entry

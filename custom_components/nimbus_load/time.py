@@ -173,8 +173,20 @@ class NimbusSolverTime(RestoreEntity, TimeEntity):
             data = await self._own_store.async_load() or {}
         except Exception:  # noqa: BLE001
             data = {}
+        prev = data.get(self._key)
+        old = prev.get("value") if isinstance(prev, dict) else prev
         data[self._key] = {"value": hours, "written_at": _time.time()}
         await self._own_store.async_save(data)
+        # nimbus #2656: a Solver-tab change goes in the settings history.
+        from . import settings_history
+
+        await settings_history.async_note(
+            getattr(self._own_store, "hass", None),
+            getattr(self._own_store, "key", ""),
+            self._key,
+            old,
+            hours,
+        )
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
