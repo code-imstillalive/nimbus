@@ -3088,6 +3088,37 @@ class NimbusTopologyConfigSensor(SensorEntity):
         power_sources, pv_strings, battery_towers = self._real_topology_lists()
         if not (power_sources or pv_strings or battery_towers):
             return self._derive_topology()
+        if not power_sources:
+            # PV Strings or Battery Towers with no Power Source (Find my panels makes a PV
+            # String for the solar forecaster): the home stand-in is still derived, and
+            # these are drawn under it in place of its own solar sensor or battery, so
+            # nothing is drawn twice and the home system never vanishes.
+            derived, derived_pv, derived_towers = self._derive_topology()
+            home = [p for p in derived if p["subentry_id"] == "derived_home"]
+            if home:
+                home_id = home[0]["subentry_id"]
+                strings = [
+                    {**p, CONF_PV_STRING_POWER_SOURCE: home_id}
+                    if not p.get(CONF_PV_STRING_POWER_SOURCE)
+                    else p
+                    for p in pv_strings
+                ] or derived_pv
+                towers = [
+                    {**t, CONF_BATTERY_TOWER_POWER_SOURCE: home_id}
+                    if not t.get(CONF_BATTERY_TOWER_POWER_SOURCE)
+                    else t
+                    for t in battery_towers
+                ] or [
+                    t
+                    for t in derived_towers
+                    if t["subentry_id"] == "derived_home_tower"
+                ]
+                rest = [
+                    t
+                    for t in derived_towers
+                    if t["subentry_id"] != "derived_home_tower"
+                ]
+                return derived, strings, towers + rest
         participant_sources, participant_towers = self._participant_topology()
         return (
             power_sources + participant_sources,
