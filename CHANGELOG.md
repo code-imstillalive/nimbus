@@ -8,6 +8,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **The plan re-solves when a car is plugged in or out** (#2659, part of #2650). A Battery Participant's availability change used to reach the plan at the next regular solve, up to five minutes later. Now one solve runs about 10 seconds after its **Availability sensor** changes between available and not. Changes within those 10 seconds make one solve, two of these solves start at least a minute apart, and a change that means the same (one listed state to another, a dropout that comes back, an attribute update) makes none. Nothing to set; a participant with no availability sensor is not watched. See [How Nimbus updates](docs/how-nimbus-updates.md).
 - **A P2P block above the export limit no longer stops Nimbus** (#2674). A block rate above the export limit (a tester set 21 kW against a 20 kW limit) made every solve fail, so every Nimbus sensor went unavailable. The block is now planned at the export limit, with a warning in the log saying to lower it.
 
 ## [0.120.0] - 2026-11-29
@@ -17,7 +18,6 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **With no P2P block, the plan sells on price** (#2671). The battery's end-of-horizon value was also credited at every midnight in the plan, so energy merely held through midnight earned a credit and was sold an hour later: a tester's plan skipped 15.0-15.6 c hours before midnight to sell at 12.2-12.9 c after it. The midnight credits now apply only while a P2P block is configured (the committed-window case they were built for); installs with blocks are unchanged.
 
 - **Docs: why the battery dispatch blueprint's *Minimum dwell* is in the follower** (#2658, part of #2650). It is the follower's one deliberate exception to "followers add no logic": it holds only the inverter's mode (never the power) to spare the mode switch, a hardware cost the plan doesn't see; the economic damping is the plan's own *Direction Change Margin*. Set it to 0 for a pure follower. No behaviour change (the default stays 3 minutes).
-- **The plan re-solves when a car is plugged in or out** (#2659, part of #2650). A Battery Participant's availability change used to reach the plan at the next regular solve, up to five minutes later. Now one solve runs about 10 seconds after its **Availability sensor** changes between available and not. Changes within those 10 seconds make one solve, two of these solves start at least a minute apart, and a change that means the same (one listed state to another, a dropout that comes back, an attribute update) makes none. Nothing to set; a participant with no availability sensor is not watched. See [How Nimbus updates](docs/how-nimbus-updates.md).
 - Internal: tests 1020 -> 1020 (the guard is a named part of an existing test).
 - Install shapes (#2394): changes the plan only on installs with no P2P block configured (all three block rates 0) and a horizon crossing midnight; seen on a tester's install. The reference household and any install with a block: unchanged (verified by the golden snapshots of block scenarios, unchanged).
 
