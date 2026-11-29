@@ -8,6 +8,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **A P2P block above the export limit no longer stops Nimbus** (#2674). A block rate above the export limit (a tester set 21 kW against a 20 kW limit) made every solve fail, so every Nimbus sensor went unavailable. The block is now planned at the export limit, with a warning in the log saying to lower it.
+
 ## [0.120.0] - 2026-11-29
 
 **With no P2P block, the plan sells at the best prices again.**
