@@ -6,9 +6,11 @@ A mixin for the hub's options flow (like DeviceSetupSteps): two steps.
 - `solar_forecaster`: on/off, how the Solver uses it (forecast only / blend / replace), days of
   weather history to start from; the PV Strings it will use are listed, with their tilt and
   direction or "learned".
-- `solar_forecaster_find`: per-string or per-MPPT power sensors found on this Home Assistant,
-  pre-ticked, from the inverter's own integration (not template copies); the ticked ones become
-  PV Strings. Nothing is created without the household's tick.
+- `solar_forecaster_find`: per-string, per-MPPT and site-total power sensors from every
+  inverter integration on this Home Assistant (template copies only when nothing else), pre-ticked
+  so that no panels count twice (#2678); the ticked ones become PV Strings, and one that reads the
+  same panels as an existing PV String through a weaker source replaces it. Nothing is created
+  or removed without the household's tick.
 """
 
 from __future__ import annotations
@@ -266,6 +268,36 @@ def parts_of_totals(
         if best:
             for i in best[1]:
                 out[i] = total
+    return out
+
+
+def double_counts(
+    found: dict[str, str],
+    strings: dict[str, str],
+    means: dict[str, dict[float, float]],
+    now: dict[str, float],
+) -> dict[str, str]:
+    """{found sensor: what already counts it} for every found sensor that would count
+    panels twice (#2678), judged with the PV Strings already set up (`strings`, entity:
+    name) as well as the found ones (`found`, entity: name):
+
+    - a found site total whose parts are already PV Strings: the total ("A + B");
+    - a found sensor that is a part of a PV String's total: that PV String;
+    - a found total over found parts: the parts (the total is the input)."""
+    ids = list(found) + [e for e in strings if e not in found]
+    groups: dict[str, list[str]] = {}
+    for part, total in parts_of_totals(ids, means, now).items():
+        groups.setdefault(total, []).append(part)
+    out: dict[str, str] = {}
+    for total, parts in groups.items():
+        if total in strings:
+            out.update({q: strings[total] for q in parts if q in found})
+            continue
+        existing = [q for q in ids if q in parts and q in strings]
+        if existing:
+            out[total] = " + ".join(strings[q] for q in existing)
+        else:
+            out.update({q: found[total] for q in parts})
     return out
 
 
@@ -527,21 +559,31 @@ class SolarForecasterSteps:
         from ..power_units import is_power_unit, power_to_kw
 
         now = {}
-        for f in found:
-            st = self.hass.states.get(f["value"])
+        for eid in [f["value"] for f in found] + list(strings):
+            st = self.hass.states.get(eid)
             try:
                 unit = st.attributes.get("unit_of_measurement")
                 value = float(st.state)
             except (AttributeError, TypeError, ValueError):
                 continue
-            now[f["value"]] = (
+            now[eid] = (
                 power_to_kw(value, unit) if unit and is_power_unit(unit) else value
             )
-        for part, total in parts_of_totals(
-            [f["value"] for f in found if f["value"] not in twin], means, now
-        ).items():  # a part of a site total also offered: unticked, or it counts twice
-            st = self.hass.states.get(total)
-            twin[part] = st.attributes.get("friendly_name", total) if st else total
+
+        def name(eid: str) -> str:
+            st = self.hass.states.get(eid)
+            return st.attributes.get("friendly_name", eid) if st else eid
+
+        kept = {  # PV Strings that stay (a replaced one no longer counts anything)
+            e: t for e, t in strings.items() if string_ids[e] not in replaces.values()
+        }
+        for eid, by in double_counts(
+            {f["value"]: name(f["value"]) for f in found if f["value"] not in twin},
+            kept,
+            means,
+            now,
+        ).items():  # it would count panels twice: offered, unticked
+            twin[eid] = by
         offered: dict[str, str] = {}  # earlier candidates, by entity: their name
         for (
             f

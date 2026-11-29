@@ -36,9 +36,14 @@ Left blank, they are learned.
 ## Setting it up
 
 1. **Configure → Solar forecaster**: switch it on.
-2. Tick **Find my panels now**. Nimbus lists the per-MPPT or per-string power sensors from
-   your inverter's own integration; tick the ones that are real arrays. Each becomes a PV
-   String on the hub's device page. (Or add PV Strings by hand there.)
+2. Tick **Find my panels now**. Nimbus lists the per-MPPT, per-string and site-total power
+   sensors from every inverter integration on your Home Assistant, each labelled with its
+   integration, and ticks the ones to use. Each ticked one becomes a PV String on the hub's
+   device page. It never counts panels twice: a site total that already includes other
+   sensors (a plant meter that counts a second inverter, say) is the one ticked and the
+   sensors it includes are left unticked; a copy of the same panels from another
+   integration is left unticked, or, if an existing PV String is that copy, the inverter's
+   own sensor replaces it. (You can also add PV Strings by hand there.)
 3. Open each PV String and enter its tilt and direction if you know them.
 4. Choose **what the plan does with it**:
    - **Forecast only** (default): the plan does not use it. Compare it with your other
