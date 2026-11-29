@@ -106,6 +106,42 @@ def test_with_no_topology_set_up_the_home_system_is_drawn_from_the_solver_settin
     )
     assert s.native_value == 2
 
+    # test_a_pv_string_made_for_the_solar_forecaster_keeps_the_home_system_drawn: a
+    # PV String with no Power Source (Find my panels makes one for the forecaster) used
+    # to drop the home stand-in, leaving only the participants on the diagram. It is
+    # drawn under the home stand-in instead, in place of the Solver's own solar sensor.
+    roof = _sub(
+        "roof",
+        const.SUBENTRY_TYPE_PV_STRING,
+        "Roof",
+        **{const.CONF_PV_STRING_ENTITY: "sensor.roof_w"},
+    )
+    s = _sensor(
+        {
+            const.CONF_SOLVER_BATTERY_POWER_SENSOR: "sensor.bat_w",
+            const.CONF_SOLVER_SOLAR_POWER_SENSOR: "sensor.pv_w",
+            const.CONF_SOLVER_BATTERY_SOC_SENSOR: "sensor.soc",
+        },
+        [roof, CAR],
+        {"number.cap": SimpleNamespace(state="13.5")},
+    )
+    attrs = s.extra_state_attributes
+    assert [p["subentry_id"] for p in attrs["power_sources"]] == [
+        "derived_home",
+        "derived_car",
+    ]
+    (string,) = attrs["pv_strings"]
+    assert (
+        string[const.CONF_PV_STRING_ENTITY],
+        string[const.CONF_PV_STRING_POWER_SOURCE],
+    ) == ("sensor.roof_w", "derived_home")
+    assert [
+        t[const.CONF_BATTERY_TOWER_SOC_SENSOR] for t in attrs["battery_towers"]
+    ] == [
+        "sensor.soc",
+        "sensor.car_soc",
+    ]
+
 
 @pytest.mark.parametrize("capacity", [None, "unknown", "lots"])
 def test_a_home_battery_without_a_readable_size_has_no_capacity(registry, capacity):
