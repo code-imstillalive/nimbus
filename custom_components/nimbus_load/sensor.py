@@ -3704,6 +3704,11 @@ class _NimbusSolverPushSensor(SensorEntity, RestoreEntity):
             # them, each recorder row was ~5 KB, written every 15-30 s.
             "solar_quantile_calibration",
             "cost_breakdown_by_day",
+            # nimbus #2684: period 0's binding constraints, a list that
+            # changes with every solve (at most 12 rows, about 2 KB). Read
+            # from the live state; the single-figure shadow prices beside it
+            # stay recorded.
+            "binding_constraints_now",
         }
     )
 
@@ -3816,9 +3821,16 @@ class _NimbusSolverPushSensor(SensorEntity, RestoreEntity):
         # `_attrs`: if a future publish path sets one, that is a more
         # specific claim than this generic fallback, and silently
         # replacing it would hide the disagreement rather than show it.
+        #
+        # nimbus #2684: what the last publish set beside its payload
+        # (solver_shared.set_publish_extras) joins the same way. A key the
+        # payload itself carries wins, for the reason just given.
+        from . import solver_shared
+
+        extras = solver_shared.live_extras(f"sensor.{self._UNIQUE_ID_SUFFIX}")
         if "nimbus_version" in self._attrs:
-            return self._attrs
-        return {**self._attrs, "nimbus_version": self._sw_version}
+            return {**extras, **self._attrs} if extras else self._attrs
+        return {**extras, **self._attrs, "nimbus_version": self._sw_version}
 
     @callback
     def update_from_solver(self, state, attributes: dict) -> None:

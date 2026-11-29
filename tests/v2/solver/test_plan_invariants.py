@@ -374,6 +374,59 @@ def _a_thermal_load_follows_its_model_and_meets_its_target(site, plan):
     assert tp.temperature_c[th["deadline_period"]] >= th["target_temperature_c"] - 1e-3
 
 
+_AT_ZERO = " at zero (not economical right now)"
+
+
+def _the_shadow_prices_are_split_by_constraint_and_battery(site, plan):
+    """#2684: the same duals, said per constraint and per battery. The
+    battery's value of stored energy is its own SoC balance row's dual for
+    every period; period 0's binding constraints are ranked by size, each
+    belongs to the site or to this battery, only the two balances carry a
+    sign, and a limit is named only where the plan sits on it."""
+    assert plan.status == "optimal"
+    hours = site["hours"]
+    b = site["battery"]
+    stored = plan.battery_stored_energy_value
+    assert list(stored) == [b["name"]] and len(stored[b["name"]]) == len(hours)
+    for t, value in enumerate(stored[b["name"]]):
+        dual = plan.duals[f"battery_soc_balance_{b['name']}_t{t}"]
+        assert abs(value + dual) <= 1e-4, t
+    rows = plan.binding_constraints_now
+    sizes = [abs(r["shadow_price"]) for r in rows]
+    assert sizes == sorted(sizes, reverse=True) and all(s >= 1e-4 for s in sizes)
+    for r in rows:
+        assert r["participant"] in (None, b["name"]), r
+        assert (r["participant"] is None) == (r["resource"] in ("site", "grid")), r
+        assert (
+            r["constraint"] in ("Energy balance", "Stored energy value")
+            or r["shadow_price"] > 0
+        ), r
+    by = {r["constraint"]: r["shadow_price"] for r in rows}
+    assert len(by) == len(rows)  # each constraint once
+    energy = round(plan.duals["power_balance_t0"] / hours[0], 4)
+    assert abs(by.get("Energy balance", 0.0) - energy) <= 1e-9
+    assert abs(by.get("Stored energy value", 0.0) - stored[b["name"]][0]) <= 1e-9
+    for label, flow, limit in (
+        ("Grid export limit", plan.grid_export_kw, site["export_limit"]),
+        ("Grid import limit", plan.grid_import_kw, site["import_limit"]),
+        ("Max charge power", plan.battery_charge_kw, b["max_charge_kw"]),
+        ("Max discharge power", plan.battery_discharge_kw, b["max_discharge_kw"]),
+    ):
+        if label in by:
+            assert flow[0] >= limit - 1e-3, label
+    for label, flow in (
+        ("Grid export" + _AT_ZERO, plan.grid_export_kw),
+        ("Grid import" + _AT_ZERO, plan.grid_import_kw),
+        ("Charge" + _AT_ZERO, plan.battery_charge_kw),
+        ("Discharge" + _AT_ZERO, plan.battery_discharge_kw),
+    ):
+        if label in by:
+            assert flow[0] <= 1e-3, label
+    # The idle side of a running battery is not a limit: never listed.
+    if max(plan.battery_charge_kw[0], plan.battery_discharge_kw[0]) > 1e-3:
+        assert "Charge" + _AT_ZERO not in by and "Discharge" + _AT_ZERO not in by
+
+
 # Nine tests of 40 sites each became one of 200: every invariant now sees 200
 # sites, not 40, for about the same number of solves (two per site).
 @settings(SETTINGS, max_examples=200)
@@ -401,6 +454,8 @@ def test_every_plan_keeps_its_invariants(site):
     _a_sheddable_load_serves_at_least_its_floor(site, plan)
     # test_a_thermal_load_follows_its_model_and_meets_its_target
     _a_thermal_load_follows_its_model_and_meets_its_target(site, plan)
+    # test_the_shadow_prices_are_split_by_constraint_and_battery (#2684)
+    _the_shadow_prices_are_split_by_constraint_and_battery(site, plan)
 
 
 @SETTINGS
@@ -430,6 +485,17 @@ def test_a_battery_that_is_away_neither_charges_nor_discharges(site, until, away
             else plan.battery_soc_kwh[t - 1]
         )
         assert abs(plan.battery_soc_kwh[t] - before) < 1e-4
+    # #2684: away now, its charge and discharge bounds are named as not
+    # available, never as a power limit or as a choice the plan made.
+    if 0 in gated:
+        own = [
+            r["constraint"]
+            for r in plan.binding_constraints_now
+            if r["participant"] == site["battery"]["name"]
+            and r["constraint"].split()[0] in ("Charge", "Discharge", "Max")
+            and r["constraint"] not in ("Max SoC",)
+        ]
+        assert all(c.endswith("not available") for c in own), own
 
 
 @SETTINGS

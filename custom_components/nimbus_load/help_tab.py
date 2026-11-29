@@ -225,6 +225,17 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.123.0",
+        "29 Nov 2026",
+        (
+            "A Home Assistant restart no longer waits on the solar forecaster.",
+            (
+                "What's limiting the plan now can name your battery when it charges "
+                "or discharges at its full rate."
+            ),
+        ),
+    ),
+    (
         "0.122.0",
         "29 Nov 2026",
         (

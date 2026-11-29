@@ -54,10 +54,10 @@ from numpy.typing import ArrayLike, NDArray
 # DOWNWARD imports into the solver/ package, which is the lowest layer in
 # the nimbus-layers contract -- legal at module scope, no seam needed.
 try:
-    from .solver import lp, network
+    from .solver import lp, network, shadow_prices
     from .solver.regret import evaluate_realized_cost
 except ImportError:  # pragma: no cover - standalone/cron path
-    from solver import lp, network  # type: ignore[no-redef]
+    from solver import lp, network, shadow_prices  # type: ignore[no-redef]
     from solver.regret import evaluate_realized_cost  # type: ignore[no-redef]
 # nimbus issue #1784: the solar running-low gate's evidence, published in
 # solve_diagnostics. A downward import into the solver_inputs layer.
@@ -536,6 +536,25 @@ def _reserve_shadow_now(plan) -> dict[str, object]:
     }
 
 
+def shadow_price_breakdown(plan) -> tuple[dict[str, object], dict[str, object]]:
+    """nimbus #2684: the plan's shadow prices per constraint and per
+    battery, as `(live, diagnostics)` for solver_shared.set_publish_extras.
+
+    `live` is the entity attribute `binding_constraints_now`: period 0's
+    binding constraints, dearest first, cut to a fixed number of rows so the
+    attribute has a ceiling (shadow_prices.published). `diagnostics` is the
+    same list uncut and `battery_stored_energy_value`, each battery's value
+    of one more stored kWh for every period: about 1 KB a battery on a
+    199-period plan, so it never rides on a recorded attribute. All empty on
+    a plan that was not solved."""
+    rows = list(getattr(plan, "binding_constraints_now", None) or [])
+    stored = dict(getattr(plan, "battery_stored_energy_value", None) or {})
+    return (
+        {"binding_constraints_now": shadow_prices.published(rows)},
+        {"binding_constraints_now": rows, "battery_stored_energy_value": stored},
+    )
+
+
 def _risk_aversion_effect_now(
     plan: network.Plan,
     solar_kw: list[float],
@@ -727,6 +746,18 @@ def compute_binding_constraint_label(
     via the same #662 audit, same file, same mechanism -- not previously
     reported, but the identical bug class Mark's own issue names.
     """
+    # The LP names each battery's variables `battery_charge_<name>_<t>`
+    # (network.py); the primary (home) battery is `plan.batteries[0]`, and its
+    # own arrays are compared with its own limits. A plan with no per-battery
+    # list (a bare test stand-in) keeps the old unnamed keys.
+    _primary = (getattr(plan, "batteries", None) or [None])[0]
+    if _primary is not None:
+        _charge_key = f"battery_charge_{_primary.name}_0"
+        _discharge_key = f"battery_discharge_{_primary.name}_0"
+        _charge_kw, _discharge_kw = _primary.charge_kw, _primary.discharge_kw
+    else:
+        _charge_key, _discharge_key = "battery_charge_0", "battery_discharge_0"
+        _charge_kw, _discharge_kw = plan.battery_charge_kw, plan.battery_discharge_kw
     _BINDING_FAMILIES = {
         # key: (exact original ceiling label, short name for the "at
         # zero" case, real solved-value array, real configured limit)
@@ -742,16 +773,16 @@ def compute_binding_constraint_label(
             plan.grid_import_kw,
             import_limit_kw,
         ),
-        "battery_charge_0": (
+        _charge_key: (
             "Battery max charge power",
             "Battery charge",
-            plan.battery_charge_kw,
+            _charge_kw,
             max_charge_kw,
         ),
-        "battery_discharge_0": (
+        _discharge_key: (
             "Battery max discharge power",
             "Battery discharge",
-            plan.battery_discharge_kw,
+            _discharge_kw,
             max_discharge_kw,
         ),
     }
@@ -2691,6 +2722,9 @@ def publish_plan(
         [b["name"] for b in _diag_757_battery_forecast],
         id(plan),
     )
+    # nimbus #2684: beside the payload, not in it (see set_publish_extras).
+    _live, _diagnostics = shadow_price_breakdown(plan)
+    solver_shared.set_publish_extras(ENTITY_ID, live=_live, diagnostics=_diagnostics)
     sw.ha_post_state(
         ENTITY_ID,
         round(float(net_battery[0]), 3),

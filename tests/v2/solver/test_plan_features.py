@@ -808,6 +808,18 @@ def test_a_departure_due_now_while_away_is_all_shortfall():
     plan = _departure_plan(ev, options=lp.CalibratedOptions())
     assert plan.status == "optimal"
     assert plan.departure_target_shortfall_kwh["Test EV"] == pytest.approx(45.0)
+    # #2684: the car's own binding constraints say why, under its own name:
+    # the target is out of reach, and it can't charge because it is away.
+    car = {
+        r["constraint"]: r["shadow_price"]
+        for r in plan.binding_constraints_now
+        if r["participant"] == "Test EV" and r["resource"] == "battery"
+    }
+    assert car["Departure charge target (out of reach)"] > 0
+    assert car["Charge not available"] > 0
+    assert "Max charge power" not in car
+    assert list(plan.battery_stored_energy_value) == ["home", "Test EV"]
+    assert all(len(v) == _DEP_N for v in plan.battery_stored_energy_value.values())
 
     # test_a_shared_charger_ceiling_limits_the_reach: #1818 with #467: a 12 kW car on a 7 kW shared charger reaches less
     _solver_lp._lex_calibration_failed_until = 0.0
@@ -826,6 +838,21 @@ def test_a_departure_due_now_while_away_is_all_shortfall():
     assert float(np.sum(bound.grid_export_kw)) * 0.5 >= 2.0 - 1e-6
     assert bound.total_cost > free.total_cost
     assert "min_export_commitment" in bound.duals
+    # #2684: and it is listed as a binding constraint of the grid, at that
+    # row's own dual; with no commitment there is no such row.
+    (commitment,) = [
+        r
+        for r in bound.binding_constraints_now
+        if r["constraint"] == "Minimum export commitment"
+    ]
+    assert (commitment["resource"], commitment["participant"]) == ("grid", None)
+    assert commitment["shadow_price"] > 0
+    assert commitment["shadow_price"] == pytest.approx(
+        abs(bound.duals["min_export_commitment"]), abs=1e-4
+    )
+    assert "Minimum export commitment" not in {
+        r["constraint"] for r in free.binding_constraints_now
+    }
 
 
 # --- Mark Purcell's audit item 2: every objective term moves a decision ----------
