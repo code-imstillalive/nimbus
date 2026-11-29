@@ -420,6 +420,21 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         assert fsteps.panels_match(mppt, bigger) is None
         flat = dict.fromkeys(hours, 1.2)  # two readings that never move prove nothing
         assert fsteps.panels_match(flat, dict(flat)) is None
+        stuck = {h: 1.2 + 1e-12 * (i % 7) for i, h in enumerate(hours)}
+        assert fsteps.panels_match(stuck, dict(stuck)) is None
+        # a dead input beside a copy is not "a total and its parts"; a real total is,
+        # on the recorder's history too when its parts have no statistics
+        dead = dict.fromkeys(hours, 0.0)
+        both = {h: v + copy[h] for h, v in mppt.items()}
+        assert (
+            fsteps.parts_of_totals(
+                ["t", "a", "d"], {"t": mppt, "a": copy, "d": dead}, {}
+            )
+            == {}
+        )
+        assert fsteps.parts_of_totals(
+            ["t", "a", "b"], {"t": both}, {}, {"t": both, "a": mppt, "b": copy}
+        ) == {"a": "t", "b": "t"}
         # the copy is the best match, not the first one found, and only when no other
         # sensor fits nearly as well (then it cannot be told which panels it reads)
         series = {"mppt": mppt, "alike": alike, "copy": copy, "wall": wall}
