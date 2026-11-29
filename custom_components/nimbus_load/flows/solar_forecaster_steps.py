@@ -43,7 +43,8 @@ from ..const import (
 _LOGGER = logging.getLogger(__name__)
 
 _ARRAY_WORDS = re.compile(
-    r"mppt|string|\bpv\d*\b|_pv_|pv_|solar|array|panel|dc_power|dc power", re.IGNORECASE
+    r"mppt|string|(?<![a-z])pv\d*(?![a-z])|solar|array|panel|dc_power|dc power",
+    re.IGNORECASE,
 )
 _NOT_ARRAY = re.compile(
     r"forecast|nimbus|battery|grid|load|house|export|import|consumption|temp|voltage|current|energy|daily|"
@@ -53,8 +54,12 @@ _NOT_ARRAY = re.compile(
 
 
 def find_array_sensors(hass, taken: set[str]) -> list[dict[str, str]]:
-    """Per-MPPT (else per-string) power sensors, from the one integration that has most of them.
-    A device's own integration wins over template copies. `taken` = entities already PV Strings."""
+    """Per-array power sensors from every integration that has them (#2678: a site with two
+    inverter brands needs both). Within one integration, per-MPPT sensors are offered if it has
+    any, else per-string, else all its candidates. Template copies are offered only when no
+    device integration has a candidate. The integration with the most per-MPPT, then per-string,
+    then candidates comes first, so a later copy of the same panels is the one left unticked.
+    `taken` = entities already PV Strings."""
     reg = er.async_get(hass)
     fam: dict[str, list[str]] = {}
     for st in hass.states.async_all("sensor"):
@@ -69,30 +74,33 @@ def find_array_sensors(hass, taken: set[str]) -> list[dict[str, str]]:
             continue
         entry = reg.async_get(st.entity_id)
         fam.setdefault(entry.platform if entry else "template", []).append(st.entity_id)
-    if not fam:
-        return []
+    if len(fam) > 1:
+        fam.pop("template", None)
 
     def score(item):
         platform, ids = item
         return (
-            platform != "template",
             sum("mppt" in i for i in ids),
             sum("string" in i for i in ids),
+            len(ids),
+            platform,
         )
 
-    _, ids = max(fam.items(), key=score)
-    per = [i for i in ids if "mppt" in i] or [i for i in ids if "string" in i] or ids
     out = []
-    for eid in sorted(per):
-        if eid in taken:
-            continue
-        st = hass.states.get(eid)
-        out.append(
-            {
-                "value": eid,
-                "label": f"{st.attributes.get('friendly_name', eid)} ({eid})",
-            }
+    for platform, ids in sorted(fam.items(), key=score, reverse=True):
+        per = (
+            [i for i in ids if "mppt" in i] or [i for i in ids if "string" in i] or ids
         )
+        for eid in sorted(per):
+            if eid in taken:
+                continue
+            st = hass.states.get(eid)
+            out.append(
+                {
+                    "value": eid,
+                    "label": f"{st.attributes.get('friendly_name', eid)} ({eid}, {platform})",
+                }
+            )
     return out
 
 
@@ -198,6 +206,66 @@ def panels_match(a: dict[float, float], b: dict[float, float]) -> float | None:
     ratio = float(x[sun].sum() / max(y[sun].sum(), 1e-9))
     same = corr >= DUPLICATE_CORR and DUPLICATE_RATIO[0] <= ratio <= DUPLICATE_RATIO[1]
     return corr if same else None
+
+
+#: A site total (the plant meter at the point of common coupling) reads the sum of other
+#: candidates within this share; it is the input and they are its parts (#2678).
+TOTAL_TOLERANCE = 0.03
+TOTAL_MAX_PARTS = 4
+#: Read now, a total must be at least this (kW) to be judged; each part more than PRODUCING_KW.
+TOTAL_MIN_KW = 0.5
+
+
+def _sums_match(total: dict[float, float], parts: list[dict[float, float]]) -> bool:
+    """Whether a total's hourly means equal the parts' summed hourly means, over the daylight
+    hours all of them report."""
+    import numpy as np
+
+    hours = sorted(set(total).intersection(*parts))
+    x = np.array([total[h] for h in hours], dtype=float)
+    y = np.array([sum(p[h] for p in parts) for h in hours], dtype=float)
+    sun = x > PRODUCING_KW
+    if sun.sum() < DUPLICATE_MIN_HOURS or x[sun].std() == 0 or y[sun].std() == 0:
+        return False
+    corr = float(np.corrcoef(x[sun], y[sun])[0, 1])
+    ratio = float(y[sun].sum() / max(x[sun].sum(), 1e-9))
+    return corr >= 0.99 and abs(ratio - 1.0) <= TOTAL_TOLERANCE
+
+
+def parts_of_totals(
+    ids: list[str], means: dict[str, dict[float, float]], now: dict[str, float]
+) -> dict[str, str]:
+    """{part: its total} where a candidate reads the sum of two or more others (a plant meter
+    that already counts other inverters, #2678). Judged on the recorder's hourly means where
+    all of them have statistics, else on the readings now. The total stays the input: the
+    figure comes from the authority source, and its parts only check it."""
+    from itertools import combinations
+
+    out: dict[str, str] = {}
+    for total in sorted(ids, key=lambda i: -now.get(i, 0.0)):
+        if total in out:
+            continue
+        others = [i for i in ids if i != total and i not in out]
+        best = None
+        for k in range(2, min(TOTAL_MAX_PARTS, len(others)) + 1):
+            for parts in combinations(others, k):
+                if all(means.get(i) for i in (total, *parts)):
+                    if best is None and _sums_match(
+                        means[total], [means[i] for i in parts]
+                    ):
+                        best = (0.0, parts)
+                    continue
+                t = now.get(total, 0.0)
+                vals = [now.get(i, 0.0) for i in parts]
+                if t < TOTAL_MIN_KW or min(vals) <= PRODUCING_KW:
+                    continue
+                err = abs(t - sum(vals)) / t
+                if err <= TOTAL_TOLERANCE and (best is None or err < best[0]):
+                    best = (err, parts)
+        if best:
+            for i in best[1]:
+                out[i] = total
+    return out
 
 
 async def hourly_means(hass, ids: list[str]) -> dict[str, dict[float, float]]:
@@ -424,9 +492,37 @@ class SolarForecasterSteps:
             scores = {k: v for k, v in scores.items() if v is not None}
             if scores:
                 twin[f["value"]] = max(scores, key=scores.get)
+        now = {}
+        for f in found:
+            st = self.hass.states.get(f["value"])
+            try:
+                now[f["value"]] = float(st.state) * (
+                    0.001 if st.attributes.get("unit_of_measurement") == "W" else 1.0
+                )
+            except (AttributeError, TypeError, ValueError):
+                continue
+        for part, total in parts_of_totals(
+            [f["value"] for f in found if f["value"] not in twin], means, now
+        ).items():  # a part of a site total also offered: unticked, or it counts twice
+            st = self.hass.states.get(total)
+            twin[part] = st.attributes.get("friendly_name", total) if st else total
+        offered: dict[str, str] = {}  # earlier candidates, by entity: their name
+        for (
+            f
+        ) in found:  # or an earlier candidate it copies (another integration's reading)
+            if f["value"] not in twin and f["value"] in made:
+                for eid, title in offered.items():
+                    if panels_match(means.get(f["value"], {}), means.get(eid, {})):
+                        twin[f["value"]] = title
+                        break
+            if f["value"] not in twin:
+                st = self.hass.states.get(f["value"])
+                offered[f["value"]] = (
+                    st.attributes.get("friendly_name", f["value"]) if st else f["value"]
+                )
         for f in found:  # an input that never made power is offered, but not ticked
             if f["value"] in twin:
-                f["label"] += f" — same panels as {twin[f['value']]}?"
+                f["label"] += f" — already counted in {twin[f['value']]}?"
             elif f["value"] not in made:
                 f["label"] += f" — no output in the last {PRODUCING_LOOKBACK_DAYS} days"
         made -= set(twin)
