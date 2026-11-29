@@ -118,6 +118,18 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         # a second inverter brand (#2678): its own integration names no MPPT or string, and
         # it is offered too, not dropped because the first brand's integration "won"
         other = _power(hass, "other_inverter", "inv_b_dc_power", "Inverter B DC power")
+        other_c = _power(
+            hass, "other_inverter", "inv_c_dc_power", "Inverter C DC power"
+        )
+        # a hybrid system's own per-string sensor ("pv1" between underscores, #2678), and
+        # its plant total, which already counts inverters B and C (a site total at the
+        # point of common coupling): the total is the input, B and C are offered unticked
+        pv1 = _power(hass, "hybrid", "hybrid_inverter_pv1_power", "Hybrid PV1 power")
+        plant = _power(hass, "hybrid", "hybrid_plant_pv_power", "Hybrid plant PV power")
+        for eid, kw in ((other, "1.4"), (other_c, "1.6"), (pv1, "0.9"), (plant, "3.0")):
+            hass.states.async_set(
+                eid, kw, {"unit_of_measurement": "kW", "device_class": "power"}
+            )
         result = await hass.config_entries.options.async_init(entry.entry_id)
         if (
             result["type"] is FlowResultType.ABORT
@@ -155,13 +167,17 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
             roof2,
             idle,
             other,
+            other_c,
+            pv1,
+            plant,
         }  # not the battery, not the template copy, not the one already added
         (field,) = [k for k in result["data_schema"].schema if str(k) == "arrays"]
         assert set(field.default()) == {
             roof1,
             roof2,
-            other,
-        }  # an input with no output: offered, not ticked
+            pv1,
+            plant,
+        }  # an input with no output, or a part of a total also offered: not ticked
         by_day.stop()
         result = await hass.config_entries.options.async_configure(
             result["flow_id"], {"arrays": [roof1, roof2]}
