@@ -263,6 +263,12 @@ CONF_DEFERRABLE_VALUE_PER_KWH: Final = "deferrable_value_per_kwh"
 # static field above is used unconditionally, exactly like every
 # install before this field existed.
 CONF_DEFERRABLE_VALUE_PER_KWH_ENTITY: Final = "deferrable_value_per_kwh_entity"
+# nimbus issue #2654 (Mark Purcell, golden rules Rule 4): a second, higher credit
+# for the periods where the solar forecast covers the house load AND this
+# load's own max power (a hot water boost "on solar"), the normal credit
+# above applying everywhere else. Built into a per-period value_per_kwh
+# array, which AdequacyLoadConfig already supports. Blank (default) = off.
+CONF_DEFERRABLE_SOLAR_VALUE_PER_KWH: Final = "deferrable_solar_value_per_kwh"
 # nimbus issue #482: a real cumulative cap on how much energy this load
 # may draw per REAL CALENDAR DAY -- see AdequacyLoadConfig's own
 # max_kwh_per_day docstring for the full reasoning (a price-gated load,

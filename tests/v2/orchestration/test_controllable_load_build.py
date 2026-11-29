@@ -22,6 +22,7 @@ from types import SimpleNamespace
 from typing import ClassVar
 
 import load_run_state
+import numpy as np
 import pytest
 import solver_shared as shared
 import solver_writer as sw
@@ -213,6 +214,30 @@ def test_a_live_value_per_kwh_overrides_the_static_one_while_it_reads(site, capl
         site.load(**data)
         _, (load,), _ = site.build(n=8)
         assert load.value_per_kwh == expect
+
+    # nimbus issue #2654: a solar credit applies only in the periods where forecast
+    # solar covers the house AND this load's own power; elsewhere the base credit
+    # (or 0 when unset). With no solar credit, or no forecasts, nothing changes.
+    site.states.pop("input_number.pay", None)
+    grid = [MIDNIGHT + timedelta(minutes=30 * i) for i in range(4)]
+    solar = [0.0, 4.0, 6.0, 9.0]  # house 2 kW + load 5 kW = 7 kW needed
+    house = [2.0, 2.0, 2.0, 2.0]
+    for base, solar_credit, solar_kw, expect in [
+        (0.08, 0.25, solar, [0.08, 0.08, 0.08, 0.25]),
+        (None, 0.25, solar, [0.0, 0.0, 0.0, 0.25]),
+        (0.08, None, solar, 0.08),  # off: the scalar exactly as before
+        (0.08, 0.25, None, 0.08),  # no forecast: unchanged
+    ]:
+        data = {"deferrable_max_power_kw": 5.0, "deferrable_target_kwh": 0.5}
+        if base is not None:
+            data["deferrable_value_per_kwh"] = base
+        if solar_credit is not None:
+            data["deferrable_solar_value_per_kwh"] = solar_credit
+        site.load(**data)
+        _, (load,), _thermal = sw.build_controllable_loads(
+            MIDNIGHT, grid, len(grid), solar_kw=solar_kw, load_kw=house
+        )
+        assert np.asarray(load.value_per_kwh).tolist() == expect
 
     # test_a_load_that_reports_done_is_released_and_an_unreadable_one_is_scheduled
     for entity, value, done_when, attrs, released in [
