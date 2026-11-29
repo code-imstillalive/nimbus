@@ -54,10 +54,10 @@ from numpy.typing import ArrayLike, NDArray
 # DOWNWARD imports into the solver/ package, which is the lowest layer in
 # the nimbus-layers contract -- legal at module scope, no seam needed.
 try:
-    from .solver import lp, network
+    from .solver import lp, network, shadow_prices
     from .solver.regret import evaluate_realized_cost
 except ImportError:  # pragma: no cover - standalone/cron path
-    from solver import lp, network  # type: ignore[no-redef]
+    from solver import lp, network, shadow_prices  # type: ignore[no-redef]
     from solver.regret import evaluate_realized_cost  # type: ignore[no-redef]
 # nimbus issue #1784: the solar running-low gate's evidence, published in
 # solve_diagnostics. A downward import into the solver_inputs layer.
@@ -531,6 +531,25 @@ def _reserve_shadow_now(plan) -> dict[str, object]:
         "reserve_binding_now": any(abs(v) > 1e-9 for v in values),
         "reserve_shadow_price_now": round(abs(floor), 4),
     }
+
+
+def shadow_price_breakdown(plan) -> tuple[dict[str, object], dict[str, object]]:
+    """nimbus #2684: the plan's shadow prices per constraint and per
+    battery, as `(live, diagnostics)` for solver_shared.set_publish_extras.
+
+    `live` is the entity attribute `binding_constraints_now`: period 0's
+    binding constraints, dearest first, cut to a fixed number of rows so the
+    attribute has a ceiling (shadow_prices.published). `diagnostics` is the
+    same list uncut and `battery_stored_energy_value`, each battery's value
+    of one more stored kWh for every period: about 1 KB a battery on a
+    199-period plan, so it never rides on a recorded attribute. All empty on
+    a plan that was not solved."""
+    rows = list(getattr(plan, "binding_constraints_now", None) or [])
+    stored = dict(getattr(plan, "battery_stored_energy_value", None) or {})
+    return (
+        {"binding_constraints_now": shadow_prices.published(rows)},
+        {"binding_constraints_now": rows, "battery_stored_energy_value": stored},
+    )
 
 
 def _risk_aversion_effect_now(
@@ -2688,6 +2707,9 @@ def publish_plan(
         [b["name"] for b in _diag_757_battery_forecast],
         id(plan),
     )
+    # nimbus #2684: beside the payload, not in it (see set_publish_extras).
+    _live, _diagnostics = shadow_price_breakdown(plan)
+    solver_shared.set_publish_extras(ENTITY_ID, live=_live, diagnostics=_diagnostics)
     sw.ha_post_state(
         ENTITY_ID,
         round(float(net_battery[0]), 3),

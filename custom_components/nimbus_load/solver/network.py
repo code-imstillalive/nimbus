@@ -281,7 +281,7 @@ from typing import Any, Protocol
 import numpy as np
 from numpy.typing import NDArray
 
-from . import p2p_export
+from . import p2p_export, shadow_prices
 from .elements import (
     DEFAULT_ADEQUACY_SHORTFALL_PRICE,
     MIN_CHARGE_DISCHARGE_COST_SPREAD,
@@ -913,6 +913,13 @@ class Plan:
     # problem that was never actually solved.
     duals: dict[str, float] = field(default_factory=dict)
     reduced_costs: dict[str, float] = field(default_factory=dict)
+    # nimbus #2684: the same duals, said per constraint and per participant
+    # (see shadow_prices.py). `binding_constraints_now`: every constraint of
+    # period 0 that carries a price, dearest first. `battery_stored_energy_
+    # value`: each battery's own value of one more stored kWh, $/kWh, per
+    # period, by battery name. Both empty on a plan that was not solved.
+    binding_constraints_now: list[dict[str, Any]] = field(default_factory=list)
+    battery_stored_energy_value: dict[str, list[float]] = field(default_factory=dict)
     # nimbus issue #356 (Mark Purcell): only ever populated (from LPResult's
     # own raw_status) when status == "error" -- HiGHS's own status name
     # (e.g. "Time limit reached"), so a caller can log/report the real
@@ -2683,11 +2690,13 @@ def _build_plan_once(
             p.add_ub_constraint(
                 {soc_vars[b.name][t]: -1.0, underfill_vars[b.name][t]: -1.0},
                 -b.min_soc_kwh,
+                name=shadow_prices.soc_min_row(b.name, t),
             )
             # soc[t] - overfill[t] <= max_soc_kwh
             p.add_ub_constraint(
                 {soc_vars[b.name][t]: 1.0, overfill_vars[b.name][t]: -1.0},
                 b.max_soc_kwh,
+                name=shadow_prices.soc_max_row(b.name, t),
             )
             # nimbus issue #338: the penalty is a bare $/kWh on the
             # STATE violation, deliberately NOT scaled by hours[t] -- see
@@ -4021,11 +4030,14 @@ def _build_plan_once(
                 charge_vars[b.name][t]: -b.charge_efficiency * hours[t],
                 discharge_vars[b.name][t]: hours[t] / b.discharge_efficiency,
             }
+            # Named (nimbus #2684) so each battery's own value of stored
+            # energy can be read from this row's dual.
+            row = shadow_prices.soc_balance_row(b.name, t)
             if prev is None:
                 terms[soc_vars[b.name][t - 1]] = -1.0
-                p.add_eq_constraint(terms, 0.0)
+                p.add_eq_constraint(terms, 0.0, name=row)
             else:
-                p.add_eq_constraint(terms, prev)
+                p.add_eq_constraint(terms, prev, name=row)
 
     departure_shortfall_vars: dict[str, str] = {}
     # ---- Departure-deadline hard floor (nimbus issue #563 item 2) ----
@@ -4313,6 +4325,9 @@ def _build_plan_once(
             p.add_ub_constraint(
                 {charge_vars[b.name][t]: 1.0, discharge_vars[b.name][t]: 1.0},
                 max(b.max_charge_kw, b.max_discharge_kw),
+                # Named (nimbus #2684): at full power this row can carry
+                # the price of the battery's own power limit.
+                name=shadow_prices.power_cap_row(b.name, t),
             )
             # (3b) True direction exclusivity (nimbus issue #238, #1535):
             # the linear cap above bounds the combined magnitude but a
@@ -5478,6 +5493,20 @@ def _build_plan_once(
         iterations=result.iterations,
         duals=result.duals,
         reduced_costs=result.reduced_costs,
+        **shadow_prices.for_plan(
+            p,
+            result,
+            hours,
+            [b.name for b in batteries],
+            charger_groups=list(_charger_groups),
+            p2p_pinned=bool(
+                n > 0
+                and grid.fixed_export_kw is not None
+                and not np.isnan(grid.fixed_export_kw[0])
+                # #694: a price spike turns period 0's pin into a floor.
+                and not spike_overrides_p2p_at_t0
+            ),
+        ),
         grid_import_excess_kw=grid_import_excess_arr,
         grid_import_excess_penalty_cost=grid_import_excess_penalty_cost,
         export_floor_penalty_cost=export_floor_penalty_cost,

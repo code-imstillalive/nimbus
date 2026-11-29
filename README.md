@@ -551,7 +551,9 @@ config migration. Tracking:
   `grid_import_kw`, `grid_export_kw`, `import_price`, `export_price`, `load_kw`,
   `solar_kw`, `net_cost`), `status`, `total_cost`, `total_cost_with_fixed_costs`,
   `equivalent_full_cycles`, `total_throughput_kwh`, `n_clamped_periods`,
-  `binding_constraint_now`, and both shadow prices. `battery_kw` is AC-side
+  `binding_constraint_now`, both shadow prices, and `binding_constraints_now`
+  (every limit that carries a shadow price right now, largest first, each with
+  the battery it belongs to). `battery_kw` is AC-side
   (grid-side of the inverter) and **positive means discharging, negative
   means charging** — see `battery_kw_side`/`battery_kw_sign_convention` on
   the entity's own attributes for the machine-readable form of this.

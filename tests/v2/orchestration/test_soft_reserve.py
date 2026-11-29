@@ -113,6 +113,32 @@ class TestReserveWindow(unittest.TestCase):
         )
         np.testing.assert_allclose(a.batteries[0].soc_kwh, b.batteries[0].soc_kwh)
 
+        # test_a_reserve_being_drawn_is_listed_at_its_release_price (#2684)
+        # Starting AT the reserve, selling before the drop draws it from the
+        # first period: listed for that battery at the 5c it pays. A reserve
+        # that is only held (release price out of reach) is not a binding
+        # constraint of period 0 and is not listed.
+        def reserve_rows(release):
+            plan = _window_plan(
+                _windowed(15.0, 15.0, release, self.WINDOW), prices, 0.228
+            )
+            return [
+                r for r in plan.binding_constraints_now if r["resource"] == "reserve"
+            ]
+
+        self.assertEqual(
+            reserve_rows(0.05),
+            [
+                {
+                    "constraint": "Reserve drawn (release price)",
+                    "resource": "reserve",
+                    "participant": "home",
+                    "shadow_price": 0.05,
+                }
+            ],
+        )
+        self.assertEqual(reserve_rows(5.0), [])
+
 
 class TestReserveWindowAhead(unittest.TestCase):
     """A window that opens LATER in the plan (household, 20 Oct 2026): the

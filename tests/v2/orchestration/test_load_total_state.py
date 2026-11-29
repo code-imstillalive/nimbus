@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import json
 
 import pytest
 import solver_shared
@@ -55,3 +56,43 @@ def test_the_state_is_the_anchored_first_period_not_the_snapshot(freezer):
         plan.get("solve_diagnostics", {}).get("load_summed_18_now_kw"),
     )
     assert diag is not None and diag != pytest.approx(7.25)
+
+    # test_the_shadow_price_breakdown_rides_beside_the_posted_plan (#2684)
+    # The per-constraint list and the per-battery arrays are not in the
+    # posted payload (every existing field is as it was); they are set
+    # beside it for the entity and the diagnostics download.
+    assert "binding_constraints_now" not in plan
+    assert "battery_stored_energy_value" not in plan
+    live = solver_shared.live_extras("sensor.nimbus_solver_battery_forecast")
+    full = solver_shared.diagnostics_extras("sensor.nimbus_solver_battery_forecast")
+    rows = live["binding_constraints_now"]
+    assert set(live) == {"binding_constraints_now"}
+    assert rows and len(rows) <= 12 and rows == full["binding_constraints_now"][:12]
+    assert all(
+        set(r) == {"constraint", "resource", "participant", "shadow_price"}
+        for r in rows
+    )
+    by = {r["constraint"]: r["shadow_price"] for r in rows}
+    # The system-level figures are rows of the list, at the same price.
+    assert by["Energy balance"] == pytest.approx(plan["energy_shadow_price_now"])
+    assert plan["binding_constraint_now"] in by
+    assert by[plan["binding_constraint_now"]] == pytest.approx(
+        abs(plan["binding_constraint_shadow_price"])
+    )
+    # One value of stored energy per period, for the home battery.
+    stored = full["battery_stored_energy_value"]
+    assert list(stored) == ["home"]
+    assert len(stored["home"]) == len(plan["forecast"])
+    assert by.get("Stored energy value", 0.0) == stored["home"][0]
+    # The attribute has a ceiling whatever the plan: 12 rows, names cut.
+    worst = [
+        {
+            "constraint": "Grid import held at zero by P2P export commitment",
+            "resource": "battery",
+            "participant": "x" * 500,
+            "shadow_price": -12345.6789,
+        }
+    ] * 40
+    from solver import shadow_prices
+
+    assert len(json.dumps(shadow_prices.published(worst)).encode()) < 2400

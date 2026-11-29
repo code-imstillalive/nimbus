@@ -216,13 +216,35 @@ def test_a_fresh_install_says_each_part_is_not_configured_yet(registry, run_stat
     hass = _hass({dg._SOLVER_ENTITY_ID: _state("9", forecast=["mirrored"])})
     shared.NATIVE.hass = hass
     shared._LAST_POSTED[dg._SOLVER_ENTITY_ID] = (1.0, {"forecast": ["own"]})
+    # nimbus #2684: what the publish set beside its payload. The download
+    # carries every binding constraint (the attribute only the dearest few)
+    # and each battery's value of stored energy for every period.
+    every_row = [{"constraint": f"c{i}", "shadow_price": 1.0} for i in range(20)]
+    stored_value = {"home": [0.12, 0.11], "car": [0.0, 0.3]}
+    shared.set_publish_extras(
+        dg._SOLVER_ENTITY_ID,
+        live={"binding_constraints_now": every_row[:12]},
+        diagnostics={
+            "binding_constraints_now": every_row,
+            "battery_stored_energy_value": stored_value,
+        },
+    )
     try:
         solver = dg._solver_diagnostics(hass)
+        shared._LAST_POSTED.pop(dg._SOLVER_ENTITY_ID, None)
+        mirrored = dg._solver_diagnostics(hass)
     finally:
         shared.NATIVE.hass = None
         shared._LAST_POSTED.pop(dg._SOLVER_ENTITY_ID, None)
+        shared._PUBLISH_EXTRAS.pop(dg._SOLVER_ENTITY_ID, None)
     assert solver["plan_source"] == "this_install"
     assert (solver["state"], solver["forecast"]) == (1.0, ["own"])
+    assert solver["binding_constraints_now"] == every_row
+    assert solver["battery_stored_energy_value"] == stored_value
+    # Another install's mirrored plan is never given this install's prices.
+    assert mirrored["plan_source"] == "state_machine"
+    assert "binding_constraints_now" not in mirrored
+    assert "battery_stored_energy_value" not in mirrored
 
     # test_a_participant_that_is_away_or_has_no_entities_is_reported_as_such
     away = dg._battery_participant_diagnostics(
