@@ -727,6 +727,18 @@ def compute_binding_constraint_label(
     via the same #662 audit, same file, same mechanism -- not previously
     reported, but the identical bug class Mark's own issue names.
     """
+    # The LP names each battery's variables `battery_charge_<name>_<t>`
+    # (network.py); the primary (home) battery is `plan.batteries[0]`, and its
+    # own arrays are compared with its own limits. A plan with no per-battery
+    # list (a bare test stand-in) keeps the old unnamed keys.
+    _primary = (getattr(plan, "batteries", None) or [None])[0]
+    if _primary is not None:
+        _charge_key = f"battery_charge_{_primary.name}_0"
+        _discharge_key = f"battery_discharge_{_primary.name}_0"
+        _charge_kw, _discharge_kw = _primary.charge_kw, _primary.discharge_kw
+    else:
+        _charge_key, _discharge_key = "battery_charge_0", "battery_discharge_0"
+        _charge_kw, _discharge_kw = plan.battery_charge_kw, plan.battery_discharge_kw
     _BINDING_FAMILIES = {
         # key: (exact original ceiling label, short name for the "at
         # zero" case, real solved-value array, real configured limit)
@@ -742,16 +754,16 @@ def compute_binding_constraint_label(
             plan.grid_import_kw,
             import_limit_kw,
         ),
-        "battery_charge_0": (
+        _charge_key: (
             "Battery max charge power",
             "Battery charge",
-            plan.battery_charge_kw,
+            _charge_kw,
             max_charge_kw,
         ),
-        "battery_discharge_0": (
+        _discharge_key: (
             "Battery max discharge power",
             "Battery discharge",
-            plan.battery_discharge_kw,
+            _discharge_kw,
             max_discharge_kw,
         ),
     }
