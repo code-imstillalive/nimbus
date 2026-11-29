@@ -118,6 +118,28 @@ def test_a_forecast_swapped_with_its_own_band_cannot_build(
         with pytest.raises(ValueError, match="confidence band"):
             _assemble(**kwargs)
 
+    # test_midnight_credits_only_with_p2p_blocks (a tester, 29 Nov 2026): with no P2P
+    # block, stored energy is valued at the horizon's end only. A credit at every
+    # midnight paid for energy merely held through it, so the plan skipped 15.6 c
+    # hours before midnight to sell at 12.4 c after it. With a block configured the
+    # midnight checkpoints stay (the 22 Aug 2026 window-close case they were built for).
+    late = NOW.replace(hour=22)
+    crossing = _inputs(
+        now=late, grid_times=[late + timedelta(minutes=30 * i) for i in range(N)]
+    )
+    plain = solver_plan.assemble_and_solve_plan(dict(CFG), **crossing)
+    assert plain.all_batteries[0].terminal_value_period_indices == [N - 1]
+    blocked = solver_plan.assemble_and_solve_plan(
+        {
+            **CFG,
+            "solver_p2p_block_1_rate_kw": 5.0,
+            "solver_p2p_block_1_start_hour": 17.0,
+            "solver_p2p_block_1_end_hour": 24.0,
+        },
+        **crossing,
+    )
+    assert blocked.all_batteries[0].terminal_value_period_indices == [3, N - 1]
+
     # test_a_previous_first_period_the_reserve_forbids_is_named_and_changes_nothing: Half a kWh above the floor, cheap import now: the solve charges. The
     caplog.clear()
     with monkeypatch.context() as mp:
