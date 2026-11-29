@@ -243,6 +243,79 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         assert sfs.double_counts(
             {"t": "Plant", "a": "SE 1", "b": "SE 2"}, {}, {}, now
         ) == {"a": "Plant", "b": "Plant"}
+        # #2712: a solar source made by another integration between the inverter and the
+        # Energy dashboard (a flow splitter): the integration it reads is the inverter, found
+        # through the entity its config names, or through one of its own entities whose state
+        # names it. A source that leads to no per-array sensor at all leaves nothing filtered:
+        # Find my panels offers every integration's rather than nothing.
+        splitter = MockConfigEntry(
+            domain="flow_splitter", options={"generation_entity": roof1}
+        )
+        splitter.add_to_hass(hass)
+        split_rate = reg.async_get_or_create(
+            "sensor",
+            "flow_splitter",
+            "solar2grid",
+            config_entry=splitter,
+            suggested_object_id="splitter_solar2grid",
+        ).entity_id
+        riemann = MockConfigEntry(domain="integration", options={"source": split_rate})
+        riemann.add_to_hass(hass)
+        split_energy = reg.async_get_or_create(
+            "sensor",
+            "integration",
+            "solar2grid_energy",
+            config_entry=riemann,
+            suggested_object_id="splitter_solar2grid_energy",
+        ).entity_id
+        splitter2 = MockConfigEntry(domain="other_splitter", options={})
+        splitter2.add_to_hass(hass)
+        split2_rate = reg.async_get_or_create(
+            "sensor",
+            "other_splitter",
+            "solar2house",
+            config_entry=splitter2,
+            suggested_object_id="other_splitter_solar2house",
+        ).entity_id
+        named = reg.async_get_or_create(
+            "text",
+            "other_splitter",
+            "generation_entity",
+            config_entry=splitter2,
+            suggested_object_id="other_splitter_generation_entity",
+        ).entity_id
+        hass.states.async_set(named, other)
+        dead_end = reg.async_get_or_create(
+            "sensor", "dead_end", "pv_energy", suggested_object_id="dead_end_pv_energy"
+        ).entity_id
+        for sources, expected in (
+            ([{"type": "solar", "stat_energy_from": split_energy}], {"inverter"}),
+            (
+                [
+                    {
+                        "type": "solar",
+                        "stat_energy_from": split_energy,
+                        "stat_rate": split2_rate,
+                    }
+                ],
+                {"inverter", "other_inverter"},
+            ),
+        ):
+            await energy_prefs.async_update({"energy_sources": sources})
+            assert await sfs.solar_platforms(hass) == expected
+        await energy_prefs.async_update(
+            {"energy_sources": [{"type": "solar", "stat_energy_from": dead_end}]}
+        )
+        found, solar = await sfs.panel_candidates(hass, set())
+        assert solar == set() and roof1 in {o["value"] for o in found}
+        await energy_prefs.async_update(
+            {
+                "energy_sources": [
+                    {"type": "solar", "stat_energy_from": f"sensor.{plat}_pv_energy"}
+                    for plat in ("inverter", "other_inverter", "hybrid")
+                ]
+            }
+        )
         result = await hass.config_entries.options.async_configure(
             result["flow_id"], {"arrays": [roof1, roof2, plant]}
         )
