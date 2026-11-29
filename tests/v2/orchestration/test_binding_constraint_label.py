@@ -194,6 +194,29 @@ class TestThePinMatchSurvivesRealSolverResidual(unittest.TestCase):
     def test_the_tolerance_is_far_below_anything_actionable(self):
         """A guard on the constant itself: widen it to where it could mask
         a real dispatch difference and this fails."""
+        # test_a_battery_limit_is_named_from_the_real_variable_names: the LP names
+        # each battery's variables `battery_discharge_<name>_<t>` (#2690 found
+        # it); the old `battery_discharge_0` key never existed, so a battery at
+        # its real power limit was never named.
+        home = SimpleNamespace(
+            name="home", charge_kw=[0.0], discharge_kw=[_MAX_DISCHARGE_KW]
+        )
+        plan = _fake_plan(
+            reduced_costs={"battery_discharge_home_0": 0.05},
+            battery_discharge_kw=(_MAX_DISCHARGE_KW,),
+        )
+        plan.batteries = [home]
+        label, value = solver_publish.compute_binding_constraint_label(
+            plan,
+            _EXPORT_LIMIT_KW,
+            _IMPORT_LIMIT_KW,
+            _MAX_CHARGE_KW,
+            _MAX_DISCHARGE_KW,
+            1.0,
+            None,
+        )
+        self.assertEqual(label, "Battery max discharge power")
+        self.assertEqual(value, 0.05)
         self.assertLessEqual(solver_publish._PIN_MATCH_TOLERANCE_KW, 0.05)
         self.assertGreater(solver_publish._PIN_MATCH_TOLERANCE_KW, 0.0)
 
