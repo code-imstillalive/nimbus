@@ -16,6 +16,11 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **Diagnostics never carry an email address from another integration** (#2681). An integration that puts a person's email in an entity's id and name (an EV app's "Solar power" sensor, on one install) had it copied into the diagnostics download through any Nimbus setting that names that entity. The download now replaces every email address, and its entity-id form, with a placeholder; Nimbus's stored settings are unchanged.
 - Internal: tests 1020 -> 1020 (each guard is a named part of an existing test).
 - Install shapes (#2394): the Topology change applies only to installs with no Power Source and at least one PV String or Battery Tower (the reference household has Power Sources: unchanged). Diagnostics change only where an entity's name carries an email address.
+- Devhub validation: **confirmed live on devhub (HA 2026.11.3) at 2ad1b3a3** (`release/0.121.0`, installed untagged through Home Assistant's marketplace by branch and restarted by 15:19 AEST, 29 Nov; read through 15:23).
+  - 125 of the 129 Nimbus entities carrying a version read 0.121.0; the other four are the daily reports (three on 0.118.0, the quality report on 0.119.0). No Nimbus entity unavailable; plan `optimal` (solved 15:23). All 63 Solver numbers present and unchanged from a read before the restart. No Nimbus Repair; no Nimbus error in the system log. What's new leads with 0.121.0.
+  - Topology: devhub has Power Sources, so `sensor.nimbus_topology_config`'s power sources, PV strings and battery towers read identical before and after (the new path applies only with no Power Source; it is verified by its guard test, shown failing first with only the participant drawn).
+  - Diagnostics: the config-entry download works (1.6 MB, 42 subentries) and carries no email address. The scrub is verified by its guard test, shown failing first: an email in another integration's entity name and id reached the dump.
+- Consumer check: no setting, entity id or name changes. On an install with no Power Source and a PV String or Battery Tower, the Topology diagram now draws the home system with them under it; everywhere else it is unchanged. Diagnostics downloads replace email addresses with a placeholder; stored settings are unchanged.
 
 ## [0.120.0] - 2026-11-29
 
