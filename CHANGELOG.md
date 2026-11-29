@@ -8,6 +8,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **"What's limiting the plan now" names a battery at its power limit.** `binding_constraint_now` looked up battery variables under names the plan never uses, so a battery charging or discharging at its full rate was never named; only grid limits could be. It now reads the home battery's real variables and its own power, not the fleet total.
 ## [0.122.0] - 2026-11-29
 
 **The Cottonwood golden rules: the battery can hold tonight's need, cars follow their charger, and every settings change is recorded and can be backtested first.**
