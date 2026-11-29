@@ -49,6 +49,7 @@ from ..const import (
     CONF_DEFERRABLE_MAX_POWER_KW,
     CONF_DEFERRABLE_MIN_DEFERRAL_SAVING_DOLLARS,
     CONF_DEFERRABLE_SHORTFALL_PRICE,
+    CONF_DEFERRABLE_SOLAR_VALUE_PER_KWH,
     CONF_DEFERRABLE_TARGET_KWH,
     CONF_DEFERRABLE_VALUE_PER_KWH,
     CONF_SHEDDABLE_MIN_FRACTION,
@@ -345,6 +346,14 @@ def _schema(defaults: dict[str, Any], currency: str | None = None) -> vol.Schema
         schema_dict,
         CONF_DEFERRABLE_VALUE_PER_KWH,
         defaults.get(CONF_DEFERRABLE_VALUE_PER_KWH),
+        _currency_per_kwh_selector(currency),
+    )
+    # nimbus issue #2654: a higher credit while forecast solar covers the house
+    # and this load (a hot water boost on solar). Blank = off.
+    _optional_field(
+        schema_dict,
+        CONF_DEFERRABLE_SOLAR_VALUE_PER_KWH,
+        defaults.get(CONF_DEFERRABLE_SOLAR_VALUE_PER_KWH),
         _currency_per_kwh_selector(currency),
     )
     _optional_field(

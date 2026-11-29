@@ -8,6 +8,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **Deferrable loads can be worth more on solar** (#2654, part of #2650). A new optional field, *Solar credit*, gives a deferrable load a higher $/kWh credit in the periods where the solar forecast covers the house's forecast use plus the load's own power, and its normal credit everywhere else. The Solver already accepted a per-period credit; the load builder now builds one from the solar and house forecasts instead of always flattening it to one number. Blank = off, and nothing changes for an install that doesn't set it.
 - **A P2P block above the export limit no longer stops Nimbus** (#2674). A block rate above the export limit (a tester set 21 kW against a 20 kW limit) made every solve fail, so every Nimbus sensor went unavailable. The block is now planned at the export limit, with a warning in the log saying to lower it.
 
 ## [0.120.0] - 2026-11-29
