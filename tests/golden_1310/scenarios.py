@@ -413,6 +413,9 @@ _ADDED_AFTER_REFERENCE = {
     "discharge_limit_kw_by_period": None,
     "off_shared_charger_period_indices": None,
     "discharge_budgets": None,
+    # nimbus issue #2651: the overnight need, primary battery only as well.
+    "need_target_kwh": None,
+    "need_premium": 0.0,
 }
 
 

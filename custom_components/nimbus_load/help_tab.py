@@ -2379,6 +2379,14 @@ SETTINGS: dict[str, tuple[str, str]] = {
         "The reserve is sold only when the price beats this margin.",
         "$/kWh.",
     ),
+    "solver_battery_need_premium": (
+        "The battery keeps tonight's forecast house load until solar covers the house; selling below that must beat this.",
+        "$/kWh; 0 = off.",
+    ),
+    "solver_battery_need_contingency_percent": (
+        "Kept on top of tonight's need, for a house that uses more than forecast.",
+        "% of capacity; used only with a premium.",
+    ),
     "solver_battery_sell_margin": (
         "A cost on each kWh the battery sells to the grid; covering the house is not charged.",
         "$/kWh; 0 = off.",

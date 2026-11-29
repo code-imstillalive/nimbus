@@ -1608,6 +1608,17 @@ CONF_SOLVER_BATTERY_RESERVE_RELEASE_PRICE: Final = (
     "solver_battery_reserve_release_price"
 )
 DEFAULT_SOLVER_BATTERY_RESERVE_RELEASE_PRICE: Final = 0.0
+# nimbus issue #2651 (Mark Purcell): the overnight need. Through each night
+# the battery keeps the forecast house load until solar next covers the
+# house, plus `contingency` percent of capacity; selling below that costs
+# `premium` ($/kWh) in the plan. Premium 0 (the default) = off, plans
+# unchanged, and the flat reserve above works as before either way.
+CONF_SOLVER_BATTERY_NEED_PREMIUM: Final = "solver_battery_need_premium"
+DEFAULT_SOLVER_BATTERY_NEED_PREMIUM: Final = 0.0
+CONF_SOLVER_BATTERY_NEED_CONTINGENCY_PERCENT: Final = (
+    "solver_battery_need_contingency_percent"
+)
+DEFAULT_SOLVER_BATTERY_NEED_CONTINGENCY_PERCENT: Final = 0.0
 # Household, 20 Oct 2026: "Don't sell below" ($/kWh). Below this export price
 # an exported kWh is worth next to nothing to the plan, so energy that could
 # go into the battery is stored instead of sold cheaply; a full battery still

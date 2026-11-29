@@ -318,7 +318,13 @@ _RESERVE: _Card = (
         ("solver_battery_reserve_start_hour", "Hold from"),
         ("solver_battery_reserve_end_hour", "Release at"),
         ("solver_export_floor_price", "Don't sell below"),
+        ("solver_battery_need_premium", "Below-need premium"),
+        ("solver_battery_need_contingency_percent", "Morning contingency"),
         ("section", "Reserve: battery share held back between these times; 0 = off."),
+        (
+            "section",
+            "Below-need premium: holds tonight's forecast house load until solar covers the house; 0 = off.",
+        ),
         (
             "section",
             "Release margin: edge to sell the reserve. Don't sell below: under it, spare energy fills the battery.",

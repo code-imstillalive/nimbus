@@ -1008,6 +1008,16 @@ class BatteryConfig:
     # of making the plan infeasible. 0 kWh or no periods = off.
     charge_by_kwh: float = 0.0
     charge_by_period_indices: frozenset[int] | None = None
+    # nimbus issue #2651 (Mark Purcell): the overnight need. `need_target_kwh[t]`
+    # is the SoC the battery should still hold at the END of period t to carry
+    # the house until solar next covers it (0 = no target in that period); the
+    # curve itself is built by solver_inputs.battery_soc. Soft: every kWh the
+    # SoC goes further below the curve than it already was costs
+    # `need_premium` ($/kWh), once; following the curve down as the house
+    # uses the energy, and climbing back to it, are free. None / 0 = off,
+    # unchanged plans.
+    need_target_kwh: tuple[float, ...] | None = None
+    need_premium: float = 0.0
 
     # #2652: a vehicle's availability by period, from where it is plugged in
     # now (solver_inputs/ev_availability.py). All None (the default) changes
@@ -1085,6 +1095,15 @@ class BatteryConfig:
                 "charge_by_period_indices",
                 frozenset(int(i) for i in self.charge_by_period_indices),
             )
+        if self.need_target_kwh is not None:
+            object.__setattr__(
+                self,
+                "need_target_kwh",
+                tuple(float(v) for v in self.need_target_kwh),
+            )
+        if not self.need_premium >= 0:
+            msg = "need_premium must be >= 0 (0 = off)"
+            raise ValueError(msg)
         if self.stale_history_period_indices is not None and not isinstance(
             self.stale_history_period_indices, frozenset
         ):
