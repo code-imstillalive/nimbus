@@ -695,7 +695,30 @@
             "battery_participant_trip_calendar_entity": "Trip calendar (optional)",
             "battery_participant_kwh_per_100km": "Consumption (kWh/100km)",
             "battery_participant_odometer_entity": "Odometer sensor (optional)",
-            "battery_participant_asset_kind": "Report as"
+            "battery_participant_asset_kind": "Report as",
+            "battery_participant_away_hours": "Away hours (optional)",
+            "battery_participant_return_by_entity": "Return-by time (optional)",
+            "battery_participant_charger_car_entity": "This car is the one on the charger (optional)",
+            "battery_participant_session_entity": "Session running sensor (optional)",
+            "battery_participant_session_states": "States that mean a session is running (optional)",
+            "battery_participant_session_above": "Session running: reading above (optional)",
+            "battery_participant_second_charger_entity": "Second charger: on-it sensor (optional)",
+            "battery_participant_second_charger_states": "Second charger: states that mean on it (optional)",
+            "battery_participant_second_charger_above": "Second charger: reading above (optional)",
+            "battery_participant_second_charger_car_entity": "Second charger: this car is the one on it (optional)",
+            "battery_participant_second_charger_max_charge_kw": "Second charger: max charge power (optional, kW)",
+            "battery_participant_second_charger_max_discharge_kw": "Second charger: max discharge power (optional, kW)",
+            "battery_participant_second_charger_swap_hours": "Second charger: swap hours (optional)",
+            "battery_participant_second_charger_after_swap": "Second charger: after the swap hours (optional)",
+            "battery_participant_second_charger_until_entity": "Second charger: stays on it until (optional)",
+            "battery_participant_plugged_only_start": "Plugged-in-only window: start (optional)",
+            "battery_participant_plugged_only_end": "Plugged-in-only window: end (optional)",
+            "battery_participant_session_budget_kwh": "Discharge budget per plug-in (optional, kWh)",
+            "battery_participant_session_budget_ah": "Discharge budget per plug-in (optional, Ah)",
+            "battery_participant_session_pack_voltage": "Pack voltage for an Ah budget (optional, V)",
+            "battery_participant_session_pack_voltage_entity": "Pack voltage sensor for an Ah budget (optional)",
+            "battery_participant_session_energy_entity": "Discharged this plug-in sensor (optional)",
+            "battery_participant_session_replug_hours": "Assume a replug every (optional, hours)"
           },
           "data_description": {
             "battery_participant_name": "A short, real name for this participant (e.g. \"Tesla Model Y\", \"Second Inverter\") -- becomes this subentry's device title and identifies it in the Solver's own per-battery output.",
@@ -720,7 +743,30 @@
             "battery_participant_trip_calendar_entity": "A calendar whose events describe this vehicle's trips. Put the distance in the event title or description (e.g. \"Trip to Brisbane 120 km\" or \"30 mi\") and Nimbus will make sure the pack holds that much energy before the event starts. An event with no distance is ignored. Leave blank to use the fixed Departure hour above instead.",
             "battery_participant_kwh_per_100km": "How much this vehicle uses per 100 km, for turning a trip's distance into kWh. The default suits most passenger EVs; only change it if you know your own figure.",
             "battery_participant_odometer_entity": "Optional. If a trip is already under way, this lets Nimbus require only the charge for the distance still to go. Without it the full trip is required, which errs towards a fuller pack.",
-            "battery_participant_asset_kind": "What Nimbus's flex telemetry reports this battery as. Automatic: a vehicle when a Departure hour or a Trip calendar is set, otherwise a stationary battery. Choose Vehicle or Stationary battery to override that."
+            "battery_participant_asset_kind": "What Nimbus's flex telemetry reports this battery as. Automatic: a vehicle when a Departure hour or a Trip calendar is set, otherwise a stationary battery. Choose Vehicle or Stationary battery to override that.",
+            "battery_participant_away_hours": "While this participant is not available (not plugged in, or plugged in with its session off), the plan leaves it alone for this long, then counts on it again. The time is measured from each solve, so it keeps moving out until the car is really back. Leave blank for 1 hour.",
+            "battery_participant_return_by_entity": "An input_datetime helper or timestamp sensor holding when the car is expected back. While it is not plugged in, the plan counts on it from this time if that is later than the away hours. A time in the past, an empty value, or the car being plugged in means it has no effect.",
+            "battery_participant_charger_car_entity": "For two cars that share one charger whose own entities do not say which car is on it: an entity that is on while this car is the one (for example a template binary sensor that matches the charger's reading of the connected car's charge level to this car's). With it set, this car counts as on the charger only while the Availability sensor above (if set) and this entity both say so. A binary_sensor, input_boolean or switch.",
+            "battery_participant_session_entity": "An entity that says a charge or discharge session is running on this participant's charger: a charge switch, a charger status sensor, or a power sensor (with the reading below). Plugged in with the session off, the car is left alone for the away hours (someone has to start it), then planned as usual. Leave blank if being plugged in is enough.",
+            "battery_participant_session_states": "The states of the session entity that mean a session is running, comma-separated, e.g. \"Charging, Discharging\". Leave blank to use \"on\" for a binary_sensor, input_boolean or switch; a plain sensor needs its states listed here, or the reading below.",
+            "battery_participant_session_above": "For a session entity that is a number, such as the charger's power: a session is running while its reading is above this (by size, so a negative reading counts too). Enter 0 for \"any power\". When set, the states above are not used.",
+            "battery_participant_second_charger_entity": "For a car that also uses a second, slower or charge-only charger: an entity that says the car is on that charger now (the Availability sensor above is for the main one). It can be the charger's power sensor, with the reading below. On the second charger the plan uses that charger's limits below, and counts on the main charger again after the swap hours.",
+            "battery_participant_second_charger_states": "The states of the second charger entity that mean this car is on it, comma-separated. Leave blank to use \"on\" for a binary_sensor, input_boolean or switch; a plain sensor needs its states listed here, or the reading below.",
+            "battery_participant_second_charger_above": "For a second charger entity that is a number, such as its power: the car is on it while the reading is above this (by size). Enter 0 for \"any power\". When set, the states above are not used.",
+            "battery_participant_second_charger_car_entity": "As \"This car is the one on the charger\" above, for the second charger: an entity that is on while this car is the one on it. It can be used with the on-it sensor (both must say so) or by itself.",
+            "battery_participant_second_charger_max_charge_kw": "The most this car charges at on the second charger.",
+            "battery_participant_second_charger_max_discharge_kw": "The most this car discharges at on the second charger. Leave blank (0) for a charge-only charger.",
+            "battery_participant_second_charger_swap_hours": "How soon the plan may count on the car being moved from the second charger to the main one. Measured from each solve, so it keeps moving out until the car is really moved. Leave blank for 2 hours.",
+            "battery_participant_second_charger_after_swap": "What the plan may count on once the swap hours have passed. Charge and discharge (the default when blank): the main charger both ways. Discharge only: the main charger's discharge, while charging stays at the second charger's rate.",
+            "battery_participant_second_charger_until_entity": "An input_datetime helper or timestamp sensor: while the car is on the second charger, the plan keeps it there until this time if that is later than the swap hours.",
+            "battery_participant_plugged_only_start": "A daily window, such as 22:00 to 06:00, in which nobody moves a car. In the current or next one the plan gives this car only what it is plugged into now: nothing if it is not plugged in, the second charger's limits if it is on that. Later nights are not restricted. Set both start and end, or neither.",
+            "battery_participant_plugged_only_end": "When the plugged-in-only window ends. An end at or before the start runs past midnight.",
+            "battery_participant_session_budget_kwh": "For a car that ends a discharge session by itself after so much energy and then needs replugging: the most it discharges per plug-in, in kWh. Until the car is really replugged, the plan counts only on what is left of this plug-in. Leave blank for no budget, or enter the budget in Ah below instead.",
+            "battery_participant_session_budget_ah": "The same budget in amp-hours, for a car whose limit is in Ah. It is converted to kWh at the pack voltage below, and is used instead of the kWh figure. Without a pack voltage there is no budget.",
+            "battery_participant_session_pack_voltage": "The car's pack voltage, for converting an Ah budget (and an Ah counter) to kWh. Used when no voltage sensor is set below, or while it cannot be read.",
+            "battery_participant_session_pack_voltage_entity": "A sensor of the pack (or charger DC) voltage, for the same conversion at the voltage of the moment.",
+            "battery_participant_session_energy_entity": "A sensor (or number) counting what this car has discharged since it was plugged in: kWh, Wh or MWh, or Ah or mAh (converted at the pack voltage), by its unit. It must go back to 0 on a replug: that is how the plan knows a new plug-in has begun. Unreadable or blank counts as nothing discharged yet.",
+            "battery_participant_session_replug_hours": "Leave blank and the plan never assumes a replug: this car has only what is left of this plug-in for the whole plan, until its counter goes back to 0. Set it and the plan may count on one more plug-in's budget per this many hours (e.g. 0.75 for four replugs in a three-hour window): what is left covers the first of them and the current or next plugged-in-only window. Once a plug-in is spent that is nothing, and it keeps moving out until the car is replugged."
           }
         }
       },
@@ -730,6 +776,12 @@
     }
   },
   "selector": {
+    "battery_participant_second_charger_after_swap": {
+      "options": {
+        "charge_and_discharge": "Charge and discharge on the main charger",
+        "discharge_only": "Discharge only on the main charger"
+      }
+    },
     "battery_participant_asset_kind": {
       "options": {
         "auto": "Automatic (from departure settings)",

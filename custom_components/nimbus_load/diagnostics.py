@@ -38,6 +38,7 @@ path automatically rather than needing this file retrofitted.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
@@ -55,6 +56,7 @@ from .const import (
     SUBENTRY_TYPE_CONTROLLABLE_LOAD,
 )
 from .coordinator import NimbusConfigEntry
+from .solver_inputs import ev_availability
 
 TO_REDACT: tuple[str, ...] = ()
 
@@ -118,7 +120,7 @@ def _battery_participant_diagnostics(
     charge_limit_state = (
         hass.states.get(charge_limit_entity) if charge_limit_entity else None
     )
-    return {
+    live: dict[str, Any] = {
         "soc_sensor": soc_sensor,
         "soc_sensor_state": soc_state.state if soc_state else None,
         "available_entity": available_entity,
@@ -142,6 +144,47 @@ def _battery_participant_diagnostics(
         "charge_limit_entity_state": (
             charge_limit_state.state if charge_limit_state else None
         ),
+    }
+    # #2652: only for a participant that uses the charger model, so every
+    # other participant's read-out is unchanged.
+    if ev_availability.model_configured(data):
+        live["ev_availability"] = _ev_availability_diagnostics(hass, data)
+    return live
+
+
+def _ev_availability_diagnostics(
+    hass: HomeAssistant, data: dict[str, Any]
+) -> dict[str, Any]:
+    """#2652: where the plan reads this car to be right now, from the same
+    reader and the same model the solve uses, over one period starting now
+    (the per-period limits belong to a solve's own periods)."""
+    from . import solver_shared
+
+    now = solver_shared._local(datetime.now(UTC))
+    reading = ev_availability.read(data, hass.states.get, now)
+    settings = ev_availability.settings_from(data)
+    schedule = ev_availability.schedule(settings, reading, [now])
+    return {
+        "state": schedule.state,
+        "charge_limit_now_kw": schedule.charge_kw[0],
+        "discharge_limit_now_kw": schedule.discharge_kw[0],
+        "main_charger_assumed_from": (
+            schedule.main_charger_from.isoformat()
+            if schedule.main_charger_from
+            else None
+        ),
+        "plugged_only_window": (
+            [moment.isoformat() for moment in schedule.window]
+            if schedule.window
+            else None
+        ),
+        "session_budget_kwh": reading.session_budget_kwh,
+        "session_discharged_kwh": reading.session_discharged_kwh,
+        "session_budget_left_kwh": schedule.budget_left_kwh,
+        "entity_states": {
+            entity_id: getattr(hass.states.get(entity_id), "state", None)
+            for entity_id, _reader in ev_availability.watch_readers(data)
+        },
     }
 
 

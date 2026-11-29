@@ -2,8 +2,9 @@
 
 A car plugging in or out changes what the plan may use, but until now the
 plan learned of it only at the next regular solve, up to five minutes later.
-This watches every Battery Participant's own availability entity and runs one
-solve shortly after it changes.
+This watches every Battery Participant's own availability entity (and, since
+#2652, its session, second-charger and return-time entities) and runs one
+solve shortly after one changes.
 
 What counts as a change is the entity's meaning, not its text: a charger
 status going from "Connected" to "Charging", both listed as available,
@@ -30,12 +31,9 @@ from typing import Any
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event
 
-from . import availability, solver_runtime
-from .const import (
-    CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY,
-    CONF_BATTERY_PARTICIPANT_AVAILABLE_STATES,
-    SUBENTRY_TYPE_BATTERY_PARTICIPANT,
-)
+from . import solver_runtime
+from .const import SUBENTRY_TYPE_BATTERY_PARTICIPANT
+from .solver_inputs.ev_availability import watch_readers
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -58,25 +56,18 @@ _unsub: dict[str, Callable[[], None]] = {}
 _unload_hooked: set[str] = set()
 
 
-def _availability_reader(states: frozenset[str]) -> Callable[[object], object]:
-    return lambda state: availability.is_available(state, states)
-
-
 def watched(entry: Any) -> dict[str, tuple[Callable[[object], object], ...]]:
-    """Each participant's availability entity, with how its state is read.
-    Two participants may share one entity and list different states."""
+    """Each participant's entities that decide when the plan may use it, with
+    how each one's state is read (ev_availability.watch_readers): where the
+    car is by what the state means, a "return by" or "stays until" time by
+    any new value. Two participants may share one entity and read it
+    differently."""
     readers: dict[str, list[Callable[[object], object]]] = {}
     for subentry in entry.subentries.values():
         if subentry.subentry_type != SUBENTRY_TYPE_BATTERY_PARTICIPANT:
             continue
-        data = subentry.data
-        entity_id = data.get(CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY)
-        if not isinstance(entity_id, str) or not entity_id:
-            continue
-        states = availability.available_states(
-            entity_id, data.get(CONF_BATTERY_PARTICIPANT_AVAILABLE_STATES)
-        )
-        readers.setdefault(entity_id, []).append(_availability_reader(states))
+        for entity_id, reader in watch_readers(subentry.data):
+            readers.setdefault(entity_id, []).append(reader)
     return {entity_id: tuple(found) for entity_id, found in readers.items()}
 
 

@@ -468,6 +468,60 @@ def test_debounce_coalesces_a_burst_of_state_changes_into_one_solve():
             participant_watch.configure(hass, _participants_entry("entry_none", {}))
             assert captured == {}
 
+            # test_the_session_charger_and_return_time_entities_are_watched
+            # (#2652): the session and second-charger entities by what their
+            # states mean, the two times by any new value; the session-energy
+            # counter (it moves all through a session) is not.
+            watched = participant_watch.watched(
+                _participants_entry(
+                    "entry_model",
+                    {
+                        const.CONF_BATTERY_PARTICIPANT_SESSION_ENTITY: "switch.dc",
+                        const.CONF_BATTERY_PARTICIPANT_CHARGER_CAR_ENTITY: (
+                            "binary_sensor.is_this_car"
+                        ),
+                        const.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_ENTITY: (
+                            "sensor.ac"
+                        ),
+                        const.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_STATES: (
+                            "Charging, Connected"
+                        ),
+                        const.CONF_BATTERY_PARTICIPANT_RETURN_BY_ENTITY: (
+                            "input_datetime.back"
+                        ),
+                        const.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_UNTIL_ENTITY: (
+                            "input_datetime.ac_until"
+                        ),
+                        const.CONF_BATTERY_PARTICIPANT_SESSION_ENERGY_ENTITY: (
+                            "sensor.dc_session"
+                        ),
+                    },
+                )
+            )
+            assert sorted(watched) == [
+                "binary_sensor.is_this_car",
+                "input_datetime.ac_until",
+                "input_datetime.back",
+                "sensor.ac",
+                "switch.dc",
+            ]
+            (ac,) = watched["sensor.ac"]
+            assert ac("Charging") == ac("connected") and ac("Charging") != ac("Idle")
+            (back,) = watched["input_datetime.back"]
+            assert back("2026-09-09 01:30:00") != back("2026-09-09 02:30:00")
+            # A power sensor read against a threshold: only crossing it counts.
+            (power,) = participant_watch.watched(
+                _participants_entry(
+                    "entry_power",
+                    {
+                        const.CONF_BATTERY_PARTICIPANT_SESSION_ENTITY: "sensor.dc_kw",
+                        const.CONF_BATTERY_PARTICIPANT_SESSION_ABOVE: 0.5,
+                    },
+                )
+            )["sensor.dc_kw"]
+            assert power("-3.1") == power("12") and power("12") != power("0.2")
+            assert power("0.2") == power("unavailable")
+
     asyncio.run(_run_participants())
 
 

@@ -214,3 +214,37 @@ def test_a_fresh_install_says_each_part_is_not_configured_yet(registry, run_stat
     assert away["available"] is False
     bare = dg._battery_participant_diagnostics(_hass({}), {})
     assert bare["available"] is True and bare["soc_sensor_state"] is None
+    assert "ev_availability" not in away and "ev_availability" not in bare
+
+    # test_a_participant_using_the_charger_model_shows_what_the_plan_read
+    # (#2652): on its 7 kW charge-only second charger, with a spent budget
+    # that does not apply off the main charger.
+    on_second = dg._battery_participant_diagnostics(
+        _hass(
+            {
+                "binary_sensor.car_home": _state("off"),
+                "sensor.ac_status": _state("Charging"),
+            }
+        ),
+        {
+            const.CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY: "binary_sensor.car_home",
+            const.CONF_BATTERY_PARTICIPANT_MAX_CHARGE_KW: 11.0,
+            const.CONF_BATTERY_PARTICIPANT_MAX_DISCHARGE_KW: 11.0,
+            const.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_ENTITY: "sensor.ac_status",
+            const.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_STATES: "Charging",
+            const.CONF_BATTERY_PARTICIPANT_SECOND_CHARGER_MAX_CHARGE_KW: 7.0,
+            const.CONF_BATTERY_PARTICIPANT_SESSION_BUDGET_KWH: 4.8,
+        },
+    )["ev_availability"]
+    assert on_second["state"] == "on_second_charger"
+    assert (on_second["charge_limit_now_kw"], on_second["discharge_limit_now_kw"]) == (
+        7.0,
+        0.0,
+    )
+    assert on_second["main_charger_assumed_from"] is not None
+    assert on_second["plugged_only_window"] is None
+    assert on_second["session_budget_left_kwh"] is None
+    assert on_second["entity_states"] == {
+        "binary_sensor.car_home": "off",
+        "sensor.ac_status": "Charging",
+    }

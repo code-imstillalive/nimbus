@@ -532,6 +532,8 @@ def install_ha_stubs() -> None:
         # CHANGE toggle, so it must exist on the stub for every test that
         # imports that module (whether or not it exercises the toggle).
         BooleanSelector=_StubSelectorBase,
+        # #2652: the participant form's plugged-in-only window times.
+        TimeSelector=_StubSelectorBase,
     )
     # Real string values + a REAL converter, not opaque MagicMocks -- this
     # exact area (a solar sensor reporting W while battery/grid sensors

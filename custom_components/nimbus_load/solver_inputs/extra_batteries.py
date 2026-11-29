@@ -37,7 +37,8 @@ from __future__ import annotations
 
 import math
 import time
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 try:
     from ..solver import elements
@@ -63,13 +64,10 @@ _DEFAULT_EXTRA_BATTERY_DISCHARGE_COST: float = 0.01
 # nimbus issue #779 (Mark Purcell, confirmed decision): a battery
 # participant reading "away" right now is only bounded evidence for the
 # NEAR term -- see BatteryConfig.unavailable_until_period_index's own
-# docstring for the full mechanism this backs. Explicitly a fixed
-# constant, not a wizard field: Mark's own ask was "the next hour," and
-# he confirmed it's the right value as-is, not a placeholder to tune
-# against real commute patterns first (detailed availability -- knowing
-# WHEN a car actually returns -- stays out of scope, waiting on real
-# calendar/trip-window integration, #467 item 3).
-_BATTERY_PARTICIPANT_AWAY_EXCLUSION_HOURS: float = 1.0
+# docstring for the full mechanism this backs. Mark's own ask was "the next
+# hour", which stays the default; since #2652 it is the participant's own
+# *Away hours* setting (const.DEFAULT_PARTICIPANT_AWAY_HOURS when blank), and
+# a "return by" entity can push it later (solver_inputs/ev_availability.py).
 
 # nimbus issue #563 item 2: log-once-per-participant dedup for the
 # "departure_hour/must_have_soc_by_departure_percent set alone" partial-
@@ -284,12 +282,15 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
     sw = _solver_writer()
     if solver_shared.NATIVE.hass is None:
         return []
+    from . import ev_availability
+
     try:
         from ..const import (
             CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY,
             CONF_BATTERY_PARTICIPANT_AVAILABLE_STATES,
             CONF_BATTERY_PARTICIPANT_CAPACITY_KWH,
             CONF_BATTERY_PARTICIPANT_CHARGE_LIMIT_ENTITY,
+            CONF_BATTERY_PARTICIPANT_CHARGER_CAR_ENTITY,
             CONF_BATTERY_PARTICIPANT_DEGRADATION_COST_PER_KWH,
             CONF_BATTERY_PARTICIPANT_DEPARTURE_HOUR,
             CONF_BATTERY_PARTICIPANT_EFFICIENCY_PERCENT,
@@ -315,6 +316,7 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
             CONF_BATTERY_PARTICIPANT_AVAILABLE_STATES,
             CONF_BATTERY_PARTICIPANT_CAPACITY_KWH,
             CONF_BATTERY_PARTICIPANT_CHARGE_LIMIT_ENTITY,
+            CONF_BATTERY_PARTICIPANT_CHARGER_CAR_ENTITY,
             CONF_BATTERY_PARTICIPANT_DEGRADATION_COST_PER_KWH,
             CONF_BATTERY_PARTICIPANT_DEPARTURE_HOUR,
             CONF_BATTERY_PARTICIPANT_EFFICIENCY_PERCENT,
@@ -511,23 +513,58 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
                 ),
             )
         # nimbus issue #779: a currently-away participant is only gated
-        # for the next _BATTERY_PARTICIPANT_AWAY_EXCLUSION_HOURS, not
-        # this whole solve's horizon -- resolved to a real period index
-        # the same way departure_hour is resolved further down (first
-        # period whose own start is >= now + the exclusion window).
+        # for its away hours (1 unless set), or until its "return by" time
+        # if later, not this whole solve's horizon -- resolved to a real
+        # period index the same way departure_hour is resolved further down
+        # (first period whose own start is >= that time).
         # `periods` being unavailable (an older/manual caller with no
         # period context) falls back to the pre-#779 whole-horizon gate
         # -- same graceful-degradation posture #563 items 2/3 already
         # established for this same function.
+        #
+        # #2652: a participant that sets a session entity, a second charger,
+        # a plugged-in-only window or a per-plug budget gets per-period
+        # limits instead (ev_availability.schedule): each direction's own
+        # ceiling by period, from where the car is plugged in now.
         unavailable_until_period_index: int | None = None
-        if not available and periods is not None:
-            period_starts = periods.period_starts
-            if period_starts:
-                cutoff = period_starts[0] + timedelta(
-                    hours=_BATTERY_PARTICIPANT_AWAY_EXCLUSION_HOURS
+        ev_settings = ev_availability.settings_from(data)
+        ev_schedule: ev_availability.Schedule | None = None
+        ev_starts = (periods.period_starts if periods is not None else None) or []
+        ev_shared_charger = bool(data.get(CONF_BATTERY_PARTICIPANT_CHARGER_CAR_ENTITY))
+        if ev_availability.model_configured(data) or ev_shared_charger or not available:
+            ev_reading = ev_availability.read(
+                data,
+                solver_shared.NATIVE.hass.states.get,
+                sw._local(ev_starts[0] if ev_starts else datetime.now(UTC)),
+            )
+            if ev_availability.model_configured(data):
+                # Reachable on either charger: what the SoC warning below and
+                # the no-period fallback read.
+                available = ev_reading.on_charger or ev_reading.on_second_charger
+                if ev_starts:
+                    ev_schedule = ev_availability.schedule(
+                        ev_settings, ev_reading, ev_starts, sw._local
+                    )
+                    solver_shared._LOGGER.debug(
+                        "Nimbus #2652: battery participant '%s' is %s; main "
+                        "charger assumed from %s, plugged-in-only window %s, "
+                        "per-plug budget left %s kWh",
+                        name,
+                        ev_schedule.state,
+                        ev_schedule.main_charger_from,
+                        ev_schedule.window,
+                        ev_schedule.budget_left_kwh,
+                    )
+            else:
+                # The "this car is the one on the charger" entity counts
+                # here too; without it this is the reading above.
+                available = ev_reading.on_charger
+            if ev_schedule is None and not available and ev_starts:
+                cutoff = ev_availability.away_until(
+                    ev_settings, ev_reading, ev_starts[0]
                 )
                 unavailable_until_period_index = sum(
-                    1 for start in period_starts if start < cutoff
+                    1 for start in ev_starts if start < cutoff
                 )
         # Parity fix (2026-09-08, Mark Purcell's own live-tested #563
         # review): the home battery's own live SoC read in main() logs a
@@ -726,8 +763,26 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
             max_soc_kwh,
             initial_soc_kwh,
         )
+        # #2652: with per-period limits the limits say when the car can be
+        # used, so the whole-solve gate is left open, and the battery's own
+        # ceiling is the better of its two chargers (each period's limit
+        # holds it to the charger it is on).
+        ev_limits: dict[str, Any] = {}
+        if ev_schedule is not None:
+            available = True
+            max_charge_kw = max(max_charge_kw, ev_settings.second_charge_kw)
+            max_discharge_kw = max(max_discharge_kw, ev_settings.second_discharge_kw)
+            ev_limits = {
+                "charge_limit_kw_by_period": ev_schedule.charge_kw,
+                "discharge_limit_kw_by_period": ev_schedule.discharge_kw,
+                "off_shared_charger_period_indices": (
+                    ev_schedule.off_shared_charger or None
+                ),
+                "discharge_budgets": ev_schedule.budgets or None,
+            }
         batteries.append(
             elements.BatteryConfig(
+                **ev_limits,
                 name=name,
                 capacity_kwh=capacity_kwh,
                 initial_soc_kwh=initial_soc_kwh,
