@@ -17,6 +17,11 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **Docs: why the battery dispatch blueprint's *Minimum dwell* is in the follower** (#2658, part of #2650). It is the follower's one deliberate exception to "followers add no logic": it holds only the inverter's mode (never the power) to spare the mode switch, a hardware cost the plan doesn't see; the economic damping is the plan's own *Direction Change Margin*. Set it to 0 for a pure follower. No behaviour change (the default stays 3 minutes).
 - Internal: tests 1020 -> 1020 (the guard is a named part of an existing test).
 - Install shapes (#2394): changes the plan only on installs with no P2P block configured (all three block rates 0) and a horizon crossing midnight; seen on a tester's install. The reference household and any install with a block: unchanged (verified by the golden snapshots of block scenarios, unchanged).
+- Devhub validation: **confirmed live on devhub (HA 2026.11.3) at bbd540ec** (`release/0.120.0`, installed untagged through Home Assistant's marketplace by branch at 11:53 AEST, 29 Nov, restarted; read through 11:57).
+  - 125 of the 129 Nimbus entities carrying a version read 0.120.0; the other four are the daily reports (three on 0.118.0, the quality report on 0.119.0). No Nimbus entity unavailable from this release; plan `optimal` (solved 11:57). All 63 Solver numbers present and unchanged from a read just before the restart. No Nimbus Repair; no Nimbus error in the system log.
+  - `sensor.nimbus_status` What's new leads with 0.120.0.
+  - The fix itself (no P2P block: terminal value at the horizon's end only) is verified by its guard test and the golden snapshots: the 18 no-block scenarios crossing midnight changed, the block scenarios did not (regenerated with CI's highspy 1.16.0; a control run on the previous main reproduced every snapshot unchanged). It was also reproduced from the tester's own diagnostics: before, the plan sold at 12.2-12.9 c after midnight while skipping 15.0-15.6 c before it; with the fix it sells at 15.0-17.0 c before midnight.
+- Consumer check: no setting, entity id or name changes. With no P2P block configured, a plan spanning midnight sells at different (better) hours; with any block configured, nothing changes.
 
 ## [0.119.0] - 2026-11-29
 
