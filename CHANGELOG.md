@@ -8,8 +8,14 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.125.0] - 2026-11-30
+
+**Find my panels first lists the solar inverters it found and asks which to use.**
+
 - Find my panels names each PV String by its own title in its note and its *PV Strings to remove* list (0.124.1 read "PV String String 3" for a PV String titled "String 3").
 - **Find my panels asks which solar inverters to use** (#2712). It first lists the integrations on this Home Assistant that report solar power, found by what they report (per-MPPT, per-string, numbered PV inputs or an inverter's DC power), not from a list of brands, and only from integrations that are set up and enabled. The ones the Energy dashboard's solar production leads to are pre-ticked; when it leads to none, every inverter found is. An integration with only a single "solar power" reading is listed only when your Energy dashboard leads to it or no inverter reports per-array power; otherwise it is another integration's derived figure (Amber's, say) and is left out. Ticking none says so, instead of reading like a failed search. Where an inverter reports both DC and AC power, only the DC is offered, so two inverters no longer come out as four arrays.
+- Internal: tests 1020 -> 1020 (each guard is a named part of an existing test).
+- Install shapes (#2394): Find my panels changes only when it is run; it now starts with the inverters screen, pre-ticked from the Energy dashboard or, when that leads nowhere, every inverter found. Nothing is created or removed without a tick. The plan is unchanged everywhere.
 
 ## [0.124.1] - 2026-11-30
 
@@ -20,6 +26,12 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **The Energy dashboard's solar forecast shows whole hours** (Nimbus's own solar forecaster). The forecast is remade every 15 minutes from the time it is made, and each hour that has passed stays on the dashboard as it was last forecast, so each past hour kept only the last quarter-hour or so of its forecast: about a quarter of the real figure (9.4 kW forecast for 09:00 read 2.35 kWh). An hour a forecast starts part-way through is now given the whole hour at the mean of its rows. The forecast itself, Solar Lab and the plan are unchanged.
 - Internal: tests 1020 -> 1020 (each guard is a named part of an existing test).
 - Install shapes (#2394): Find my panels changes only when it is run, and nothing is removed without a tick; where nothing can be traced it offers every integration's arrays, as before 0.124.0. The Energy dashboard change touches only Nimbus's own solar forecast as the dashboard sees it, on installs with the solar forecaster on. The plan is unchanged everywhere.
+- Devhub validation: **confirmed live on devhub (HA 2026.11.3) at 5b6e59da** (`release/0.124.1`, installed untagged through Home Assistant's marketplace by branch and restarted at 12:40 AEST, 30 Nov; read through 12:42).
+  - 125 of the 129 Nimbus entities carrying a version read 0.124.1; the other four are the daily reports. No Nimbus entity unavailable; plan `optimal` (solved 12:41). All 65 Solver numbers present and unchanged from a read before the restart (12:25). No Nimbus Repair; no Nimbus error in the system log.
+  - #2713 exercised with a declared solar source this time (devhub's Energy dashboard lists its two Sungrow inverters, set up for this test): Find my panels offers only the Sungrow inverter's six MPPT sensors and ticks the three with output; devhub's three PV Strings on a test feed are listed as not from a solar inverter and kept unless ticked (0.124.0 would have removed them). The flow was aborted, nothing saved. The flow-splitter walk is verified by its guard test, shown failing first; devhub has no such integration.
+  - #2714 is not exercised on devhub (its Energy dashboard does not use Nimbus's solar forecast); verified by its guard test, shown failing first.
+  - Seen on screen: the not-from-a-solar-inverter note reads "PV String String 3" for a PV String titled "String 3" (wording only; fixed next).
+- Consumer check: no entity id or name changes. Find my panels removes no PV String unless ticked under the new *PV Strings to remove*, and where the Energy dashboard can't be traced it offers every integration's arrays again. The Energy dashboard's Nimbus solar forecast shows whole hours from this release on (hours already past stay as they were drawn).
 
 ## [0.124.0] - 2026-11-30
 
