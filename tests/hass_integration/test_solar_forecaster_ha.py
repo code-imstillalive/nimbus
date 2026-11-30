@@ -217,6 +217,23 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
                 "find_panels": True,
             },
         )
+        # first, the solar inverters found on this Home Assistant (#2712, Mark Purcell: "you have
+        # these solar inverters installed, use them?"): the Energy dashboard's own pre-ticked;
+        # another integration's single "solar power" total listed for the household to decide
+        assert result["step_id"] == "solar_forecaster_inverters"
+        found_inv = {
+            o["value"]: o["label"]
+            for o in result["data_schema"].schema["inverters"].config["options"]
+        }
+        assert {"inverter", "other_inverter", "hybrid", "ev_wallbox"} <= set(found_inv)
+        assert "total" in found_inv["ev_wallbox"]
+        (inv_field,) = [
+            k for k in result["data_schema"].schema if str(k) == "inverters"
+        ]
+        assert set(inv_field.default()) == {"inverter", "other_inverter", "hybrid"}
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {"inverters": ["inverter", "other_inverter", "hybrid"]}
+        )
         assert result["step_id"] == "solar_forecaster_find"
         offered = [
             o["value"] for o in result["data_schema"].schema["arrays"].config["options"]
@@ -347,6 +364,56 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         # the copy's PV String is replaced by the inverter's own total; the older
         # inverter's is kept, as it was not ticked for removal
         assert strings == {wall, roof1, roof2, plant, older}
+        # what counts as a solar inverter, from what an integration reports, never a list of
+        # brands (#2712): a hybrid plant's PV1-PV4, two inverters' DC power (their AC power is
+        # the same panels again, so DC is offered), a single "solar power" total is a total,
+        # and a retired config entry's sensors are not offered at all
+        for k in range(1, 5):
+            _power(
+                hass,
+                "sigen",
+                f"sigen_inverter_pv{k}_power",
+                f"Sigen Inverter PV{k} Power",
+            )
+        for i in (1, 2):
+            for kind in ("dc", "ac"):
+                _power(
+                    hass,
+                    "solaredge_modbus_multi",
+                    f"solaredge_i{i}_{kind}_power",
+                    f"SolarEdge I{i} {kind.upper()} Power",
+                )
+        _power(hass, "amber_v2x", "v2x_solar_power", "Solar power")
+        retired = MockConfigEntry(domain="solaredge_modbus", title="SolarEdge SE7K")
+        retired.add_to_hass(hass)  # never set up: not loaded
+        old = (
+            er.async_get(hass)
+            .async_get_or_create(
+                "sensor",
+                "solaredge_modbus",
+                "se7k_dc_power",
+                config_entry=retired,
+                suggested_object_id="se7k_dc_power",
+            )
+            .entity_id
+        )
+        hass.states.async_set(
+            old, "2.0", {"unit_of_measurement": "kW", "device_class": "power"}
+        )
+        inv = {i["platform"]: i for i in sfs.inverters_found(hass)}
+        assert inv["sigen"]["kind"] == "inverter" and inv["sigen"]["arrays"] == 4
+        assert inv["solaredge_modbus_multi"]["kind"] == "inverter"
+        assert inv["solaredge_modbus_multi"]["arrays"] == 2  # DC, not DC and AC
+        assert inv["amber_v2x"]["kind"] == "total"
+        assert "solaredge_modbus" not in inv
+        offered_se = {
+            o["value"]
+            for o in sfs.find_array_sensors(hass, set(), {"solaredge_modbus_multi"})
+        }
+        assert offered_se == {
+            "sensor.solaredge_i1_dc_power",
+            "sensor.solaredge_i2_dc_power",
+        }
         assert entry.options[CONF_SOLAR_FORECASTER_ENABLED] is True
         assert entry.options[CONF_SOLAR_FORECASTER_HISTORY_DAYS] == 14
         await hass.config_entries.async_reload(entry.entry_id)
