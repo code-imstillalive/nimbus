@@ -225,6 +225,18 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.124.1",
+        "30 Nov 2026",
+        (
+            "Find my panels never removes a PV String unless you tick it.",
+            (
+                "Find my panels finds your inverter through another integration, and "
+                "offers every integration's arrays when it can't tell."
+            ),
+            "The Energy dashboard's solar forecast shows whole hours.",
+        ),
+    ),
+    (
         "0.124.0",
         "30 Nov 2026",
         (
