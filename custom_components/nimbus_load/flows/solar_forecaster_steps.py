@@ -255,23 +255,26 @@ def _dc_over_ac(ids: list[str]) -> list[str]:
 def inverters_found(hass) -> list[dict[str, Any]]:
     """The solar inverters on this Home Assistant, by what each integration reports (#2712,
     Mark Purcell: "you have these solar inverters installed, use them?"), never a list of
-    brands: `inverter` when it has per-array sensors, `total` when it has only a single "solar
-    power" sort of reading (another integration's copy of the site's output, perhaps). Only
-    loaded, enabled integrations. Each: platform, title, kind, arrays."""
+    brands: an integration with per-array sensors (per MPPT, per string, numbered PV inputs or
+    DC power). One with only a single derived "solar power" reading is not an inverter and is
+    left out (Mark Purcell: "it isn't a solar inverter, it's a derived value"). Only loaded,
+    enabled integrations. Each: platform, title, kind, arrays."""
     out = []
     for platform, ids in _array_families(hass).items():
         if platform == "template":
             continue
         per = _per_array(ids)
+        if not per:
+            continue  # a derived reading of the site's solar, not an inverter
         out.append(
             {
                 "platform": platform,
                 "title": _platform_title(hass, platform),
-                "kind": "inverter" if per else "total",
-                "arrays": len(per) if per else len(ids),
+                "kind": "inverter",
+                "arrays": len(per),
             }
         )
-    out.sort(key=lambda i: (i["kind"] != "inverter", -i["arrays"], i["platform"]))
+    out.sort(key=lambda i: (-i["arrays"], i["platform"]))
     return out
 
 
@@ -863,8 +866,7 @@ class SolarForecasterSteps:
         """The solar inverters found on this Home Assistant, ticked to use (#2712, Mark
         Purcell: "you have these solar inverters installed, do you want me to use them?").
         Pre-ticked: those the Energy dashboard's solar production leads to, else every one
-        that reports per-array power. A single "solar power" total is listed, unticked, for
-        the household to say whether it is one of their inverters."""
+        that reports per-array power. A derived reading of the site's solar is not listed."""
         if user_input is not None:
             self._solar_inverters = set(user_input.get("inverters", []))
             return await self.async_step_solar_forecaster_find()
@@ -883,10 +885,7 @@ class SolarForecasterSteps:
             )
 
         def label(i: dict[str, Any]) -> str:
-            name = f"{i['title']} ({i['platform']})"
-            if i["kind"] == "inverter":
-                return f"{name} — {i['arrays']} array input(s)"
-            return f"{name} — a solar total, not per array: one of your inverters?"
+            return f"{i['title']} ({i['platform']}) — {i['arrays']} array input(s)"
 
         return self.async_show_form(
             step_id="solar_forecaster_inverters",

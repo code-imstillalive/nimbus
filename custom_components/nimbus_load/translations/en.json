@@ -397,7 +397,7 @@
       },
       "solar_forecaster_inverters": {
         "title": "Solar inverters found",
-        "description": "Found {count} integration(s) on this Home Assistant that report solar power. Ticked: {why}. Untick any that isn't one of your solar inverters, and tick any that is. A solar total, not per array, is often another integration's reading of your site's output: tick it only if it is your inverter's own. Next, Find my panels offers the ticked inverters' array inputs.",
+        "description": "Found {count} solar inverter integration(s) on this Home Assistant, by their per-MPPT, per-string, numbered PV or DC power sensors. Ticked: {why}. Untick any that isn't one of your solar inverters, and tick any that is. An integration with only a single solar reading (another integration's derived figure) is not listed. Next, Find my panels offers the ticked inverters' array inputs.",
         "data": {
           "inverters": "Solar inverters to use"
         }
