@@ -225,6 +225,16 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.125.0",
+        "30 Nov 2026",
+        (
+            (
+                "Find my panels first lists the solar inverters it found and asks which "
+                "to use; an inverter's DC power is offered, not its AC as well."
+            ),
+        ),
+    ),
+    (
         "0.124.1",
         "30 Nov 2026",
         (
