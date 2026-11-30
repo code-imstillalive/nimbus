@@ -8,6 +8,9 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- Find my panels names each PV String by its own title in its note and its *PV Strings to remove* list (0.124.1 read "PV String String 3" for a PV String titled "String 3").
+- **Find my panels asks which solar inverters to use** (#2712). It first lists the integrations on this Home Assistant that report solar power, found by what they report (per-MPPT, per-string, numbered PV inputs or an inverter's DC power), not from a list of brands, and only from integrations that are set up and enabled. The ones the Energy dashboard's solar production leads to are pre-ticked; when it leads to none, every inverter found is. An integration with only a single "solar power" reading is listed only when your Energy dashboard leads to it or no inverter reports per-array power; otherwise it is another integration's derived figure (Amber's, say) and is left out. Ticking none says so, instead of reading like a failed search. Where an inverter reports both DC and AC power, only the DC is offered, so two inverters no longer come out as four arrays.
+
 ## [0.124.1] - 2026-11-30
 
 **Find my panels never removes a PV String you didn't tick and finds an inverter behind another integration, and the Energy dashboard's solar forecast shows whole hours.**
