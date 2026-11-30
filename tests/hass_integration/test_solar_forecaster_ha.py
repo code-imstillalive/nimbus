@@ -233,6 +233,11 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         ]
         assert set(inv_field.default()) == {"inverter", "other_inverter", "hybrid"}
         result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {"inverters": []}
+        )  # none ticked: asked again, saying it was your choice, not a failed search
+        assert result["step_id"] == "solar_forecaster_inverters"
+        assert result["errors"] == {"base": "no_inverters_chosen"}
+        result = await hass.config_entries.options.async_configure(
             result["flow_id"], {"inverters": ["inverter", "other_inverter", "hybrid"]}
         )
         assert result["step_id"] == "solar_forecaster_find"
@@ -406,6 +411,18 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         assert inv["solaredge_modbus_multi"]["kind"] == "inverter"
         assert inv["solaredge_modbus_multi"]["arrays"] == 2  # DC, not DC and AC
         assert "amber_v2x" not in inv  # a derived reading, never an inverter
+        # Mark's rule (#2716 review): a single-reading integration is still asked about when
+        # the Energy dashboard leads to it, or when no per-array inverter exists at all (a
+        # basic inverter that reports one power figure), never by name
+        traced = {i["platform"]: i for i in sfs.inverters_found(hass, {"amber_v2x"})}
+        assert traced["amber_v2x"]["kind"] == "total"
+        with patch.object(
+            sfs,
+            "_array_families",
+            return_value={"basic_inverter": ["sensor.symo_power"]},
+        ):
+            (lone,) = sfs.inverters_found(hass)
+        assert (lone["platform"], lone["kind"]) == ("basic_inverter", "total")
         assert "solaredge_modbus" not in inv
         offered_se = {
             o["value"]
