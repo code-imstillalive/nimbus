@@ -783,8 +783,10 @@ class SolarForecasterSteps:
         taken = {s.data.get(CONF_PV_STRING_ENTITY) for s in self._pv_strings()}
         notes: list[str] = []
         found, solar = await panel_candidates(self.hass, taken, notes)
-        # PV Strings on a sensor that is not from one of the site's solar inverters (another
-        # integration's "solar power") are replaced by the inverters' own sensors (#2678)
+        # PV Strings on a sensor that is not from one of the site's declared solar inverters
+        # (another integration's "solar power", #2678, or an older inverter the Energy
+        # dashboard doesn't list, #2712) are offered for removal, unticked: nothing is
+        # removed without the household's tick
         reg = er.async_get(self.hass)
         not_solar = {}
         if solar and found:
@@ -794,12 +796,12 @@ class SolarForecasterSteps:
                 if entry is not None and entry.platform not in solar:
                     not_solar[sub.subentry_id] = sub.title
         if user_input is not None:
-            if user_input.get("arrays"):
-                for sid in getattr(self, "_solar_not_solar", {}) or {}:
-                    if sid in self.config_entry.subentries:
-                        self.hass.config_entries.async_remove_subentry(
-                            self.config_entry, sid
-                        )
+            offered_removal = getattr(self, "_solar_not_solar", {}) or {}
+            for sid in user_input.get("remove", []):
+                if sid in offered_removal and sid in self.config_entry.subentries:
+                    self.hass.config_entries.async_remove_subentry(
+                        self.config_entry, sid
+                    )
             replaces = getattr(self, "_solar_replaces", {}) or {}
             for eid in user_input.get("arrays", []):
                 if eid in replaces and replaces[eid] in self.config_entry.subentries:
@@ -929,12 +931,28 @@ class SolarForecasterSteps:
         self._solar_replaces = replaces
         self._solar_not_solar = not_solar
         replaced = (
-            " PV Strings replaced on Submit, as not from a solar inverter: "
-            + ", ".join(not_solar.values())
-            + "."
+            " Not from a solar inverter in your Energy dashboard: "
+            + ", ".join(f"PV String {t}" for t in not_solar.values())
+            + ". Each is kept unless you tick it under PV Strings to remove."
             if not_solar
             else ""
         ) + "".join(notes)
+        removal = (
+            {
+                vol.Optional("remove", default=[]): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[
+                            {"value": sid, "label": f"PV String {title}"}
+                            for sid, title in not_solar.items()
+                        ],
+                        multiple=True,
+                        mode=selector.SelectSelectorMode.LIST,
+                    )
+                )
+            }
+            if not_solar
+            else {}
+        )
         return self.async_show_form(
             step_id="solar_forecaster_find",
             data_schema=vol.Schema(
@@ -951,7 +969,8 @@ class SolarForecasterSteps:
                             multiple=True,
                             mode=selector.SelectSelectorMode.LIST,
                         )
-                    )
+                    ),
+                    **removal,
                 }
             ),
             description_placeholders={"count": str(len(found)), "replaced": replaced},

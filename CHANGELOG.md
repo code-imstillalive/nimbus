@@ -8,6 +8,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **Find my panels never removes a PV String you didn't tick** (#2712). 0.124.0 removed, on Submit, every PV String on an integration the Energy dashboard doesn't list as solar, which took out a tester's strings on a second, older inverter (a Fronius beside a GoodWe). Those PV Strings are now listed under *PV Strings to remove*, unticked, and only the ticked ones go. A found sensor that reads the same panels as an older PV String still replaces it, as before.
 - **Find my panels finds the inverter behind another integration** (#2712). 0.124.0 counted as solar inverters only the integrations the Energy dashboard's solar sources come from, so on an install whose source is made by an integration between the inverter and the dashboard (a flow splitter) it found nothing at all. A source is now followed through whatever it is made from: an entity named in its config, its `source_entity` or `source` attribute, or one of its integration's own entities whose state names a sensor. Every integration along the way with per-array power sensors counts. If the sources still lead to nothing to offer, nothing is filtered, and the screen says so.
 ## [0.124.0] - 2026-11-30
 
