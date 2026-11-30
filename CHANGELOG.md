@@ -8,9 +8,16 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.124.1] - 2026-11-30
+
+**Find my panels never removes a PV String you didn't tick and finds an inverter behind another integration, and the Energy dashboard's solar forecast shows whole hours.**
+
 - **Find my panels never removes a PV String you didn't tick** (#2712). 0.124.0 removed, on Submit, every PV String on an integration the Energy dashboard doesn't list as solar, which took out a tester's strings on a second, older inverter (a Fronius beside a GoodWe). Those PV Strings are now listed under *PV Strings to remove*, unticked, and only the ticked ones go. A found sensor that reads the same panels as an older PV String still replaces it, as before.
 - **Find my panels finds the inverter behind another integration** (#2712). 0.124.0 counted as solar inverters only the integrations the Energy dashboard's solar sources come from, so on an install whose source is made by an integration between the inverter and the dashboard (a flow splitter) it found nothing at all. A source is now followed through whatever it is made from: an entity named in its config, its `source_entity` or `source` attribute, or one of its integration's own entities whose state names a sensor. Every integration along the way with per-array power sensors counts. If the sources still lead to nothing to offer, nothing is filtered, and the screen says so.
 - **The Energy dashboard's solar forecast shows whole hours** (Nimbus's own solar forecaster). The forecast is remade every 15 minutes from the time it is made, and each hour that has passed stays on the dashboard as it was last forecast, so each past hour kept only the last quarter-hour or so of its forecast: about a quarter of the real figure (9.4 kW forecast for 09:00 read 2.35 kWh). An hour a forecast starts part-way through is now given the whole hour at the mean of its rows. The forecast itself, Solar Lab and the plan are unchanged.
+- Internal: tests 1020 -> 1020 (each guard is a named part of an existing test).
+- Install shapes (#2394): Find my panels changes only when it is run, and nothing is removed without a tick; where nothing can be traced it offers every integration's arrays, as before 0.124.0. The Energy dashboard change touches only Nimbus's own solar forecast as the dashboard sees it, on installs with the solar forecaster on. The plan is unchanged everywhere.
+
 ## [0.124.0] - 2026-11-30
 
 **Find my panels uses only your solar inverters, the overnight need holds the whole night without buying into a gap, a car's power limits can follow a forecast, and shadow prices per limit and per battery.**
@@ -22,6 +29,12 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - The Solar forecaster screen now says the *Find my panels now* tick, at the bottom of the same form, is where the PV Strings change.
 - Internal: tests 1020 -> 1020 (each guard is a named part of an existing test).
 - Install shapes (#2394): Find my panels changes only what the options screen offers and ticks; with no solar source in the Energy dashboard nothing is filtered, as before. The overnight need still changes the plan only where its premium is set (0 = off). The power-limit forecast fields are blank by default (no change). Shadow prices per limit and per battery are new attributes beside the old ones; the plan itself is unchanged where none of these is set (golden snapshots unchanged).
+- Devhub validation: **confirmed live on devhub (HA 2026.11.3) at d8ff6cd3** (`release/0.124.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 06:33 AEST, 30 Nov; read through 06:36).
+  - 125 of the 129 Nimbus entities carrying a version read 0.124.0; the other four are the daily reports. No Nimbus entity unavailable; plan `optimal` (solved 06:35). All 65 Solver numbers present and unchanged from a read before the restart (06:22). No Nimbus Repair; no Nimbus error in the system log. The plan publishes `binding_constraints_now` (#2684) and `overnight_need` (#2651).
+  - #2678: Find my panels on devhub, which has no solar source in its Energy dashboard, so nothing is filtered (the documented fallback): it offers the Sungrow inverter's six MPPT sensors and a test feed's copies of them; the copies are marked "already counted" and left unticked, and the three MPPTs with output are ticked. The flow was aborted, nothing saved.
+  - #2651/#2703 exercised with the rule on: devhub keeps an earlier test's premium (0.40) and contingency (3 %), and the plan publishes `overnight_need` (target 18.76 % from period 31, the next night, 22.4 h until solar covers the house) and solves `optimal`. The mid-night case (a night already running at period 0) is verified by its guard test, shown failing first.
+  - #2699 is verified by its guard test, shown failing first; the two fields are new in this release and are blank on devhub's one participant (Test EV), so its plan is unchanged.
+- Consumer check: no entity id or name changes. Find my panels may now offer fewer sensors where the Energy dashboard lists solar sources (only those integrations), and replaces on Submit a PV String on any other integration. Two new optional battery-participant fields (blank by default). The overnight need, where switched on, no longer buys into a gap already there mid-night. New plan attributes `binding_constraints_now` and per-battery shadow prices.
 
 ## [0.123.0] - 2026-11-29
 
