@@ -516,6 +516,17 @@ def _store_and_jobs(tmp_path):
         (h0 + dt.timedelta(hours=1)).isoformat(): 4000.0,
         (h0 + dt.timedelta(hours=3)).isoformat(): 2000.0,
     }
+    # a forecast made part-way through an hour (rows from :35) still gives that hour a whole
+    # hour: the hour is frozen as it was last forecast once it passes, so a part-hour would
+    # stay on the Energy dashboard as a fraction of the forecast (30 Nov 2026: 09:00 read
+    # 2.35 kWh, the last quarter-hour of a 9.4 kW forecast)
+    mid = [
+        {"time": (h0 + dt.timedelta(minutes=35 + 15 * k)).isoformat(), "value": 8.0}
+        for k in range(10)
+    ]
+    wh = runner.wh_hours(mid, {}, since=(h0 - dt.timedelta(hours=2)).timestamp())
+    assert wh[h0.isoformat()] == 8000.0
+    assert wh[(h0 + dt.timedelta(hours=1)).isoformat()] == 8000.0
     # the weather strip comes from the stored weather alone (no trained model): a new install
     # shows it from its first download, not a week later with the first solar forecast
     pics = runner.weather_strip(

@@ -8,6 +8,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **The Energy dashboard's solar forecast shows whole hours** (Nimbus's own solar forecaster). The forecast is remade every 15 minutes from the time it is made, and each hour that has passed stays on the dashboard as it was last forecast, so each past hour kept only the last quarter-hour or so of its forecast: about a quarter of the real figure (9.4 kW forecast for 09:00 read 2.35 kWh). An hour a forecast starts part-way through is now given the whole hour at the mean of its rows. The forecast itself, Solar Lab and the plan are unchanged.
 ## [0.124.0] - 2026-11-30
 
 **Find my panels uses only your solar inverters, the overnight need holds the whole night without buying into a gap, a car's power limits can follow a forecast, and shadow prices per limit and per battery.**
