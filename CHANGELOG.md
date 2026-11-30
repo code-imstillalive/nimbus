@@ -8,6 +8,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **Solar Lab names its weather runs straight after a restart.** The header read "weather: -" until the first weather pass finished, which can take a while after an update (a tester saw it for 50 minutes), though the forecast was already using the stored weather. The runs on hand are now read from the store when Nimbus starts.
 ## [0.125.0] - 2026-11-30
 
 **Find my panels first lists the solar inverters it found and asks which to use.**

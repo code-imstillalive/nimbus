@@ -451,6 +451,20 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         )
         assert len(state.attributes["arrays"]) == 5  # the older inverter's is kept
         assert "Copernicus/ECMWF" in state.attributes["attribution"]
+        # the weather runs on hand are known from the moment the saved state loads, not only
+        # after the first weather pass, which can take a while after a restart (a tester's
+        # Solar Lab read "weather: -" for 50 minutes after an update, 30 Nov 2026)
+        rt = solar_forecaster_ha.runtime_for(entry.entry_id)
+        run = datetime(2026, 11, 29, 0, tzinfo=UTC)
+        await hass.async_add_executor_job(
+            rt.store.save,
+            "ecmwf",
+            run,
+            {"t": np.array([run.timestamp()]), "ghi": np.array([100.0])},
+        )
+        rt.status.weather_runs.clear()
+        await hass.async_add_executor_job(rt._load_saved)
+        assert rt.status.weather_runs.get("ecmwf") == "2026-11-29 00Z"
         # weather.nimbus_weather: the same ECMWF weather as a standard weather entity, present
         # while the forecaster is on (no weather yet: unavailable)
         assert hass.states.get("weather.nimbus_weather").state == "unavailable"
