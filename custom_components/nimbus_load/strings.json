@@ -395,6 +395,13 @@
           "solar_forecaster_energy_source": "Pick the Energy dashboard solar source it forecasts. It covers all your panels, so pick one, and untick other forecasts on that source so they do not add up. Home Assistant's Energy settings do not list Nimbus themselves, so Nimbus adds itself here and puts itself back whenever those settings are saved without it."
         }
       },
+      "solar_forecaster_inverters": {
+        "title": "Solar inverters found",
+        "description": "Found {count} integration(s) on this Home Assistant that report solar power. Ticked: {why}. Untick any that isn't one of your solar inverters, and tick any that is. A solar total, not per array, is often another integration's reading of your site's output: tick it only if it is your inverter's own. Next, Find my panels offers the ticked inverters' array inputs.",
+        "data": {
+          "inverters": "Solar inverters to use"
+        }
+      },
       "solar_forecaster_find": {
         "title": "Find my panels",
         "description": "Found {count} power sensor(s) that look like separate arrays (per MPPT or per string, or a site total), from each solar inverter in your Energy dashboard's solar production (every inverter integration when it has none); each is labelled with its integration.{replaced} The ticked ones become PV Strings. Left unticked: an input that made no power in the last 14 days (no panels on it), and a sensor whose panels are already counted (a part of a site total offered or set up, or a copy of the same panels). A sensor marked \"replaces PV String\" takes the place of an existing PV String that reads the same panels through another integration's copy. Afterwards, open each PV String on the Nimbus hub's device page to enter its tilt and the direction it faces, if you know them; left blank, they are learned.",

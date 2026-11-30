@@ -202,8 +202,85 @@ def _array_families(hass) -> dict[str, list[str]]:
         if not _ARRAY_WORDS.search(name) or _NOT_ARRAY.search(name):
             continue
         entry = reg.async_get(st.entity_id)
+        if entry is not None and (entry.disabled_by or not _loaded(hass, entry)):
+            continue  # a retired or switched-off integration's leftovers (#2712)
         fam.setdefault(entry.platform if entry else "template", []).append(st.entity_id)
     return fam
+
+
+def _loaded(hass, entry) -> bool:
+    """Whether the config entry behind a registry entry is set up (no config entry: yes)."""
+    from homeassistant.config_entries import ConfigEntryState
+
+    if not entry.config_entry_id:
+        return True
+    cfg = hass.config_entries.async_get_entry(entry.config_entry_id)
+    return cfg is not None and cfg.state is ConfigEntryState.LOADED
+
+
+#: Per-array sensors by what they report: an MPPT, a string, a numbered PV input, or a DC
+#: power (an inverter's whole DC side). Anything else is a total or an AC reading.
+_PER_ARRAY = (
+    re.compile(r"mppt", re.IGNORECASE),
+    re.compile(r"string", re.IGNORECASE),
+    re.compile(r"(?<![a-z])pv\d+(?![a-z0-9])", re.IGNORECASE),
+    re.compile(r"(?<![a-z])dc(?![a-z])", re.IGNORECASE),
+)
+
+
+def _per_array(ids: list[str]) -> list[str]:
+    """An integration's sensors that each read one array: its per-MPPT ones if it has any,
+    else per-string, else numbered PV inputs, else DC power (an inverter's DC side ahead of
+    its AC side, which reads the same panels again); [] when it has only totals."""
+    for rx in _PER_ARRAY:
+        hit = [i for i in ids if rx.search(i)]
+        if hit:
+            return hit
+    return []
+
+
+_DC = re.compile(r"(?<![a-z])dc(?![a-z])", re.IGNORECASE)
+_AC = re.compile(r"(?<![a-z])ac(?![a-z])", re.IGNORECASE)
+
+
+def _dc_over_ac(ids: list[str]) -> list[str]:
+    """An integration's candidates without its AC power readings when it also has DC ones:
+    an inverter's AC side reads the same panels as its DC side, so offering both counts them
+    twice (#2712: two SolarEdge inverters came out as four arrays)."""
+    if any(_DC.search(i) for i in ids):
+        return [i for i in ids if not _AC.search(i)]
+    return ids
+
+
+def inverters_found(hass) -> list[dict[str, Any]]:
+    """The solar inverters on this Home Assistant, by what each integration reports (#2712,
+    Mark Purcell: "you have these solar inverters installed, use them?"), never a list of
+    brands: `inverter` when it has per-array sensors, `total` when it has only a single "solar
+    power" sort of reading (another integration's copy of the site's output, perhaps). Only
+    loaded, enabled integrations. Each: platform, title, kind, arrays."""
+    out = []
+    for platform, ids in _array_families(hass).items():
+        if platform == "template":
+            continue
+        per = _per_array(ids)
+        out.append(
+            {
+                "platform": platform,
+                "title": _platform_title(hass, platform),
+                "kind": "inverter" if per else "total",
+                "arrays": len(per) if per else len(ids),
+            }
+        )
+    out.sort(key=lambda i: (i["kind"] != "inverter", -i["arrays"], i["platform"]))
+    return out
+
+
+def _platform_title(hass, platform: str) -> str:
+    """The name the household sees for an integration: its loaded config entry's title."""
+    for cfg in hass.config_entries.async_entries(platform):
+        if cfg.title:
+            return cfg.title
+    return platform
 
 
 def _order(hass, fam: dict[str, list[str]], taken: set[str]) -> list[dict[str, str]]:
@@ -219,7 +296,9 @@ def _order(hass, fam: dict[str, list[str]], taken: set[str]) -> list[dict[str, s
     out = []
     for platform, ids in sorted(fam.items(), key=score, reverse=True):
         per = (
-            [i for i in ids if "mppt" in i] or [i for i in ids if "string" in i] or ids
+            [i for i in ids if "mppt" in i]
+            or [i for i in ids if "string" in i]
+            or _dc_over_ac(ids)
         )
         for eid in sorted(per):
             if eid in taken:
@@ -767,7 +846,8 @@ class SolarForecasterSteps:
                 user_input[CONF_SOLAR_FORECASTER_HISTORY_DAYS]
             )
             if find:
-                return await self.async_step_solar_forecaster_find()
+                self._solar_inverters = None
+                return await self.async_step_solar_forecaster_inverters()
             return self._solar_save()
         return self.async_show_form(
             step_id="solar_forecaster",
@@ -777,12 +857,67 @@ class SolarForecasterSteps:
             description_placeholders={"strings": self._strings_summary()},
         )
 
+    async def async_step_solar_forecaster_inverters(
+        self, user_input: dict[str, Any] | None = None
+    ) -> Any:
+        """The solar inverters found on this Home Assistant, ticked to use (#2712, Mark
+        Purcell: "you have these solar inverters installed, do you want me to use them?").
+        Pre-ticked: those the Energy dashboard's solar production leads to, else every one
+        that reports per-array power. A single "solar power" total is listed, unticked, for
+        the household to say whether it is one of their inverters."""
+        if user_input is not None:
+            self._solar_inverters = set(user_input.get("inverters", []))
+            return await self.async_step_solar_forecaster_find()
+        found = inverters_found(self.hass)
+        if not found:
+            self._solar_inverters = None
+            return await self.async_step_solar_forecaster_find()
+        traced = await solar_platforms(self.hass)
+        default = [i["platform"] for i in found if i["platform"] in traced]
+        why = "the ones your Energy dashboard's solar production comes from"
+        if not default:
+            default = [i["platform"] for i in found if i["kind"] == "inverter"]
+            why = (
+                "every inverter found, as your Energy dashboard's solar production "
+                "doesn't lead to one"
+            )
+
+        def label(i: dict[str, Any]) -> str:
+            name = f"{i['title']} ({i['platform']})"
+            if i["kind"] == "inverter":
+                return f"{name} — {i['arrays']} array input(s)"
+            return f"{name} — a solar total, not per array: one of your inverters?"
+
+        return self.async_show_form(
+            step_id="solar_forecaster_inverters",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional("inverters", default=default): selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=[
+                                {"value": i["platform"], "label": label(i)}
+                                for i in found
+                            ],
+                            multiple=True,
+                            mode=selector.SelectSelectorMode.LIST,
+                        )
+                    )
+                }
+            ),
+            description_placeholders={"count": str(len(found)), "why": why},
+        )
+
     async def async_step_solar_forecaster_find(
         self, user_input: dict[str, Any] | None = None
     ) -> Any:
         taken = {s.data.get(CONF_PV_STRING_ENTITY) for s in self._pv_strings()}
         notes: list[str] = []
-        found, solar = await panel_candidates(self.hass, taken, notes)
+        chosen = getattr(self, "_solar_inverters", None)
+        if chosen is not None:  # the household's own choice of inverters
+            solar = set(chosen)
+            found = find_array_sensors(self.hass, taken, solar) if solar else []
+        else:
+            found, solar = await panel_candidates(self.hass, taken, notes)
         # PV Strings on a sensor that is not from one of the site's declared solar inverters
         # (another integration's "solar power", #2678, or an older inverter the Energy
         # dashboard doesn't list, #2712) are offered for removal, unticked: nothing is
