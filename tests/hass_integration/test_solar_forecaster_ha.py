@@ -219,14 +219,15 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         )
         # first, the solar inverters found on this Home Assistant (#2712, Mark Purcell: "you have
         # these solar inverters installed, use them?"): the Energy dashboard's own pre-ticked;
-        # another integration's single "solar power" total listed for the household to decide
+        # another integration's single derived "solar power" reading is not an inverter and is
+        # not listed at all (Mark: "it isn't a solar inverter... it is going to be rubbish")
         assert result["step_id"] == "solar_forecaster_inverters"
         found_inv = {
             o["value"]: o["label"]
             for o in result["data_schema"].schema["inverters"].config["options"]
         }
-        assert {"inverter", "other_inverter", "hybrid", "ev_wallbox"} <= set(found_inv)
-        assert "total" in found_inv["ev_wallbox"]
+        assert {"inverter", "other_inverter", "hybrid"} <= set(found_inv)
+        assert "ev_wallbox" not in found_inv and "ev_app" not in found_inv
         (inv_field,) = [
             k for k in result["data_schema"].schema if str(k) == "inverters"
         ]
@@ -404,7 +405,7 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         assert inv["sigen"]["kind"] == "inverter" and inv["sigen"]["arrays"] == 4
         assert inv["solaredge_modbus_multi"]["kind"] == "inverter"
         assert inv["solaredge_modbus_multi"]["arrays"] == 2  # DC, not DC and AC
-        assert inv["amber_v2x"]["kind"] == "total"
+        assert "amber_v2x" not in inv  # a derived reading, never an inverter
         assert "solaredge_modbus" not in inv
         offered_se = {
             o["value"]
