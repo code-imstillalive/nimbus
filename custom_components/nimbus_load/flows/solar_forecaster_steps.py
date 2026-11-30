@@ -246,35 +246,47 @@ _AC = re.compile(r"(?<![a-z])ac(?![a-z])", re.IGNORECASE)
 def _dc_over_ac(ids: list[str]) -> list[str]:
     """An integration's candidates without its AC power readings when it also has DC ones:
     an inverter's AC side reads the same panels as its DC side, so offering both counts them
-    twice (#2712: two SolarEdge inverters came out as four arrays)."""
+    twice (#2715: two SolarEdge inverters came out as four arrays). DC is kept because PV
+    Strings train the solar forecaster on the panels' own output: AC is lower by the
+    inverter's conversion loss (load-dependent, 1.5 % on the reporter's SolarEdges) and by
+    any export curtailment, which bites when it is sunniest, so AC would teach the
+    forecaster the inverter's limits, not the panels (Mark Purcell, #2716 review). The
+    Solver's own live solar input, a separate setting, stays AC: what reaches the
+    switchboard."""
     if any(_DC.search(i) for i in ids):
         return [i for i in ids if not _AC.search(i)]
     return ids
 
 
-def inverters_found(hass) -> list[dict[str, Any]]:
+def inverters_found(
+    hass, traced: set[str] | frozenset[str] = frozenset()
+) -> list[dict[str, Any]]:
     """The solar inverters on this Home Assistant, by what each integration reports (#2712,
     Mark Purcell: "you have these solar inverters installed, use them?"), never a list of
     brands: an integration with per-array sensors (per MPPT, per string, numbered PV inputs or
-    DC power). One with only a single derived "solar power" reading is not an inverter and is
-    left out (Mark Purcell: "it isn't a solar inverter, it's a derived value"). Only loaded,
-    enabled integrations. Each: platform, title, kind, arrays."""
+    DC power). One with only a single "solar power" reading (`total`) is listed only when the
+    Energy dashboard's solar production leads to it (`traced`), or when no integration has
+    per-array sensors at all (a basic inverter that reports one figure); otherwise it is
+    another integration's derived figure and left out (Mark Purcell, #2716 review: rank by
+    structure, never block by name). Only loaded, enabled integrations. Each: platform,
+    title, kind, arrays."""
     out = []
+    totals = []
     for platform, ids in _array_families(hass).items():
         if platform == "template":
             continue
         per = _per_array(ids)
-        if not per:
-            continue  # a derived reading of the site's solar, not an inverter
-        out.append(
-            {
-                "platform": platform,
-                "title": _platform_title(hass, platform),
-                "kind": "inverter",
-                "arrays": len(per),
-            }
-        )
-    out.sort(key=lambda i: (-i["arrays"], i["platform"]))
+        item = {
+            "platform": platform,
+            "title": _platform_title(hass, platform),
+            "kind": "inverter" if per else "total",
+            "arrays": len(per) if per else len(ids),
+        }
+        (out if per else totals).append(item)
+    # a single-reading integration: only when it is what the Energy dashboard leads to, or
+    # when nothing better structured exists
+    out += [t for t in totals if t["platform"] in traced or not out]
+    out.sort(key=lambda i: (i["kind"] != "inverter", -i["arrays"], i["platform"]))
     return out
 
 
@@ -867,14 +879,20 @@ class SolarForecasterSteps:
         Purcell: "you have these solar inverters installed, do you want me to use them?").
         Pre-ticked: those the Energy dashboard's solar production leads to, else every one
         that reports per-array power. A derived reading of the site's solar is not listed."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            self._solar_inverters = set(user_input.get("inverters", []))
-            return await self.async_step_solar_forecaster_find()
-        found = inverters_found(self.hass)
+            chosen = set(user_input.get("inverters", []))
+            if chosen:
+                self._solar_inverters = chosen
+                return await self.async_step_solar_forecaster_find()
+            errors["base"] = (
+                "no_inverters_chosen"  # the household's choice, not a failed search
+            )
+        traced = await solar_platforms(self.hass)
+        found = inverters_found(self.hass, traced)
         if not found:
             self._solar_inverters = None
             return await self.async_step_solar_forecaster_find()
-        traced = await solar_platforms(self.hass)
         default = [i["platform"] for i in found if i["platform"] in traced]
         why = "the ones your Energy dashboard's solar production comes from"
         if not default:
@@ -885,7 +903,10 @@ class SolarForecasterSteps:
             )
 
         def label(i: dict[str, Any]) -> str:
-            return f"{i['title']} ({i['platform']}) — {i['arrays']} array input(s)"
+            name = f"{i['title']} ({i['platform']})"
+            if i["kind"] == "inverter":
+                return f"{name} — {i['arrays']} array input(s)"
+            return f"{name} — one solar power reading, no per-array sensors"
 
         return self.async_show_form(
             step_id="solar_forecaster_inverters",
@@ -903,6 +924,7 @@ class SolarForecasterSteps:
                     )
                 }
             ),
+            errors=errors,
             description_placeholders={"count": str(len(found)), "why": why},
         )
 
