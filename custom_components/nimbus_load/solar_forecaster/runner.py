@@ -338,6 +338,7 @@ def wh_hours(
     hour are kept, so today's earlier hours stay on the dashboard as they were forecast."""
     ts = [dt.datetime.fromisoformat(r["time"]).timestamp() for r in rows]
     out: dict[float, float] = {}
+    covered: dict[float, float] = {}
     for i, r in enumerate(rows):
         # each row stands for its own spacing (15 minutes, later an hour): the smaller gap to a
         # neighbour, so a gap with no rows (no weather there) is never filled in
@@ -345,7 +346,13 @@ def wh_hours(
         step = min([*gaps, 3600.0])
         h = ts[i] // 3600 * 3600
         out[h] = out.get(h, 0.0) + max(float(r["value"]), 0.0) * 1000 * step / 3600
+        covered[h] = covered.get(h, 0.0) + step
     first = min(out) if out else None
+    # a forecast made part-way through an hour has rows for only the rest of it; that hour is
+    # frozen as it was last forecast once it passes, so it is given a whole hour at the mean of
+    # its rows, not the minutes left in it (30 Nov 2026: 09:00 read 2.35 kWh of a 9.4 kW hour)
+    if first is not None and 0 < covered[first] < 3600:
+        out[first] *= 3600 / covered[first]
     merged: dict[str, float] = {}
     for k, v in (keep or {}).items():
         t = dt.datetime.fromisoformat(k).timestamp()
