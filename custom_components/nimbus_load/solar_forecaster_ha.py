@@ -475,6 +475,12 @@ class SolarForecasterRuntime:
         tmp.replace(self._wh_path())
 
     def _load_saved(self) -> None:
+        # the weather runs on hand, known from the store now rather than after the first weather
+        # pass, which can take a while after a restart (Solar Lab read "weather: -" meanwhile)
+        for source in sources.SPECS:
+            runs = self.store.runs(source)
+            if runs:
+                self.status.weather_runs[source] = f"{runs[-1]:%Y-%m-%d %H}Z"
         try:
             self.wh_hours = json.loads(self._wh_path().read_text())
         except (OSError, ValueError):
