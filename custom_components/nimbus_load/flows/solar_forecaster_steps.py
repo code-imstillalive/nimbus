@@ -1066,8 +1066,8 @@ class SolarForecasterSteps:
         self._solar_replaces = replaces
         self._solar_not_solar = not_solar
         replaced = (
-            " Not from a solar inverter in your Energy dashboard: "
-            + ", ".join(f"PV String {t}" for t in not_solar.values())
+            " PV Strings not from a solar inverter in your Energy dashboard: "
+            + ", ".join(not_solar.values())
             + ". Each is kept unless you tick it under PV Strings to remove."
             if not_solar
             else ""
@@ -1077,7 +1077,7 @@ class SolarForecasterSteps:
                 vol.Optional("remove", default=[]): selector.SelectSelector(
                     selector.SelectSelectorConfig(
                         options=[
-                            {"value": sid, "label": f"PV String {title}"}
+                            {"value": sid, "label": title}
                             for sid, title in not_solar.items()
                         ],
                         multiple=True,
