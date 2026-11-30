@@ -141,6 +141,17 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
             flow["flow_id"], {CONF_PV_STRING_ENTITY: copy}
         )
         await hass.async_block_till_done()
+        # a PV String on a second, older inverter the Energy dashboard doesn't list (a tester's
+        # Fronius beside a declared GoodWe): nothing is removed without the household's tick,
+        # so it is offered for removal, unticked, and kept on a Submit that adds other arrays
+        older = _power(hass, "fronius", "fronius_south_ac_power", "Fronius south")
+        flow = await hass.config_entries.subentries.async_init(
+            (entry.entry_id, SUBENTRY_TYPE_PV_STRING), context={"source": "user"}
+        )
+        await hass.config_entries.subentries.async_configure(
+            flow["flow_id"], {CONF_PV_STRING_ENTITY: older}
+        )
+        await hass.async_block_till_done()
         day = {
             h * 3600.0: max(0.0, 3.0 * np.sin(np.pi * ((h % 24) - 6) / 12))
             for h in range(72)
@@ -243,8 +254,88 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         assert sfs.double_counts(
             {"t": "Plant", "a": "SE 1", "b": "SE 2"}, {}, {}, now
         ) == {"a": "Plant", "b": "Plant"}
+        # #2712: a solar source made by another integration between the inverter and the
+        # Energy dashboard (a flow splitter): the integration it reads is the inverter, found
+        # through the entity its config names, or through one of its own entities whose state
+        # names it. A source that leads to no per-array sensor at all leaves nothing filtered:
+        # Find my panels offers every integration's rather than nothing.
+        splitter = MockConfigEntry(
+            domain="flow_splitter", options={"generation_entity": roof1}
+        )
+        splitter.add_to_hass(hass)
+        split_rate = reg.async_get_or_create(
+            "sensor",
+            "flow_splitter",
+            "solar2grid",
+            config_entry=splitter,
+            suggested_object_id="splitter_solar2grid",
+        ).entity_id
+        riemann = MockConfigEntry(domain="integration", options={"source": split_rate})
+        riemann.add_to_hass(hass)
+        split_energy = reg.async_get_or_create(
+            "sensor",
+            "integration",
+            "solar2grid_energy",
+            config_entry=riemann,
+            suggested_object_id="splitter_solar2grid_energy",
+        ).entity_id
+        splitter2 = MockConfigEntry(domain="other_splitter", options={})
+        splitter2.add_to_hass(hass)
+        split2_rate = reg.async_get_or_create(
+            "sensor",
+            "other_splitter",
+            "solar2house",
+            config_entry=splitter2,
+            suggested_object_id="other_splitter_solar2house",
+        ).entity_id
+        named = reg.async_get_or_create(
+            "text",
+            "other_splitter",
+            "generation_entity",
+            config_entry=splitter2,
+            suggested_object_id="other_splitter_generation_entity",
+        ).entity_id
+        hass.states.async_set(named, other)
+        dead_end = reg.async_get_or_create(
+            "sensor", "dead_end", "pv_energy", suggested_object_id="dead_end_pv_energy"
+        ).entity_id
+        for sources, expected in (
+            ([{"type": "solar", "stat_energy_from": split_energy}], {"inverter"}),
+            (
+                [
+                    {
+                        "type": "solar",
+                        "stat_energy_from": split_energy,
+                        "stat_rate": split2_rate,
+                    }
+                ],
+                {"inverter", "other_inverter"},
+            ),
+        ):
+            await energy_prefs.async_update({"energy_sources": sources})
+            assert await sfs.solar_platforms(hass) == expected
+        await energy_prefs.async_update(
+            {"energy_sources": [{"type": "solar", "stat_energy_from": dead_end}]}
+        )
+        found, solar = await sfs.panel_candidates(hass, set())
+        assert solar == set() and roof1 in {o["value"] for o in found}
+        await energy_prefs.async_update(
+            {
+                "energy_sources": [
+                    {"type": "solar", "stat_energy_from": f"sensor.{plat}_pv_energy"}
+                    for plat in ("inverter", "other_inverter", "hybrid")
+                ]
+            }
+        )
+        (remove,) = [k for k in result["data_schema"].schema if str(k) == "remove"]
+        assert remove.default() == []  # offered for removal, never ticked
+        removable = {
+            entry.subentries[o["value"]].data[CONF_PV_STRING_ENTITY]
+            for o in result["data_schema"].schema["remove"].config["options"]
+        }
+        assert older in removable and wall not in removable
         result = await hass.config_entries.options.async_configure(
-            result["flow_id"], {"arrays": [roof1, roof2, plant]}
+            result["flow_id"], {"arrays": [roof1, roof2, plant], "remove": []}
         )
         assert result["type"] is FlowResultType.CREATE_ENTRY
         await hass.async_block_till_done()
@@ -253,7 +344,9 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
             for s in entry.subentries.values()
             if s.subentry_type == SUBENTRY_TYPE_PV_STRING
         }
-        assert strings == {wall, roof1, roof2, plant}  # the copy's PV String is gone
+        # the copy's PV String is replaced by the inverter's own total; the older
+        # inverter's is kept, as it was not ticked for removal
+        assert strings == {wall, roof1, roof2, plant, older}
         assert entry.options[CONF_SOLAR_FORECASTER_ENABLED] is True
         assert entry.options[CONF_SOLAR_FORECASTER_HISTORY_DAYS] == 14
         await hass.config_entries.async_reload(entry.entry_id)
@@ -271,7 +364,7 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
             "fetching_history",
             "learning",
         )
-        assert len(state.attributes["arrays"]) == 4
+        assert len(state.attributes["arrays"]) == 5  # the older inverter's is kept
         assert "Copernicus/ECMWF" in state.attributes["attribution"]
         # weather.nimbus_weather: the same ECMWF weather as a standard weather entity, present
         # while the forecaster is on (no weather yet: unavailable)
