@@ -18,7 +18,6 @@ from __future__ import annotations
 import asyncio
 import pickle
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import numpy as np
@@ -634,7 +633,7 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         # saw an empty scoreboard for days after setting up, 1 Dec 2026)
         today = dt_util.now(rt.tz).date()
         tomorrow, yesterday = today + timedelta(days=1), today - timedelta(days=1)
-        rt.forecast = SimpleNamespace(
+        rt.forecast = runner.Forecast(
             rows=[],
             days=[
                 {
@@ -652,6 +651,9 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
                     "partial": False,
                 },
             ],
+            tier="ecmwf",
+            live_ratio=None,
+            now_kw=None,
             plan_until=None,
         )
         rt.today = {"date": today.isoformat(), "made_so_far_kwh": 40.3}
