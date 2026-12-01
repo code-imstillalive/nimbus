@@ -81,7 +81,7 @@ Left blank, they are learned.
 | `today` | today so far and the rest: kWh made since midnight, the forecast for the rest of the day, and the day's total p10 / p50 / p90 |
 | `measured_today` | what the PV Strings made since midnight, 15-minute means in kW |
 | `days` | each day ahead: p10 / p50 / p90 and clear-sky kWh, and the models behind it (`gfs` if only GFS was available) |
-| `scoreboard` | every scored day: the forecast made from the evening-before weather by a model trained without that week, its range, what was made, and the other solar forecasts' evening-before figures (`others`) |
+| `scoreboard` | every scored day: Nimbus's own 21:00 forecast for that day (`live: true`), or the forecast made from the evening-before weather by a model trained without that week, its range, what was made, and the other solar forecasts' evening-before figures (`others`) |
 | `yardsticks` | the other solar forecasts installed (see below) and which of their sensors give each day |
 | `arrays` | what it learned about each PV String |
 | `score` | its own honest score: daily error on weeks it was not trained on, and how often real output fell inside p10 to p90 |
@@ -117,7 +117,10 @@ It is the **Solar Lab** tab of the standard [Nimbus dashboard](dashboards.md), o
   a week before the first solar forecast;
 - a table of every day, the next two hours, and your PV Strings as it learned them;
 - its scoreboard: every scored day's evening-before forecast against what your panels made
-  (in amber), with a summary.
+  (in amber), with a summary. It starts on the first night: at 21:00 Nimbus notes its own
+  forecast for tomorrow, and scores it once the day is measured (marked *live*). Once 12 days have
+  been forecast from the evening-before weather and measured, the trained model's backtest days
+  join it.
 
 It fits a phone: the two columns stack and the charts are drawn at the card's own size.
 

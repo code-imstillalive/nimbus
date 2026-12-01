@@ -278,7 +278,7 @@ class NimbusSolarCard extends HTMLElement {
       const e = Math.abs(v - act) / Math.max(act, 1);
       return `<td class="${e < 0.1 ? "g" : e > 0.3 ? "r" : ""}">${(+v).toFixed(1)}</td>`;
     };
-    const sRows = rows.slice().reverse().map((r) => `<tr><td>${this._esc(this._day(r.date))}</td><td class="act">${this._num(r.actual_kwh)}</td>
+    const sRows = rows.slice().reverse().map((r) => `<tr><td>${this._esc(this._day(r.date))}${r.live ? ' <span class="why" title="forecast at 21:00 the evening before">live</span>' : ""}</td><td class="act">${this._num(r.actual_kwh)}</td>
       ${cell(r.forecast_kwh, r.actual_kwh)}${others.map((n) => cell((r.others || {})[n], r.actual_kwh)).join("")}<td>${this._num(r.p10_kwh)}–${this._num(r.p90_kwh)}</td>
       <td>${r.actual_kwh >= r.p10_kwh && r.actual_kwh <= r.p90_kwh ? "✓" : '<span class="r">✗</span>'}</td></tr>`).join("");
     let summary = "";
@@ -306,7 +306,8 @@ class NimbusSolarCard extends HTMLElement {
     }
     const board = `<div class="two">
       <div class="card"><h2>Scoreboard · evening-before forecasts, every day</h2><div class="tw"><table>
-        <tr><th>day</th><th class="act">actual</th><th>ours</th>${others.map((n) => `<th>${this._esc(n)}</th>`).join("")}<th>p10–p90</th><th>in range</th></tr>${sRows || '<tr><td colspan="5" class="why">fills in once 12 days have been forecast from the evening-before weather and measured</td></tr>'}</table></div>
+        <tr><th>day</th><th class="act">actual</th><th>ours</th>${others.map((n) => `<th>${this._esc(n)}</th>`).join("")}<th>p10–p90</th><th>in range</th></tr>${sRows || '<tr><td colspan="5" class="why">fills in from the first night: Nimbus notes its own forecast for tomorrow at 21:00 and scores it once the day is measured</td></tr>'}</table></div>
+        ${rows.some((r) => r.live) && rows.some((r) => !r.live) ? `<p class="note why"><i>live</i>: forecast at 21:00 the evening before. Other days: forecast from the evening-before weather by a model not trained on that week.</p>` : ""}
         ${a.scoreboard_from_before ? `<p class="note why">From the model trained ${this._esc(this._day(String(a.scoreboard_from_before).slice(0, 10)))}, before your PV strings changed. Nimbus is retraining for the new strings; this updates when the new scoreboard is ready.</p>` : ""}
         <p class="note">Each day forecast from the weather runs published the evening before, by a model trained without that week. Green within 10 %, red off by more than 30 %.</p></div>
       <div class="card"><h2>Scoreboard · summary</h2><div class="tw"><table>

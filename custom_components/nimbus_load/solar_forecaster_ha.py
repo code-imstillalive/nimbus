@@ -198,6 +198,28 @@ async def run_heavy(hass: HomeAssistant, fn, *args):
 #: The evening-before value: a yardstick's "tomorrow" total as it stood at this local hour the day
 #: before (by then each has taken in the evening's weather, as Nimbus's own day-ahead has).
 YARDSTICK_HOUR = 21
+#: Nimbus's own entries in the 21:00 log, beside the other forecasts' totals (names that no
+#: integration's title can take): its "tomorrow" p10/p50/p90, and the day's measured total
+OWN, MEASURED = "_nimbus", "_measured"
+
+
+def live_rows(logged: dict[str, dict]) -> list[dict]:
+    """Scoreboard rows for each day with Nimbus's own evening-before forecast and the measured total."""
+    rows = []
+    for day, snap in sorted(logged.items()):
+        own, made = snap.get(OWN), snap.get(MEASURED)
+        if isinstance(own, dict) and made is not None:
+            rows.append(
+                {
+                    "date": day,
+                    "actual_kwh": round(float(made), 1),
+                    "forecast_kwh": own["p50"],
+                    "p10_kwh": own["p10"],
+                    "p90_kwh": own["p90"],
+                    "live": True,  # forecast the evening before, not a cross-validated backtest
+                }
+            )
+    return rows
 
 
 def find_yardsticks(hass: HomeAssistant) -> dict[str, dict[int, list[str]]]:
@@ -297,6 +319,9 @@ class SolarForecasterRuntime:
         self.measured_today: list[dict[str, Any]] = []
         self.made_at: str | None = None
         self.yardsticks: dict[str, dict[str, float]] = {}  # {name: {date: kWh}}
+        # its own forecast scored live: each day with its 21:00 "tomorrow" figure (kept the
+        # evening before) and what the panels made, from the first night on
+        self.live_rows: list[dict] = []
         # {name: {days ahead: [entity ids]}}: the card reads their live totals for the days table
         self.yardstick_entities: dict[str, dict[str, list[str]]] = {}
         self.status = Status(arrays=[self._array_view(a) for a in self.arrays])
@@ -606,6 +631,8 @@ class SolarForecasterRuntime:
     async def _async_yardsticks(self) -> None:
         """Each scored day's evening-before "tomorrow" total of every other solar forecast
         installed, from the recorder (a forecast the recorder does not keep stays empty)."""
+        logged = await self.hass.async_add_executor_job(self._load_snapshots)
+        self.live_rows = live_rows(logged)
         rows, _ = self._scoreboard_rows()
         everything = find_yardsticks(self.hass)
         self.yardstick_entities = {
@@ -665,7 +692,6 @@ class SolarForecasterRuntime:
         except Exception as err:  # noqa: BLE001 -- yardsticks are optional; the card shows dashes
             _LOGGER.debug("Nimbus solar forecaster: yardsticks not read (%s)", err)
             hist = {}
-        logged = await self.hass.async_add_executor_job(self._load_snapshots)
         out: dict[str, dict[str, float]] = {}
         for name, eids in found.items():
             per_day: dict[str, float] = {}
@@ -697,8 +723,30 @@ class SolarForecasterRuntime:
                     vals.append(None)
             if ids and all(v is not None for v in vals):
                 snap[name] = round(sum(vals), 1)
+        own = next(
+            (
+                d
+                for d in (self.forecast.days if self.forecast else [])
+                if d["date"] == tomorrow
+            ),
+            None,
+        )
+        if own is not None:
+            snap[OWN] = {k: own[k] for k in ("p10", "p50", "p90")}
         if snap:
             await self.hass.async_add_executor_job(self._save_snapshot, tomorrow, snap)
+        today = dt_util.now(self.tz).date().isoformat()
+        made = (
+            self.today.get("made_so_far_kwh")
+            if self.today.get("date") == today
+            else None
+        )
+        if made is not None:  # by 21:00 the panels are done for the day
+            await self.hass.async_add_executor_job(
+                self._save_snapshot, today, {MEASURED: made}
+            )
+        await self._async_yardsticks()
+        self._publish()
 
     def _snapshot_path(self) -> Path:
         return self.dir / "yardsticks.json"
@@ -711,7 +759,10 @@ class SolarForecasterRuntime:
 
     def _save_snapshot(self, day: str, snap: dict[str, float]) -> None:
         log = self._load_snapshots()
-        log[day] = snap
+        log[day] = {
+            **log.get(day, {}),
+            **snap,
+        }  # a later save adds to the day, never replaces it
         keep = sorted(log)[-90:]  # about three months
         self.dir.mkdir(parents=True, exist_ok=True)
         tmp = self._snapshot_path().with_suffix(".tmp")
@@ -1066,11 +1117,13 @@ class SolarForecasterRuntime:
     def _scoreboard_rows(self) -> tuple[list[dict], str | None]:
         """The scoreboard to show, and when it was trained if it is from before a PV-string change."""
         rows = self.trained.report.get("rows", []) if self.trained else []
+        from_before = None
         if not rows and self.previous_scoreboard:
-            return self.previous_scoreboard["rows"], self.previous_scoreboard.get(
-                "trained_at"
-            )
-        return rows, None
+            rows = self.previous_scoreboard["rows"]
+            from_before = self.previous_scoreboard.get("trained_at")
+        scored = {r["date"] for r in rows}
+        live = [r for r in self.live_rows if r["date"] not in scored]
+        return sorted([*rows, *live], key=lambda r: r["date"]), from_before
 
     def attributes(self) -> dict[str, Any]:
         fc = self.forecast

@@ -8,6 +8,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **Solar Lab scores its own forecast from the first night.** At 21:00 it notes its own forecast for tomorrow and what the panels made today; each day with both is a scoreboard row, marked *live*, the morning after. Before, the scoreboard stayed empty until 12 days had been forecast from the evening-before weather and measured (a tester saw it empty for days after setting up). Those cross-validated days still join it once there are 12. Display only: the forecast, the model and the plan are unchanged.
+
 ## [0.126.0] - 2026-12-01
 
 **Solar Lab keeps its scoreboard through a retrain, says what an empty one waits for, and names its weather runs straight after a restart.**
