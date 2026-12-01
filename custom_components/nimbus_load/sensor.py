@@ -5100,6 +5100,7 @@ class NimbusSolarForecastSensor(SensorEntity):
             "today",
             "measured_today",
             "scoreboard",
+            "scoreboard_from_before",
             "yardsticks",
             "made_at",
             "arrays",

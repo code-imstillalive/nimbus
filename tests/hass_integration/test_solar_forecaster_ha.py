@@ -16,6 +16,7 @@ One behaviour, in named parts:
 from __future__ import annotations
 
 import asyncio
+import pickle
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
@@ -41,6 +42,7 @@ from custom_components.nimbus_load.const import (
     SUBENTRY_TYPE_PV_STRING,
 )
 from custom_components.nimbus_load.solar_forecaster import runner
+from custom_components.nimbus_load.solar_forecaster.model import Trained
 from custom_components.nimbus_load.solver_inputs import solar as solar_inputs
 
 
@@ -465,6 +467,30 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         rt.status.weather_runs.clear()
         await hass.async_add_executor_job(rt._load_saved)
         assert rt.status.weather_runs.get("ecmwf") == "2026-11-29 00Z"
+        # A change to the PV strings retrains from scratch, but the last scoreboard stays on
+        # show, marked as from before the change, until the new one has rows (a tester's
+        # scoreboard went blank after he set his strings' tilt and direction, 1 Dec 2026)
+        old_row = {
+            "date": "2026-11-27",
+            "actual_kwh": 41.2,
+            "forecast_kwh": 39.8,
+            "p10_kwh": 33.0,
+            "p90_kwh": 45.1,
+        }
+        saved = {
+            "arrays_key": "strings as they were before the change",
+            "trained": Trained({}, 1.2, 0.0, {"rows": [old_row]}),
+            "trained_at": "2026-11-28T10:00:00+00:00",
+        }
+        rt.dir.mkdir(parents=True, exist_ok=True)
+        await hass.async_add_executor_job(
+            (rt.dir / "model.pkl").write_bytes, pickle.dumps(saved)
+        )
+        await hass.async_add_executor_job(rt._load_saved)
+        assert rt.trained is None  # the old model is never used for the new strings
+        shown = rt.attributes()
+        assert [r["date"] for r in shown["scoreboard"]] == ["2026-11-27"]
+        assert shown.get("scoreboard_from_before") == "2026-11-28T10:00:00+00:00"
         # weather.nimbus_weather: the same ECMWF weather as a standard weather entity, present
         # while the forecaster is on (no weather yet: unavailable)
         assert hass.states.get("weather.nimbus_weather").state == "unavailable"
