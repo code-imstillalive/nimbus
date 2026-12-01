@@ -8,7 +8,13 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.127.0] - 2026-12-02
+
+**Solar Lab scores its own forecast from the first night.**
+
 - **Solar Lab scores its own forecast from the first night.** At 21:00 it notes its own forecast for tomorrow and what the panels made today; each day with both is a scoreboard row, marked *live*, the morning after. Before, the scoreboard stayed empty until 12 days had been forecast from the evening-before weather and measured (a tester saw it empty for days after setting up). Those cross-validated days still join it once there are 12. Display only: the forecast, the model and the plan are unchanged.
+- Internal: tests 1020 -> 1020 (the guard is a named part of an existing test).
+- Install shapes (#2394): display only. Solar Lab's scoreboard gains live rows from its own 21:00 figures on every install with the solar forecaster on; the forecast, the model and the plan are unchanged everywhere.
 
 ## [0.126.0] - 2026-12-01
 
@@ -18,6 +24,11 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **Solar Lab names its weather runs straight after a restart.** The header read "weather: -" until the first weather pass finished, which can take a while after an update (a tester saw it for 50 minutes), though the forecast was already using the stored weather. The runs on hand are now read from the store when Nimbus starts.
 - Internal: tests 1020 -> 1020 (each guard is a named part of an existing test).
 - Install shapes (#2394): display only. The Solar Lab card and its sensor's attributes change; the forecast, the model and the plan are unchanged everywhere.
+- Devhub validation: **confirmed live on devhub (HA 2026.11.3) at 7933cb2e** (`release/0.126.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 20:19 AEST, 1 Dec; read through 20:21).
+  - 125 of the 129 Nimbus entities carrying a version read 0.126.0; the other four are the daily reports. No Nimbus entity unavailable; plan `optimal` (solved 20:20). All 65 Solver numbers present and unchanged from a read before the restart. No Nimbus Repair; no Nimbus error in the system log.
+  - Weather runs exercised: straight after the restart, before the first weather pass, the solar forecast already named its runs (ECMWF 1 Dec 00Z, GFS and GEFS 30 Nov 06Z) instead of "-".
+  - Scoreboard exercised in part: devhub's PV strings were not changed, so its scoreboard kept its 38 rows and `scoreboard_from_before` is empty, as it should be. The served Solar Lab card carries the new empty-scoreboard wording and the from-before note. Keeping the old scoreboard through a PV-string change is verified by the guard test, shown failing first; it was not exercised on devhub.
+- Consumer check: no entity id or name changes. Solar Lab shows its weather runs straight after a restart; after a PV-string change its last scoreboard stays, labelled, until the retrained model has its own; an empty scoreboard says it waits for 12 days. The forecast and the plan are unchanged.
 
 ## [0.125.0] - 2026-11-30
 
