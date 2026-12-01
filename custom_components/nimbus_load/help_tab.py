@@ -225,6 +225,17 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.126.0",
+        "1 Dec 2026",
+        (
+            (
+                "Solar Lab keeps its last scoreboard on show while it retrains after your "
+                "PV strings change, and an empty scoreboard says what it waits for."
+            ),
+            "Solar Lab names its weather runs straight after a restart.",
+        ),
+    ),
+    (
         "0.125.0",
         "30 Nov 2026",
         (
