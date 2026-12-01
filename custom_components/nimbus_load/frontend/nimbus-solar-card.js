@@ -306,7 +306,8 @@ class NimbusSolarCard extends HTMLElement {
     }
     const board = `<div class="two">
       <div class="card"><h2>Scoreboard · evening-before forecasts, every day</h2><div class="tw"><table>
-        <tr><th>day</th><th class="act">actual</th><th>ours</th>${others.map((n) => `<th>${this._esc(n)}</th>`).join("")}<th>p10–p90</th><th>in range</th></tr>${sRows || '<tr><td colspan="5" class="why">after the first training</td></tr>'}</table></div>
+        <tr><th>day</th><th class="act">actual</th><th>ours</th>${others.map((n) => `<th>${this._esc(n)}</th>`).join("")}<th>p10–p90</th><th>in range</th></tr>${sRows || '<tr><td colspan="5" class="why">fills in once 12 days have been forecast from the evening-before weather and measured</td></tr>'}</table></div>
+        ${a.scoreboard_from_before ? `<p class="note why">From the model trained ${this._esc(this._day(String(a.scoreboard_from_before).slice(0, 10)))}, before your PV strings changed. Nimbus is retraining for the new strings; this updates when the new scoreboard is ready.</p>` : ""}
         <p class="note">Each day forecast from the weather runs published the evening before, by a model trained without that week. Green within 10 %, red off by more than 30 %.</p></div>
       <div class="card"><h2>Scoreboard · summary</h2><div class="tw"><table>
         <tr><th>forecast</th><th>days</th><th>error</th><th>%</th><th>bias</th><th>in range</th></tr>${summary}</table></div>

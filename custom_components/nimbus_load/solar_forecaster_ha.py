@@ -285,6 +285,9 @@ class SolarForecasterRuntime:
         )
         self.arrays = self._arrays_from_subentries()
         self.trained: Trained | None = None
+        # the last scoreboard from before a PV-string change ({"rows", "trained_at"}): shown,
+        # labelled, until the retrained model has rows of its own (the old model is never used)
+        self.previous_scoreboard: dict | None = None
         self.forecast: runner.Forecast | None = None
         # the weather strip (runner.weather_strip): from the downloaded weather alone
         self.weather: list[dict] = []
@@ -496,7 +499,16 @@ class SolarForecasterRuntime:
             )
             return
         if saved.get("arrays_key") != self._arrays_key():
-            return  # the PV strings changed since: retrain
+            # the PV strings changed since: retrain from scratch, but keep the old scoreboard
+            # on show until the new one is ready (blank looked broken to a tester, 1 Dec 2026)
+            old = saved.get("trained")
+            rows = (getattr(old, "report", None) or {}).get("rows", [])
+            if rows:
+                self.previous_scoreboard = {
+                    "rows": rows,
+                    "trained_at": saved.get("trained_at"),
+                }
+            return
         self.trained = saved["trained"]
         self.site.linke = saved.get("linke", self.site.linke)
         for a, learned in zip(self.arrays, saved.get("arrays", []), strict=False):
@@ -594,7 +606,7 @@ class SolarForecasterRuntime:
     async def _async_yardsticks(self) -> None:
         """Each scored day's evening-before "tomorrow" total of every other solar forecast
         installed, from the recorder (a forecast the recorder does not keep stays empty)."""
-        rows = self.trained.report.get("rows", []) if self.trained else []
+        rows, _ = self._scoreboard_rows()
         everything = find_yardsticks(self.hass)
         self.yardstick_entities = {
             name: {str(k): v for k, v in days.items()}
@@ -933,6 +945,10 @@ class SolarForecasterRuntime:
                 self._publish()
                 return
             self.site, self.arrays, self.trained = site_new, arrays_new, trained
+            if trained.report.get("rows"):
+                self.previous_scoreboard = (
+                    None  # the new scoreboard replaces the old one
+                )
             self.status.trained_at = dt_util.utcnow().isoformat()
             rep = trained.report
             self.status.score = {
@@ -1047,8 +1063,18 @@ class SolarForecasterRuntime:
         async_dispatcher_send(self.hass, SIGNAL_UPDATED.format(self.entry.entry_id))
 
     # --- what the sensor shows ----------------------------------------------------------------
+    def _scoreboard_rows(self) -> tuple[list[dict], str | None]:
+        """The scoreboard to show, and when it was trained if it is from before a PV-string change."""
+        rows = self.trained.report.get("rows", []) if self.trained else []
+        if not rows and self.previous_scoreboard:
+            return self.previous_scoreboard["rows"], self.previous_scoreboard.get(
+                "trained_at"
+            )
+        return rows, None
+
     def attributes(self) -> dict[str, Any]:
         fc = self.forecast
+        board, board_from_before = self._scoreboard_rows()
         return {
             "forecast": fc.rows if fc else [],
             "days": [d for d in fc.days if not d.get("partial")] if fc else [],
@@ -1076,8 +1102,11 @@ class SolarForecasterRuntime:
                         for name, days in self.yardsticks.items()
                     },
                 }
-                for r in (self.trained.report.get("rows", []) if self.trained else [])
+                for r in board
             ],
+            # set while the scoreboard shown is the one from before a PV-string change: when that
+            # model was trained (the card labels it; the new model is still retraining)
+            "scoreboard_from_before": board_from_before,
             # the other solar forecasts installed (yardsticks only, never inputs): their evening-
             # before totals are in the scoreboard rows, their live daily totals are these entities
             "yardsticks": self.yardstick_entities,
