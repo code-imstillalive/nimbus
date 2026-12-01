@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import pickle
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import numpy as np
@@ -25,6 +26,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.nimbus_load import energy as nimbus_energy
@@ -626,6 +628,64 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         )
         logged = await hass.async_add_executor_job(rt._load_snapshots)
         assert logged["2026-01-10"] == {"Solcast": 34.1}
+        # Solar Lab scores its own forecast from the first night: at 21:00 it keeps its own
+        # "tomorrow" figure and what the panels made today, and each day with both is a live row
+        # on the scoreboard, long before the 12 days its cross-validated score needs (a tester
+        # saw an empty scoreboard for days after setting up, 1 Dec 2026)
+        today = dt_util.now(rt.tz).date()
+        tomorrow, yesterday = today + timedelta(days=1), today - timedelta(days=1)
+        rt.forecast = SimpleNamespace(
+            rows=[],
+            days=[
+                {
+                    "date": today.isoformat(),
+                    "p10": 1.0,
+                    "p50": 2.0,
+                    "p90": 3.0,
+                    "partial": True,
+                },
+                {
+                    "date": tomorrow.isoformat(),
+                    "p10": 30.5,
+                    "p50": 36.2,
+                    "p90": 41.0,
+                    "partial": False,
+                },
+            ],
+            plan_until=None,
+        )
+        rt.today = {"date": today.isoformat(), "made_so_far_kwh": 40.3}
+        await hass.async_add_executor_job(
+            rt._save_snapshot, yesterday.isoformat(), {"Solcast": 33.0}
+        )
+        await hass.async_add_executor_job(
+            rt._save_snapshot,
+            yesterday.isoformat(),
+            {"_nimbus": {"p10": 31.0, "p50": 35.2, "p90": 40.1}},
+        )
+        await rt._tick_snapshot(None)
+        logged = await hass.async_add_executor_job(rt._load_snapshots)
+        assert logged[tomorrow.isoformat()]["_nimbus"] == {
+            "p10": 30.5,
+            "p50": 36.2,
+            "p90": 41.0,
+        }
+        assert (
+            logged[yesterday.isoformat()]["Solcast"] == 33.0
+        )  # a later save adds, never replaces
+        await hass.async_add_executor_job(
+            rt._save_snapshot, yesterday.isoformat(), {"_measured": 37.0}
+        )
+        await rt._async_yardsticks()
+        board = rt.attributes()["scoreboard"]
+        assert [
+            (r["date"], r["forecast_kwh"], r["actual_kwh"], r.get("live"))
+            for r in board
+        ] == [(yesterday.isoformat(), 35.2, 37.0, True)]
+        assert board[0]["p10_kwh"] == 31.0 and board[0]["p90_kwh"] == 40.1
+        assert (
+            logged[today.isoformat()]["_measured"] == 40.3
+        )  # today scores tomorrow morning
         solar_forecaster_ha.async_stop(bare.entry_id)
         await hass.config_entries.async_unload(entry.entry_id)
 
