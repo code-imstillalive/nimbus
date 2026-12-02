@@ -314,8 +314,12 @@ def resolve_forecast(
     resample: Resample,
     *,
     resample_instants: Resample,
+    known_sources: Mapping[str, Any] | None = None,
 ) -> Forecast:
-    """A forecast binding: one `source`, or `sources` with `combine: mean`."""
+    """A forecast binding: one `source`, or `sources` with `combine: mean`.
+    With `known_sources`, a source over one of Solcast's or Open-Meteo's own
+    entities reads that integration's every day (`whole_integration_source`),
+    and two sources that come to the same are read once."""
     if not binding:
         return Forecast("missing", "unbound", None, None, None, ())
     sources = binding.get("sources")
@@ -323,6 +327,11 @@ def resolve_forecast(
         sources = [binding.get("source") or {}]
     elif binding.get("combine") != COMBINE_MEAN:
         return Forecast("missing", "combine_unknown", None, None, None, ())
+    widened: list[Mapping[str, Any]] = []
+    for s in sources:
+        w = whole_integration_source(s, known_sources)
+        if w not in widened:
+            widened.append(w)
     members = [
         resolve_member(
             s,
@@ -331,9 +340,36 @@ def resolve_forecast(
             resample,
             resample_instants=resample_instants,
         )
-        for s in sources
+        for s in widened
     ]
     return combine_mean(members)
+
+
+#: Known integrations whose every day is read from any one of their entities:
+#: (`known_sources` key, the adapter that reads them).
+_WHOLE_INTEGRATIONS = (("solcast", "solcast"), ("open_meteo", "open_meteo_solar"))
+
+
+def whole_integration_source(
+    source: Mapping[str, Any], known_sources: Mapping[str, Any] | None
+) -> Mapping[str, Any]:
+    """`source` widened to its integration's every day when it reads one of
+    Solcast's or Open-Meteo's own entities alone. Mark Purcell, 2 Dec 2026:
+    "Nimbus can see the solcast integration, so it can configure itself"; a
+    device setup imported with Solcast's "today" entity alone left a plan with
+    no sun after today. Any other source as it is."""
+    if (
+        not known_sources
+        or source.get("continued_by")
+        or source.get("kind") != "entity_attribute"
+    ):
+        return source
+    adapter = (source.get("adapter") or {}).get("name")
+    for key, name in _WHOLE_INTEGRATIONS:
+        family = [e for e in known_sources.get(key) or [] if isinstance(e, str)]
+        if adapter == name and source.get("entity_id") in family and len(family) > 1:
+            return {**source, "entity_id": family[0], "continued_by": family[1:]}
+    return source
 
 
 def readable(binding: Mapping[str, Any] | None) -> bool:

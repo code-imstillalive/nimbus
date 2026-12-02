@@ -338,22 +338,6 @@ def _whole_integration_fetch(entity_id: str, cfg: dict, grid_times, n_periods):
     return None
 
 
-def _whole_integration_source(source: dict, cfg: dict) -> dict:
-    """A bound source over one entity of a known integration, widened to that
-    integration's every day (an imported device setup bound Solcast's "today"
-    entity alone, and the plan saw no sun after today). Anything else as is."""
-    if source.get("continued_by") or source.get("kind") != "entity_attribute":
-        return source
-    adapter = (source.get("adapter") or {}).get("name")
-    for family, name in (
-        (known_solcast_entities(cfg), "solcast"),
-        (known_open_meteo_entities(cfg), "open_meteo_solar"),
-    ):
-        if adapter == name and source.get("entity_id") in family and len(family) > 1:
-            return {**source, "entity_id": family[0], "continued_by": family[1:]}
-    return source
-
-
 def _own_forecast_end(entity_id: str) -> datetime | None:
     """The end of the period the plan may take Nimbus's own solar forecast for: its rows' end, cut
     at its `plan_until` (days it shows but has not proved itself on, e.g. GFS alone 3-5 days out,
@@ -473,8 +457,9 @@ def _add_contract_members(
     sw = _solver_writer()
     known_solcast = known_solcast_entities(cfg)
     integrations = (known_solcast, known_open_meteo_entities(cfg))
+    known = cfg.get("known_sources") or {}
     sources = [
-        _whole_integration_source(s, cfg)
+        device_forecasts.whole_integration_source(s, known)
         for s in (binding.get("sources") or [binding["source"]])
     ]
     read = _attributes_reader()
