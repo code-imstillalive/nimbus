@@ -22,3 +22,12 @@ def test_exactly_one_file_ends_in_manifest_json() -> None:
     ).stdout.splitlines()
     found = [p for p in tracked if p.endswith("manifest.json")]
     assert found == ["custom_components/nimbus_load/manifest.json"], found
+    # The one manifest installs the HiGHS that CI tested: the same range as
+    # pyproject.toml's (3 Dec 2026: highspy 1.16.1 changed plans overnight).
+    import json
+    import re
+
+    manifest = json.loads((REPO / found[0]).read_text(encoding="utf-8"))
+    pinned = [r for r in manifest["requirements"] if r.startswith("highspy")]
+    pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+    assert pinned and re.findall(r'"(highspy[^"]*)"', pyproject) == pinned, pinned
