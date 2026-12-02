@@ -607,6 +607,11 @@ def _store_and_jobs(tmp_path):
         )
     assert fc.live_ratio == pytest.approx(1.5, abs=0.01) and fc.tier == "ecmwf"
     assert fc.rows[0]["time"] == now.isoformat()  # the published rows still start now
+    # kt is a share of a clear sky, of the part of the day forecast (today: from now); a
+    # tester's card showed 6.19 for today, the whole day's total over the rest's clear sky
+    for d in fc.days:
+        assert 0.0 <= d["kt"] <= 1.3
+        assert d["kt"] == pytest.approx(d["p50"] / d["clear"], abs=0.02)
 
     # #2731: each day's total, and today's rest, is the area under the rows the card plots
     # (15-minute rows for 48 h, hourly after), so a total can never disagree with its curve
