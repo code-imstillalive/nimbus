@@ -141,6 +141,8 @@ _OFFER_CURVE_ENTITY_ID = "sensor.nimbus_offer_curve"
 # nimbus issue #496's third diagnostics criterion, "the last record
 # (sub-issue 6)" -- unblocked by #495's own emitter.
 _FLEX_TELEMETRY_ENTITY_ID = "sensor.nimbus_flex_telemetry"
+#: Solar Lab's own forecast (#2731).
+_SOLAR_FORECASTER_ENTITY_ID = "sensor.nimbus_solar_forecast"
 
 
 async def _controllable_load_diagnostics(
@@ -516,6 +518,31 @@ def _flex_telemetry_diagnostics(hass: HomeAssistant) -> dict[str, Any]:
     }
 
 
+def _solar_forecaster_diagnostics(hass: HomeAssistant) -> dict[str, Any]:
+    """Solar Lab's own forecast: its rows, today and day totals as the card
+    shows them, and the plan days the Solver's solar forecast does not reach.
+    #2731: whether a day's total matches the curve could not be checked from a
+    download without them. `enabled: False` while the forecaster is off."""
+    import sys
+
+    module = sys.modules.get(f"{__package__}.solver_inputs.solar") or sys.modules.get(
+        "solver_inputs.solar"
+    )
+    try:
+        days = list(module.days_without_solar()) if module is not None else []
+    except Exception:  # noqa: BLE001 - a diagnostics read must never fail
+        days = []
+    state = hass.states.get(_SOLAR_FORECASTER_ENTITY_ID)
+    if state is None:
+        return {"enabled": False, "days_without_solar": days}
+    return {
+        "enabled": True,
+        "state": state.state,
+        **dict(state.attributes),
+        "days_without_solar": days,
+    }
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: NimbusConfigEntry
 ) -> dict[str, Any]:
@@ -604,6 +631,7 @@ async def async_get_config_entry_diagnostics(
             "flex": _flex_diagnostics(hass, entry),
             "offer_curve": _offer_curve_diagnostics(hass),
             "flex_telemetry": _flex_telemetry_diagnostics(hass),
+            "solar_forecaster": _solar_forecaster_diagnostics(hass),
         },
         names,
     )

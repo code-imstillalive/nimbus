@@ -265,11 +265,26 @@ def _add_legacy_members(
     # Source 1: whatever's configured via the Solver settings wizard
     # (this household: Nimbus's own self-trained model).
     configured_entity = cfg.get("solver_solar_forecast_sensor")
+    # Mark Purcell, 2 Dec 2026: "Nimbus can see the solcast integration, so it
+    # can configure itself." A configured entity of a known integration is read
+    # as that whole integration (every day it publishes), once.
+    read_whole: set[str] = set()
+
+    def _add_configured(entity_id: str) -> None:
+        fetch = _whole_integration_fetch(entity_id, cfg, grid_times, n_periods)
+        if fetch is None:
+            _add_member(
+                _fetch_solar_source_safe(entity_id, grid_times, n_periods),
+                entity_id in known_solcast_entities(cfg),
+            )
+            return
+        family, fetcher, is_solcast = fetch
+        if family not in read_whole:
+            read_whole.add(family)
+            _add_member(fetcher(), is_solcast)
+
     if configured_entity and not _skip_as_standalone_source(configured_entity):
-        _add_member(
-            _fetch_solar_source_safe(configured_entity, grid_times, n_periods),
-            configured_entity in known_solcast_entities(cfg),
-        )
+        _add_configured(configured_entity)
 
     # Known real integrations (Open-Meteo, Solcast) -- ONLY included if
     # switch.nimbus_solver_auto_include_known_solar is explicitly ON
@@ -301,10 +316,42 @@ def _add_legacy_members(
     ):
         if not entity_id or _skip_as_standalone_source(entity_id):
             continue
-        _add_member(
-            _fetch_solar_source_safe(entity_id, grid_times, n_periods),
-            entity_id in known_solcast_entities(cfg),
+        _add_configured(entity_id)
+
+
+def _whole_integration_fetch(entity_id: str, cfg: dict, grid_times, n_periods):
+    """(family, fetcher, is_solcast) when `entity_id` is one of Solcast's or
+    Open-Meteo's own entities: the fetcher reads all of that integration's
+    days. None for any other sensor."""
+    if entity_id in known_solcast_entities(cfg):
+        return (
+            "solcast",
+            lambda: _fetch_solcast_solar_raw(grid_times, n_periods, cfg),
+            True,
         )
+    if entity_id in known_open_meteo_entities(cfg):
+        return (
+            "open_meteo",
+            lambda: _fetch_open_meteo_solar_raw(grid_times, cfg),
+            False,
+        )
+    return None
+
+
+def _whole_integration_source(source: dict, cfg: dict) -> dict:
+    """A bound source over one entity of a known integration, widened to that
+    integration's every day (an imported device setup bound Solcast's "today"
+    entity alone, and the plan saw no sun after today). Anything else as is."""
+    if source.get("continued_by") or source.get("kind") != "entity_attribute":
+        return source
+    adapter = (source.get("adapter") or {}).get("name")
+    for family, name in (
+        (known_solcast_entities(cfg), "solcast"),
+        (known_open_meteo_entities(cfg), "open_meteo_solar"),
+    ):
+        if adapter == name and source.get("entity_id") in family and len(family) > 1:
+            return {**source, "entity_id": family[0], "continued_by": family[1:]}
+    return source
 
 
 def _own_forecast_end(entity_id: str) -> datetime | None:
@@ -426,9 +473,16 @@ def _add_contract_members(
     sw = _solver_writer()
     known_solcast = known_solcast_entities(cfg)
     integrations = (known_solcast, known_open_meteo_entities(cfg))
-    sources = binding.get("sources") or [binding["source"]]
+    sources = [
+        _whole_integration_source(s, cfg)
+        for s in (binding.get("sources") or [binding["source"]])
+    ]
     read = _attributes_reader()
+    seen: list = []
     for source in sources:
+        if source in seen:  # two bound days of one integration: read it once
+            continue
+        seen.append(source)
         member = device_forecasts.resolve_member(
             source,
             read,
@@ -734,7 +788,65 @@ def build_solar_arrays(
         except (ValueError, KeyError, TypeError):
             pass
 
+    try:  # a health note: never a reason for the solve to fail
+        note_solar_days(grid_times, solar_kw)
+    except Exception:  # noqa: BLE001
+        solver_shared._LOGGER.debug("solar days not judged", exc_info=True)
+
     return solar_kw, solar_lower_kw, solar_upper_kw
+
+
+# --- a solar forecast that stops short of the plan (#2731) -----------------
+
+#: A full day with less than this share of the plan's best day has no solar
+#: forecast: a dull day is a forecast, a day at next to nothing is not.
+_SHORT_DAY_SHARE = 0.02
+#: The best day must reach this before anything can be told (kWh).
+_SOME_SOLAR_KWH = 1.0
+#: The days of the last plan that could be judged, ISO dates.
+_DAYS_WITHOUT_SOLAR: list[str] = []
+
+
+def judge_solar_days(
+    grid_times: list[datetime], solar_kw: list[float]
+) -> list[str] | None:
+    """The plan's full days with next to no solar while another day of the plan
+    has real solar: a forecast that stops short of the plan. A tester's plan
+    (2 Dec 2026) read Solcast's "today" entity alone, and the three days after
+    it held 0 kWh. Days are the grid's own (its local dates); a part day (today,
+    the last) never counts. None when no day has solar, so nothing can be told
+    (at night, with a today-only source)."""
+    if len(grid_times) < 2:
+        return None
+    energy: dict = {}
+    hours: dict = {}
+    for i, t in enumerate(grid_times):
+        nxt = grid_times[i + 1] if i + 1 < len(grid_times) else None
+        step = ((nxt - t) if nxt else (t - grid_times[i - 1])).total_seconds() / 3600
+        day = t.date()
+        energy[day] = energy.get(day, 0.0) + max(0.0, float(solar_kw[i])) * step
+        hours[day] = hours.get(day, 0.0) + step
+    best = max(energy.values())
+    if best < _SOME_SOLAR_KWH:
+        return None
+    return [
+        day.isoformat()
+        for day in energy
+        if hours[day] >= 23.5 and energy[day] < _SHORT_DAY_SHARE * best
+    ]
+
+
+def note_solar_days(grid_times: list[datetime], solar_kw: list[float]) -> None:
+    """Keep this solve's finding for setup health; a solve that cannot tell
+    keeps the last one, so its Repair does not come and go overnight."""
+    found = judge_solar_days(grid_times, solar_kw)
+    if found is not None:
+        _DAYS_WITHOUT_SOLAR[:] = found
+
+
+def days_without_solar() -> list[str]:
+    """The days the last judged plan had no solar forecast for (ISO dates)."""
+    return list(_DAYS_WITHOUT_SOLAR)
 
 
 def _apply_running_low_gate(
