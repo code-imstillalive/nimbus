@@ -15,6 +15,7 @@ import logging
 import urllib.error
 from datetime import UTC, datetime, timedelta, timezone
 
+import device_forecasts
 import pytest
 import solver_shared as shared
 import solver_writer as sw
@@ -154,6 +155,30 @@ def test_a_source_that_cannot_be_read_is_dropped_and_said_once(site, caplog):
     assert solar.days_without_solar() == short
     solar.note_solar_days(grid, sunny)
     assert solar.days_without_solar() == []
+
+    # test_one_solcast_entity_reads_all_of_solcasts_days
+    # Mark Purcell, 2 Dec 2026: "Nimbus can see the solcast integration, so it
+    # can configure itself." A source bound to one of a known integration's
+    # entities (an imported device setup, or a settings field with auto-include
+    # off) reads that integration's every day, never just the one entity.
+    site["sensor.solcast_today"] = _solcast([6.0] * 2, [5.0] * 2, [7.0] * 2)
+    site["sensor.solcast_tomorrow"] = {
+        "detailedForecast": [
+            {
+                "period_start": (T0 + timedelta(hours=h)).isoformat(),
+                "pv_estimate": 3.0,
+                "pv_estimate10": 2.0,
+                "pv_estimate90": 4.0,
+            }
+            for h in (2, 3)
+        ]
+    }
+    one = device_forecasts.forecast_source(["sensor.solcast_today"], "solcast")
+    for cfg in [
+        {**KNOWN, "device_contract_solar_forecast": {"source": one}},
+        {**KNOWN, "solver_solar_forecast_sensor": "sensor.solcast_today"},
+    ]:
+        assert _arrays(cfg)[0] == [6.0, 6.0, 3.0, 3.0]
 
 
 def _solcast(values, low, high):
