@@ -40,6 +40,7 @@ from custom_components.nimbus_load.const import (
     CONF_SOLAR_FORECASTER_HISTORY_DAYS,
     CONF_SOLAR_FORECASTER_USE,
     DOMAIN,
+    SOLAR_FORECASTER_ENERGY_NONE,
     SUBENTRY_TYPE_PV_STRING,
 )
 from custom_components.nimbus_load.solar_forecaster import runner
@@ -552,6 +553,38 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
         assert ir.async_get(hass).async_get_issue(
             DOMAIN, solar_forecaster_ha.ISSUE_ENERGY_SOURCE_GONE
         )
+        # #2737: choosing another source, or "Not in the Energy dashboard", takes Nimbus off the
+        # source it was on (the Energy screen never lists Nimbus, so nobody else can); another
+        # integration's forecast on that source stays
+        other = "01OTHERFORECAST"
+        solar2 = {"type": "solar", "stat_energy_from": "sensor.daily_pv_inv2"}
+        await manager.async_update(
+            {
+                "energy_sources": [
+                    {**solar, "config_entry_solar_forecast": [entry.entry_id, other]},
+                    solar2,
+                ]
+            }
+        )
+        await hass.async_block_till_done()
+
+        def on_each() -> list:
+            return [
+                s.get("config_entry_solar_forecast") or []
+                for s in manager.data["energy_sources"]
+            ]
+
+        for want, expect in (
+            ("sensor.daily_pv_inv2", [[other], [entry.entry_id]]),
+            (SOLAR_FORECASTER_ENERGY_NONE, [[other], []]),
+        ):
+            hass.config_entries.async_update_entry(
+                entry,
+                options={**entry.options, CONF_SOLAR_FORECASTER_ENERGY_SOURCE: want},
+            )
+            await hass.config_entries.async_reload(entry.entry_id)
+            await hass.async_block_till_done()
+            assert on_each() == expect, want
         t = datetime(2026, 11, 28, 0, 0, tzinfo=UTC).timestamp()  # 10:00 in Brisbane
         strip = [
             {
