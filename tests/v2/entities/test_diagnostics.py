@@ -93,6 +93,19 @@ def test_a_fresh_install_says_each_part_is_not_configured_yet(
     assert out["solver_config"] == {"configured": False}
     assert out["offer_curve"] == {"enabled": False}
     assert out["flex_telemetry"] == {"enabled": False}
+    # #2731: Solar Lab's own forecast, beside the Solver's (absent here)
+    assert out["solar_forecaster"] == {"enabled": False, "days_without_solar": []}
+    sunny = _state(
+        "11.6", days=[{"date": "2026-12-03", "p50": 126.2}], today={"p50": 136.2}
+    )
+    lab = asyncio.run(
+        dg.async_get_config_entry_diagnostics(
+            _hass({dg._SOLAR_FORECASTER_ENTITY_ID: sunny}), _entry()
+        )
+    )["solar_forecaster"]
+    assert lab["enabled"] is True and lab["state"] == "11.6"
+    assert lab["days"] == [{"date": "2026-12-03", "p50": 126.2}]
+    assert lab["today"] == {"p50": 136.2}
     assert (
         out["flex"]["report_entity_found"] is False
         and out["flex"]["signals_entity_found"] is False

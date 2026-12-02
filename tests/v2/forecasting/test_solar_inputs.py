@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 import urllib.error
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 import solver_shared as shared
@@ -130,6 +130,30 @@ def test_a_source_that_cannot_be_read_is_dropped_and_said_once(site, caplog):
     # test_the_solar_module_reaches_the_writers_helpers_at_call_time: #735: solar.py reaches these through the solver_writer module when it
     for name in ["ha_get", "entity_exists", "resample_forecast", "_kw_scale_factor"]:
         assert not hasattr(solar, name)
+
+    # test_a_solar_forecast_that_stops_short_of_the_plan_is_found_by_day
+    # A tester's plan (2 Dec 2026) read Solcast's "today" entity alone: today
+    # had solar, the next three days 0 kWh, so the plan saw no sun for 96 h.
+    # A full day of the plan with next to no solar while another day has real
+    # solar is a forecast that stops short; nothing can be told when no day
+    # has solar (at night with a today-only source), and a part day never counts.
+    aest = timezone(timedelta(hours=10))
+    start = datetime(2026, 12, 2, 15, 0, tzinfo=aest)
+    grid = [start + timedelta(minutes=30 * i) for i in range(192)]  # 96 h, to Sun 14:30
+    sunny = [6.0 if 6 <= t.hour < 18 else 0.0 for t in grid]
+    today_only = [v if t.day == 2 else 0.0 for t, v in zip(grid, sunny, strict=True)]
+    short = ["2026-12-03", "2026-12-04", "2026-12-05"]  # the 6th is a part day
+    assert solar.judge_solar_days(grid, sunny) == []
+    assert solar.judge_solar_days(grid, today_only) == short
+    assert solar.judge_solar_days(grid, [0.0] * len(grid)) is None  # nothing to tell
+    dull = [v * (0.1 if t.day == 4 else 1.0) for t, v in zip(grid, sunny, strict=True)]
+    assert solar.judge_solar_days(grid, dull) == []  # a dull day is still a forecast
+    # each solve notes its finding; a night that cannot tell keeps the last one
+    solar.note_solar_days(grid, today_only)
+    solar.note_solar_days(grid, [0.0] * len(grid))
+    assert solar.days_without_solar() == short
+    solar.note_solar_days(grid, sunny)
+    assert solar.days_without_solar() == []
 
 
 def _solcast(values, low, high):

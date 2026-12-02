@@ -73,10 +73,14 @@ def test_every_repair_has_a_translation_with_exactly_its_placeholders(
         availability_mismatches=[("p1", "Car", "sensor.c", ("Charge",), "Charging")],
         tabs_card_missing=True,
         unavailable_entities=[("sensor.soc", "- Nimbus: Battery SoC", "09 Nov 06:00")],
+        days_without_solar=["2026-12-03", "2026-12-04"],
     )
     infeasible = sh._plan_failing_issue({"count": 5, "status": "infeasible"})
     every.append(infeasible)
-    assert len({i.kind for i in every}) == 18
+    assert len({i.kind for i in every}) == 19
+    # a solar forecast that stops short of the plan names its days in words
+    (short,) = [i for i in every if i.kind == sh.KIND_SOLAR_FORECAST_SHORT]
+    assert short.placeholders == {"days": "Thu 3 Dec and Fri 4 Dec"}
     for issue in every:
         words = set(re.findall(r"\{(\w+)\}", json.dumps(ISSUES[issue.kind])))
         assert words == set(issue.placeholders), issue.kind
