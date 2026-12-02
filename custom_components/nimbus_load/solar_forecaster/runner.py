@@ -506,10 +506,6 @@ def forecast(
                 "p50": round(float(mid[m].sum() / 12), 1),
                 "p90": round(float(hi[m].sum() / 12), 1),
                 "clear": round(float(clear[m].sum() / 12), 1),
-                # how much of a clear sky the day expects, 1.0 = clear; today: of what is left of it
-                "kt": round(float(mid[m].sum() / clear[m].sum()), 2)
-                if clear[m].sum() > 0
-                else 0.0,
                 # the models behind that day's daylight (days 3-5: GFS alone)
                 "model": _most(tier[m & (clear > 0)]) or _most(tier[m]),
                 "partial": bool(d == today),  # today: from now to midnight only

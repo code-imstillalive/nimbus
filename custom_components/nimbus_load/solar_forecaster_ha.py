@@ -1106,8 +1106,6 @@ class SolarForecasterRuntime:
             "p50": round(base + rest["p50"], 1),
             "p90": round(base + rest["p90"], 1),
             "clear": rest["clear"],
-            # of the rest of today: p50 above adds what was made, clear does not
-            "kt": rest.get("kt", 0.0),
             "model": rest["model"],
         }
 

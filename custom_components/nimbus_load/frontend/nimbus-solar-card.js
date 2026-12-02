@@ -248,7 +248,7 @@ class NimbusSolarCard extends HTMLElement {
     const todayIso = today ? today.date : new Date().toLocaleDateString("en-CA", { timeZone: tz });
     const allDays = (today ? [{ ...today, today: true }] : []).concat(days);
     const dayRows = allDays.map((d) => {
-      const kt = d.kt != null ? +d.kt : d.clear > 0 && !d.today ? d.p50 / d.clear : 0;
+      const kt = d.clear > 0 ? d.p50 / d.clear : 0;
       const ahead = this._ahead(d.date, todayIso);
       const oc = others.map((n) => `<td>${this._num(this._other(n, ahead))}</td>`).join("");
       return `<tr><td>${d.today ? "Today" : this._esc(this._day(d.date))}</td><td><b>${this._num(d.p50)}</b></td><td>${this._num(d.p10)}–${this._num(d.p90)}</td>${oc}
