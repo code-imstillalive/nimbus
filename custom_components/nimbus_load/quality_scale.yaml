@@ -51,7 +51,7 @@ rules:
   dependency-transparency:
     status: done
     comment: >-
-      manifest.json requirements pinned: numpy>=1.24,<3, highspy>=1.15.1,<2.
+      manifest.json requirements pinned: numpy>=1.24,<3, highspy>=1.15.1,<1.16.1.
   docs-actions:
     status: done
     comment: >-
