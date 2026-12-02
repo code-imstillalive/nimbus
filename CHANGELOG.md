@@ -8,9 +8,17 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.128.0] - 2026-12-02
+
+**Solcast and Open-Meteo are read for every day they publish; Solar Lab's KT for today reads right.**
+
 - **Solcast and Open-Meteo are read for every day they publish, even when only one of their entities is chosen.** A Solver pointed at Solcast's "forecast today" entity (in settings, or in a device setup imported from them) used to see no sun after today and could plan to fill the battery from the grid. Nimbus now finds the integration's other days itself.
 - **A Repair when the solar forecast stops short of the plan.** When whole days of the plan have next to no solar while another day has real solar, Settings → Repairs names those days. It points at the source, since Solcast and Open-Meteo no longer cause it.
 - **Diagnostics include Solar Lab's own forecast:** its rows, today and the day totals, so a day's total can be checked against its curve from a download (#2731).
+- **Solar Lab's KT for today is the rest of the day's share of a clear sky.** Today's row divided the whole day's total by the clear sky of the rest of the day only, so it read about 6 in the afternoon (the other days read 0 to 1). Each day's KT now comes from the part of the day forecast (#2732).
+- **Solar Lab's day totals match its curve.** Each day's total, and today's rest, is the area under the rows the card plots; a test now pins it (#2731).
+- Internal: tests 1020 -> 1020 (each guard is a named part of an existing test).
+- Install shapes (#2394): the plan changes only where the Solver's solar forecast is one Solcast or Open-Meteo entity on its own (a settings field with auto-include off, or a device setup imported from one): those installs now plan with the integration's later days instead of no solar after today. Every other install plans as before. The Repair is new everywhere; Solar Lab's KT and the diagnostics download are display only.
 
 ## [0.127.0] - 2026-12-02
 
@@ -19,6 +27,11 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **Solar Lab scores its own forecast from the first night.** At 21:00 it notes its own forecast for tomorrow and what the panels made today; each day with both is a scoreboard row, marked *live*, the morning after. Before, the scoreboard stayed empty until 12 days had been forecast from the evening-before weather and measured (a tester saw it empty for days after setting up). Those cross-validated days still join it once there are 12. Display only: the forecast, the model and the plan are unchanged.
 - Internal: tests 1020 -> 1020 (the guard is a named part of an existing test).
 - Install shapes (#2394): display only. Solar Lab's scoreboard gains live rows from its own 21:00 figures on every install with the solar forecaster on; the forecast, the model and the plan are unchanged everywhere.
+- Devhub validation: **confirmed live on devhub (HA 2026.11.3) at ea686a91** (`release/0.127.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 08:13 AEST, 2 Dec; read through 08:15).
+  - 125 of the 129 Nimbus entities carrying a version read 0.127.0; the other four are the daily reports. No Nimbus entity unavailable; plan `optimal` (solved 08:15). All 65 Solver numbers present and unchanged from a read before the restart. No Nimbus Repair; no Nimbus error in the system log.
+  - The served Solar Lab card carries the live-row label and the new empty-scoreboard wording. The scoreboard kept its 38 cross-validated rows.
+  - Not exercised on devhub: the first live row. It needs a 21:00 note under 0.127.0 and then the measured day, so it first appears on 3 Dec. The note, the merge of a day's log and the live row are verified by the guard test, shown failing first.
+- Consumer check: no entity id or name changes. Solar Lab's scoreboard fills from the first night with rows marked live, and an empty scoreboard says so. The forecast and the plan are unchanged.
 
 ## [0.126.0] - 2026-12-01
 
