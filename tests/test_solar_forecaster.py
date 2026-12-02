@@ -608,6 +608,26 @@ def _store_and_jobs(tmp_path):
     assert fc.live_ratio == pytest.approx(1.5, abs=0.01) and fc.tier == "ecmwf"
     assert fc.rows[0]["time"] == now.isoformat()  # the published rows still start now
 
+    # #2731: each day's total, and today's rest, is the area under the rows the card plots
+    # (15-minute rows for 48 h, hourly after), so a total can never disagree with its curve
+    with (
+        patch.object(runner.M, "predict", ramp),
+        patch.object(runner, "clear_power", lambda _s, _a, tt: np.full(len(tt), 100.0)),
+    ):
+        long = runner.forecast(None, _Weather(), st, [], now, syd, recent=(rt, seen))
+    when = [dt.datetime.fromisoformat(r["time"]) for r in long.rows]
+    area: dict = {}
+    for i, r in enumerate(long.rows):
+        step = (when[i + 1] - when[i]) if i + 1 < len(when) else (when[i] - when[i - 1])
+        day = when[i].astimezone(syd).date().isoformat()
+        area[day] = area.get(day, 0.0) + r["value"] * step.total_seconds() / 3600
+    whole = [d for d in long.days if not d["partial"]]
+    assert len(whole) >= 2 and {15, 60} <= {
+        round((b - a).total_seconds() / 60) for a, b in itertools.pairwise(when)
+    }
+    for d in long.days:  # today (partial) is its rest: from now to midnight
+        assert area[d["date"]] == pytest.approx(d["p50"], rel=0.01, abs=0.15), d["date"]
+
     # with no weather covering now, the power now is unknown, not a confident 0 kW
     def gap(*a):
         lo, mid, hi, tier = ramp(*a)
