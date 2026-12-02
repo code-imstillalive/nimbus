@@ -8,6 +8,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **The solver stays on the HiGHS version it was checked with.** HiGHS 1.16.1, published 3 Dec 2026, changed some plans. New installs now get 1.16.0, as existing installs already have, until 1.16.1 has been checked the way each new version is.
 - **The solar forecaster leaves the Energy dashboard when told to.** Choosing "Not in the Energy dashboard", or another solar source, now takes Nimbus off the source it was on; before, its old entry stayed and the dashboard counted the forecast twice. Another integration's forecast on that source is left as it is (#2737).
 
 ## [0.128.0] - 2026-12-02

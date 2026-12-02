@@ -118,7 +118,12 @@ dev = [
     # Below 1.17 (13 Nov 2026, #2520): 1.16 was evaluated before the pin
     # was lifted (no plan-cost change, no slower solves); the next minor
     # is evaluated the same way before this bound moves.
-    "highspy>=1.15.1,<1.17",
+    # Below 1.16.1 (3 Dec 2026): 1.16.1 was published at 08:39 AEST and the
+    # next CI run changed a golden-master plan (rich_site_native_with_ev,
+    # forecast[171] discharge 2.059 -> 9.886 kW) and stopped reproducing a
+    # tolerance case. A patch release is evaluated like a minor before the
+    # bound moves. Same bound as the manifest (tests/test_1799...).
+    "highspy>=1.15.1,<1.16.1",
     # The real JSON Schema validator, for nimbus issue #495's own acceptance
     # criterion: "a record built from a synthetic solve validates against
     # telemetry.schema.json v2.0". That file is @purcell-lab's, vendored here
