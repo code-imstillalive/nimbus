@@ -674,6 +674,8 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
                     "p10": 1.0,
                     "p50": 2.0,
                     "p90": 3.0,
+                    "clear": 5.0,
+                    "model": "ecmwf",
                     "partial": True,
                 },
                 {
@@ -689,6 +691,12 @@ async def test_solar_forecaster_from_setup_to_the_solver(hass: HomeAssistant) ->
             now_kw=None,
             plan_until=None,
         )
+        # the card shows when "the rest of today" was worked out, so a stale figure is
+        # obvious at a glance (Mark Purcell, 3 Dec 2026, on #2731)
+        rt.made_at = "2026-01-10T08:00:00+00:00"
+        rt._today(rt.forecast, None, 0.0)
+        assert rt.today["rest_kwh"] == 2.0
+        assert rt.today["worked_out_at"] == "2026-01-10T08:00:00+00:00"
         rt.today = {"date": today.isoformat(), "made_so_far_kwh": 40.3}
         await hass.async_add_executor_job(
             rt._save_snapshot, yesterday.isoformat(), {"Solcast": 33.0}

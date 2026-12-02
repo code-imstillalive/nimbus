@@ -226,7 +226,7 @@ class NimbusSolarCard extends HTMLElement {
     const now = st.state && !isNaN(+st.state) ? (+st.state).toFixed(1) : "–";
     const hero = `<div class="hero">
       <div class="card"><div class="k">Today</div><div class="v">${today ? this._num(today.p50) : "–"}<small>kWh</small></div>
-        <div class="s">${today ? `made so far ${this._num(today.made_so_far_kwh)} · rest ${this._num(today.rest_kwh)} · likely ${this._num(today.p10)}–${this._num(today.p90)}` : "the rest of today appears with the first forecast"} · now ${now} kW</div></div>
+        <div class="s">${today ? `made so far ${this._num(today.made_so_far_kwh)} · rest ${this._num(today.rest_kwh)}${today.worked_out_at ? ` at ${new Date(today.worked_out_at).toLocaleTimeString(undefined, { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false })}` : ""} · likely ${this._num(today.p10)}–${this._num(today.p90)}` : "the rest of today appears with the first forecast"} · now ${now} kW</div></div>
       <div class="card"><div class="k">Tomorrow</div><div class="v">${tom ? this._num(tom.p50) : "–"}<small>kWh</small></div>
         <div class="s">${tom ? `${this._day(tom.date)} · p10–p90 ${this._num(tom.p10)}–${this._num(tom.p90)} · clear ${this._num(tom.clear)}` : "–"}</div></div>
       <div class="card"><div class="k">Next ${days.length || "–"} days</div><div class="v">${days.length ? sum("p50").toFixed(0) : "–"}<small>kWh</small></div>
