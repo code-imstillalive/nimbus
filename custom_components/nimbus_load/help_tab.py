@@ -225,6 +225,20 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.128.0",
+        "2 Dec 2026",
+        (
+            (
+                "Solcast and Open-Meteo are read for every day they publish, even "
+                "when only one of their entities is chosen."
+            ),
+            (
+                "A Repair names the days a solar forecast does not reach; Solar "
+                "Lab's KT for today reads 0 to 1."
+            ),
+        ),
+    ),
+    (
         "0.127.0",
         "2 Dec 2026",
         (
