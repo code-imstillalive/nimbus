@@ -435,16 +435,16 @@ def evaluate_health(
             )
         )
 
-    days = [_day_words(d) for d in days_without_solar]
-    if days:
+    short_days = [_day_words(d) for d in days_without_solar]
+    if short_days:
         issues.append(
             HealthIssue(
                 key=KIND_SOLAR_FORECAST_SHORT,
                 kind=KIND_SOLAR_FORECAST_SHORT,
                 placeholders={
-                    "days": ", ".join(days[:-1]) + " and " + days[-1]
-                    if len(days) > 1
-                    else days[0]
+                    "days": ", ".join(short_days[:-1]) + " and " + short_days[-1]
+                    if len(short_days) > 1
+                    else short_days[0]
                 },
             )
         )
