@@ -1035,6 +1035,10 @@
       "title": "Nimbus: your P2P settlement history has stopped advancing",
       "description": "The P2P settlement history sensor `{sensor}` has no settled day newer than {newest}, {days} days ago (it normally runs one day behind). Your retailer has not published settled meter data since then.\n\nWhile it is behind, Nimbus plans tonight's P2P volume and match share from older days, and the daily report has no settled figures for the missing days. Nothing needs changing in Nimbus: this message clears itself once your retailer catches up. If it lasts, ask your retailer about your meter data."
     },
+    "solar_forecast_stops_short": {
+      "title": "Nimbus: the solar forecast stops short of the plan",
+      "description": "The Solver's solar forecast has next to no solar for {days}, while another day of the plan has real solar. The plan treats those days as having no sun, so it may buy power to fill the battery when your panels would have done it.\n\nNimbus reads every day Solcast and Open-Meteo Solar Forecast publish by itself, so this usually means another solar forecast source publishes only today. Check that source in Solver settings, or use Solcast, Open-Meteo Solar Forecast or Nimbus's own solar forecast instead. This message clears itself once those days have a forecast."
+    },
     "regional_spot_not_updating": {
       "title": "Nimbus: the regional spot price sensor has stopped updating",
       "description": "The sensor in Solver settings → Regional spot current price, `{sensor}`, recorded a value in only {covered} of the last {total} five-minute intervals. Nimbus learns your retailer's markup from it, to price the days past your retailer's own forecast, so it has stopped learning from it: those days hold your last known retail price instead.\n\nCheck the sensor in Developer Tools → States, or point the setting at a regional price sensor that changes every 5 minutes. This message clears itself once it updates again."

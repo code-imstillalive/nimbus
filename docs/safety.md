@@ -66,6 +66,11 @@ fixed:
 - a P2P settlement history more than 3 days behind (your retailer has not
   published settled meter data), so tonight's P2P volume is planned from
   older days;
+- a solar forecast that stops short of the plan: whole days with next to no
+  solar while another day has real solar (a source that publishes only
+  today), so the plan would see no sun on those days. Solcast and Open-Meteo
+  Solar Forecast are read for every day they publish, whichever of their
+  entities is chosen;
 - an empty required Solver input;
 - a load forecast with no whole-house sensor set, so the Forecaster's
   whole-house corrections cannot apply;

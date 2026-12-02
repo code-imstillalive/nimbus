@@ -149,6 +149,9 @@ KIND_AVAILABILITY_MISMATCH = "availability_states_never_match"
 KIND_PLACEHOLDER_SETTINGS = "placeholder_settings"
 KIND_CONTRADICTORY_SETTINGS = "contradictory_settings"
 KIND_ENTITY_UNAVAILABLE = "configured_entity_unavailable"
+#: The Solver's solar forecast has next to no solar for whole days of the
+#: plan while another day has real solar: it stops short (#2731).
+KIND_SOLAR_FORECAST_SHORT = "solar_forecast_stops_short"
 #: How long a chosen entity may stay silent before it is reported (#2436):
 #: well past a restart's race to first state.
 UNAVAILABLE_GRACE = timedelta(hours=1)
@@ -231,6 +234,7 @@ def evaluate_health(
     availability_mismatches: Iterable[tuple[str, str, str, tuple[str, ...], str]] = (),
     tabs_card_missing: bool = False,
     unavailable_entities: Iterable[tuple[str, str, str]] = (),
+    days_without_solar: Iterable[str] = (),
 ) -> list[HealthIssue]:
     """Every current setup gap. Pure.
 
@@ -251,6 +255,8 @@ def evaluate_health(
     retail intervals) when the regional spot sensor has stopped updating.
     `settlement_stale` is `settlement_history_stale()`: (sensor, newest settled
     day, days behind) when the P2P settlement history has stopped advancing.
+    `days_without_solar` is the solver's `solar.days_without_solar()`: the
+    plan's days (ISO dates) its solar forecast does not reach.
     """
     issues: list[HealthIssue] = []
     for entity_id, where, since in unavailable_entities:
@@ -429,10 +435,33 @@ def evaluate_health(
             )
         )
 
+    short_days = [_day_words(d) for d in days_without_solar]
+    if short_days:
+        issues.append(
+            HealthIssue(
+                key=KIND_SOLAR_FORECAST_SHORT,
+                kind=KIND_SOLAR_FORECAST_SHORT,
+                placeholders={
+                    "days": ", ".join(short_days[:-1]) + " and " + short_days[-1]
+                    if len(short_days) > 1
+                    else short_days[0]
+                },
+            )
+        )
+
     plan_failing = _plan_failing_issue(failed_streak)
     if plan_failing is not None:
         issues.append(plan_failing)
     return issues
+
+
+def _day_words(iso: str) -> str:
+    """'2026-12-03' as 'Thu 3 Dec'; anything else as it came."""
+    try:
+        day = datetime.fromisoformat(iso)
+    except ValueError:
+        return iso
+    return f"{day:%a} {day.day} {day:%b}"
 
 
 def _plan_failing_issue(streak: Mapping[str, Any] | None) -> HealthIssue | None:
@@ -554,6 +583,21 @@ def _solver_stuck_regional_spot() -> tuple[str, int, int] | None:
         return module.stuck_regional_spot() if module is not None else None
     except Exception:  # noqa: BLE001 - a health read must never fail the refresh
         return None
+
+
+def _solver_days_without_solar() -> list[str]:
+    """The solar inputs' days without a solar forecast, only if the solver has
+    already loaded them (importing them here would load the solver on the
+    event loop)."""
+    import sys
+
+    module = sys.modules.get(f"{__package__}.solver_inputs.solar") or sys.modules.get(
+        "solver_inputs.solar"
+    )
+    try:
+        return list(module.days_without_solar()) if module is not None else []
+    except Exception:  # noqa: BLE001 - a health read must never fail the refresh
+        return []
 
 
 def _solver_failed_streak() -> Mapping[str, Any] | None:
@@ -981,6 +1025,7 @@ async def async_refresh_health(
             unavailable_entities=await _async_unavailable_entities(
                 hass, entry, state, now or datetime.now(UTC)
             ),
+            days_without_solar=_solver_days_without_solar(),
         )
 
         current = set()

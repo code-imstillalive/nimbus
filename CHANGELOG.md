@@ -8,6 +8,10 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **Solcast and Open-Meteo are read for every day they publish, even when only one of their entities is chosen.** A Solver pointed at Solcast's "forecast today" entity (in settings, or in a device setup imported from them) used to see no sun after today and could plan to fill the battery from the grid. Nimbus now finds the integration's other days itself.
+- **A Repair when the solar forecast stops short of the plan.** When whole days of the plan have next to no solar while another day has real solar, Settings → Repairs names those days. It points at the source, since Solcast and Open-Meteo no longer cause it.
+- **Diagnostics include Solar Lab's own forecast:** its rows, today and the day totals, so a day's total can be checked against its curve from a download (#2731).
+
 ## [0.127.0] - 2026-12-02
 
 **Solar Lab scores its own forecast from the first night.**

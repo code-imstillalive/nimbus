@@ -112,6 +112,7 @@ def _contract(options, auto_include, states, grid=GRID):
         grid,
         solver_writer.resample_forecast,
         resample_instants=solver_writer.resample_instants,
+        known_sources=KNOWN,  # as the Solver passes them
     )
 
 
