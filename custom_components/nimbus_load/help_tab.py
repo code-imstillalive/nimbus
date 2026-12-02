@@ -2524,7 +2524,7 @@ SETTINGS: dict[str, tuple[str, str]] = {
         "$/kWh; 0 = off.",
     ),
     "solver_period0_hysteresis": (
-        "Keeps the battery charging, holding or discharging unless a switch saves more than this.",
+        "Keeps the battery charging, holding or discharging unless a switch saves more than this, counted over as long as the new direction would last (up to 15 minutes). At most 6 switches an hour.",
         "$ over the plan; 0 = off.",
     ),
     "solver_battery_reserve_start_hour": (

@@ -9,6 +9,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 ## [Unreleased]
 
 - **The solver stays on the HiGHS version it was checked with.** HiGHS 1.16.1, published 3 Dec 2026, changed some plans. New installs now get 1.16.0, as existing installs already have, until 1.16.1 has been checked the way each new version is.
+- **Hold only when it pays.** When the plan leaves the battery idle while the house buys from the grid, Nimbus now checks that keeping the energy pays: a stored kWh's value to the plan, after discharge losses and the discharge cost, must be at least the price paid now. If it isn't, Nimbus publishes Self-Consume and the inverter covers the house itself. A battery about to reach its Min SoC still holds (#1654).
+- **The direction margin counts a switch over how long it would last.** Keeping the battery in its old direction was costed over one minute, so on 2 Dec 2026 the battery stayed idle for $0.0019 while the house bought about 2.2 kW for eight minutes. Now it is costed over as long as the new direction would last (up to 15 minutes), with at most 6 switches an hour so a plan that flips doesn't make the inverter chatter (#1654).
 - **The solar forecaster leaves the Energy dashboard when told to.** Choosing "Not in the Energy dashboard", or another solar source, now takes Nimbus off the source it was on; before, its old entry stayed and the dashboard counted the forecast twice. Another integration's forecast on that source is left as it is (#2737).
 
 ## [0.128.0] - 2026-12-02

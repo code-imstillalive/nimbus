@@ -1274,6 +1274,99 @@ def _dispatch_hold(
     return abs(grid_import_kw - grid_export_kw) > DISPATCH_HOLD_GRID_KW
 
 
+# nimbus #1654 step 1 (Mark Purcell, 3 Dec 2026): Hold only when it pays. A
+# Hold while the grid IMPORTS stands only when the battery's energy is worth
+# more later -- its stored-energy value (the dual of its SoC balance) after
+# discharge losses, plus the discharge fee -- than the import price now.
+# Otherwise Self-Consume is published and the inverter covers cloud and load
+# steps itself. 2 Dec 2026 08:07-08:15: held at 9.5 % (floor 5 %) while the
+# house imported ~2.2 kW. The battery's floor is hard in this test: a battery
+# that would reach it within HOLD_FLOOR_LOOKAHEAD_H of covering that import
+# still holds.
+HOLD_PAYS_TOLERANCE = 0.001  # $/kWh: a tie keeps the plan's Hold
+HOLD_FLOOR_LOOKAHEAD_H = 0.25
+
+
+def hold_pays(
+    *,
+    stored_value: float | None,
+    import_price: float | None,
+    discharge_efficiency: float,
+    discharge_fee: float,
+    soc_kwh: float | None,
+    floor_kwh: float | None,
+    import_kw: float,
+) -> str:
+    """Why a Hold while importing stands, or `self_consume` when it doesn't
+    pay (see HOLD_PAYS_TOLERANCE). Never raises on missing numbers: without a
+    value or a price the plan's Hold stands, as before."""
+    if stored_value is None or import_price is None or not discharge_efficiency > 0:
+        return "no_value"
+    if soc_kwh is not None and floor_kwh is not None:
+        drawn = max(import_kw, 0.0) * HOLD_FLOOR_LOOKAHEAD_H / discharge_efficiency
+        if soc_kwh - drawn <= floor_kwh:
+            return "floor"
+    worth_later = stored_value / discharge_efficiency + discharge_fee
+    if import_price > worth_later + HOLD_PAYS_TOLERANCE:
+        return "self_consume"
+    return "pays"
+
+
+def _at(values, i):
+    try:
+        v = values[i] if np.ndim(values) else values
+        return None if v is None else float(v)
+    except (IndexError, TypeError, ValueError):
+        return None
+
+
+def apply_hold_pays(
+    rows: list[dict],
+    plan: Any,
+    *,
+    import_price,
+    discharge_efficiency: float,
+    discharge_cost,
+    initial_soc_kwh: float | None,
+    floor_kwh: float | None,
+) -> None:
+    """Step 1 over every published period, in place: each Hold while
+    importing gets `dispatch_hold_check` (hold_pays()'s answer), and one that
+    doesn't pay is published as Self-Consume (`dispatch_hold` False)."""
+    batteries = list(getattr(plan, "batteries", None) or [])
+    home = batteries[0] if batteries else None
+    stored = (getattr(plan, "battery_stored_energy_value", None) or {}).get(
+        getattr(home, "name", None), []
+    )
+    soc = getattr(home, "soc_kwh", None) if home is not None else None
+    if soc is None:
+        soc = getattr(plan, "battery_soc_kwh", None)
+    prices = getattr(plan, "effective_import_price", None)
+    if prices is None:
+        prices = import_price
+    for i, row in enumerate(rows):
+        if not row.get("dispatch_hold"):
+            continue
+        importing = float(row.get("grid_import_kw") or 0.0) - float(
+            row.get("grid_export_kw") or 0.0
+        )
+        if importing <= DISPATCH_HOLD_GRID_KW:
+            continue  # a Hold while exporting is not this test's (step 1 is about buying)
+        start_soc = initial_soc_kwh if i == 0 else _at(soc, i - 1)
+        check = hold_pays(
+            stored_value=_at(stored, i),
+            import_price=_at(prices, i),
+            discharge_efficiency=float(discharge_efficiency),
+            discharge_fee=_at(discharge_cost, i) or 0.0,
+            soc_kwh=start_soc,
+            floor_kwh=floor_kwh,
+            import_kw=importing,
+        )
+        row["dispatch_hold_check"] = check
+        if check == "self_consume":
+            row["dispatch_hold"] = False
+
+
 # nimbus #2066: the solar-charge flag's own thresholds, separate from the
 # hold ones above so retuning either leaves the other alone (Mark Purcell's
 # review of #2067). Same 0.05 kW deadband today.
@@ -2090,6 +2183,8 @@ def publish_plan(
     stochastic_paths=None,
     # nimbus #1807: solar_quantiles.update_and_build()'s result, or None.
     solar_quantiles=None,
+    # nimbus #1654 step 1: the home battery's hard floor (Min SoC), kWh
+    home_min_soc_kwh=None,
 ) -> None:
     """Extracted from main() (nimbus issue #363 step 2, Mark Purcell's
     own approved staged-extraction plan -- "please go ahead with step 2,
@@ -2565,6 +2660,16 @@ def publish_plan(
         }
         for i in range(n_periods)
     ]
+    # nimbus #1654 step 1: a Hold while importing stands only when it pays
+    apply_hold_pays(
+        forecast,
+        plan,
+        import_price=import_price,
+        discharge_efficiency=charge_discharge_efficiency,
+        discharge_cost=discharge_cost_arr,
+        initial_soc_kwh=initial_soc_kwh,
+        floor_kwh=home_min_soc_kwh,
+    )
     if forecast:
         _steady_solar_charge(forecast[0], now)
 

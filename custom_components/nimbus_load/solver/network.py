@@ -2667,16 +2667,23 @@ def _build_plan_once(
             and not spike_active_now
         ):
             pin = float(b.period0_pin_net_kw)
-            p.add_eq_constraint(
-                {charge_vars[b.name][0]: 1.0},
-                max(-pin, 0.0),
-                name=f"period0_pin_charge_{b.name}",
-            )
-            p.add_eq_constraint(
-                {discharge_vars[b.name][0]: 1.0},
-                max(pin, 0.0),
-                name=f"period0_pin_discharge_{b.name}",
-            )
+            # #1654 step 2: the same pin over the expected dwell (period 0
+            # only, as before, unless period0_pin_periods says more). A gated
+            # period ends the run: something real already fixes it.
+            for t in range(min(max(int(b.period0_pin_periods), 1), n)):
+                if t in gated_periods:
+                    break
+                suffix = "" if t == 0 else f"_t{t}"
+                p.add_eq_constraint(
+                    {charge_vars[b.name][t]: 1.0},
+                    max(-pin, 0.0),
+                    name=f"period0_pin_charge_{b.name}{suffix}",
+                )
+                p.add_eq_constraint(
+                    {discharge_vars[b.name][t]: 1.0},
+                    max(pin, 0.0),
+                    name=f"period0_pin_discharge_{b.name}{suffix}",
+                )
         # nimbus issue #328 (Mark Purcell): soc[t]'s only HARD bound is
         # now the true physical range [0, capacity_kwh] -- min_soc_kwh/
         # max_soc_kwh are enforced as a SOFT preference via underfill/

@@ -86,6 +86,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import inspect
 import logging
 import threading
 import time
@@ -1202,8 +1203,103 @@ def _diagnosed(plan, rebuild, batteries: list, grid: Any):
     return dataclasses.replace(plan, infeasible_causes=_LAST_DIAGNOSIS["causes"])
 
 
+# nimbus #1654 step 2 (Mark Purcell, 3 Dec 2026): a switch is judged over how
+# long the new direction is expected to last -- the free plan's run of periods
+# in period 0's direction, up to this long -- not over a one-minute period 0.
+# 2 Dec 2026 08:07: kept idle for $0.0019 (one minute's worth) while the house
+# imported ~2.2 kW until 08:15.
+PERIOD0_DWELL_CAP_H = 0.25
+# The backstop that keeps what #1654 was for (18 Oct: 26 mode commands in 91
+# minutes): after this many direction switches in the last hour, a switch the
+# margin would allow is held off while keeping the previous direction is
+# feasible.
+PERIOD0_SWITCHES_PER_HOUR = 6
+_PERIOD0_SWITCHES: list[float] = []
+
+
+def _dwell_periods(plan) -> int:
+    """How many periods from period 0 the plan stays in period 0's direction
+    (the dispatch deadband's three classes), up to PERIOD0_DWELL_CAP_H. At
+    least 1."""
+    try:
+        hours = [float(h) for h in plan.periods.hours]
+        net = [
+            float(d) - float(c)
+            for d, c in zip(
+                plan.battery_discharge_kw, plan.battery_charge_kw, strict=False
+            )
+        ]
+    except (AttributeError, TypeError, ValueError):
+        return 1
+    if not hours or not net:
+        return 1
+    want = _deadband_class(net[0])
+    k, spent = 0, 0.0
+    for h, kw in zip(hours, net, strict=False):
+        if _deadband_class(kw) != want or spent >= PERIOD0_DWELL_CAP_H - 1e-9:
+            break
+        k += 1
+        spent += h
+    return max(k, 1)
+
+
+def _takes_periods(resolve_pinned) -> bool:
+    """True when `resolve_pinned` takes the dwell as a second argument (the
+    live solve's does); one that takes only the kW pins period 0 alone."""
+    try:
+        params = list(inspect.signature(resolve_pinned).parameters.values())
+    except (TypeError, ValueError):
+        return False
+    return len(params) >= 2 or any(p.kind is p.VAR_POSITIONAL for p in params)
+
+
+def _switches_in_last_hour(now_s: float) -> int:
+    _PERIOD0_SWITCHES[:] = [t for t in _PERIOD0_SWITCHES if now_s - t < 3600.0]
+    return len(_PERIOD0_SWITCHES)
+
+
+def _note_switch(out, now_s: float):
+    if out.period0_hysteresis in ("switched", "export_floor", "grid_charge", "blocked"):
+        _PERIOD0_SWITCHES.append(now_s)
+    return out
+
+
 def period0_direction_hysteresis(
-    plan, previous_plan, resolve_pinned, margin, *, pin_blocked=None, export_floor=0.0
+    plan,
+    previous_plan,
+    resolve_pinned,
+    margin,
+    *,
+    pin_blocked=None,
+    export_floor=0.0,
+    now_s=None,
+):
+    """#1654 option A with step 2 (see _dwell_periods and the cap above);
+    the rules below are unchanged. `now_s` is the live solve's monotonic
+    clock: given, every switch published is counted and the
+    PERIOD0_SWITCHES_PER_HOUR backstop applies; not given (a test, a
+    diagnostic), nothing is counted and there is no backstop."""
+    out = _period0_direction_hysteresis(
+        plan,
+        previous_plan,
+        resolve_pinned,
+        margin,
+        pin_blocked=pin_blocked,
+        export_floor=export_floor,
+        now_s=now_s,
+    )
+    return out if now_s is None else _note_switch(out, now_s)
+
+
+def _period0_direction_hysteresis(
+    plan,
+    previous_plan,
+    resolve_pinned,
+    margin,
+    *,
+    pin_blocked=None,
+    export_floor=0.0,
+    now_s=None,
 ):
     """nimbus issue #1654, option A: keep the previous direction when a
     switch is worth less than `margin` ($ over the horizon).
@@ -1270,8 +1366,15 @@ def period0_direction_hysteresis(
                 "; ".join(blockers),
             )
             return dataclasses.replace(plan, period0_hysteresis="blocked")
+    # step 2: keep the previous direction over as long as the new one would
+    # last (one period when period 0 alone covers PERIOD0_DWELL_CAP_H)
+    dwell = _dwell_periods(plan)
     try:
-        pinned = resolve_pinned(prev_kw)
+        pinned = (
+            resolve_pinned(prev_kw, dwell)
+            if dwell > 1 and _takes_periods(resolve_pinned)
+            else resolve_pinned(prev_kw)
+        )
     except Exception:  # noqa: BLE001 - a stability aid must not fail a solve
         solver_shared._LOGGER.debug(
             "Nimbus #1654 period0 hysteresis: pinned re-solve raised", exc_info=True
@@ -1302,6 +1405,13 @@ def period0_direction_hysteresis(
     if delta <= margin:
         return dataclasses.replace(
             pinned, period0_hysteresis="kept", period0_hysteresis_delta=round(delta, 4)
+        )
+    if now_s is not None and _switches_in_last_hour(now_s) >= PERIOD0_SWITCHES_PER_HOUR:
+        # the backstop: enough mode changes this hour; keep what is running
+        return dataclasses.replace(
+            pinned,
+            period0_hysteresis="kept_switch_cap",
+            period0_hysteresis_delta=round(delta, 4),
         )
     return dataclasses.replace(
         plan, period0_hysteresis="switched", period0_hysteresis_delta=round(delta, 4)
@@ -2077,9 +2187,13 @@ def assemble_and_solve_plan(
         plan = period0_direction_hysteresis(
             plan,
             previous_plan,
-            lambda pin_kw: _build(
+            lambda pin_kw, pin_periods=1: _build(
                 [
-                    dataclasses.replace(all_batteries[0], period0_pin_net_kw=pin_kw),
+                    dataclasses.replace(
+                        all_batteries[0],
+                        period0_pin_net_kw=pin_kw,
+                        period0_pin_periods=pin_periods,
+                    ),
                     *all_batteries[1:],
                 ],
                 compute_offer_curve=offer_curve,
@@ -2103,6 +2217,7 @@ def assemble_and_solve_plan(
                 risk_aversion=risk_aversion,
             ),
             export_floor=grid.export_floor_price,
+            now_s=time.monotonic(),
         )
     # nimbus #2127: name the settings that make no plan possible.
     plan = _diagnosed(
