@@ -1128,6 +1128,8 @@ class SolarForecasterRuntime:
             "date": rest["date"],
             "made_so_far_kwh": None if made is None else round(made, 1),
             "rest_kwh": rest["p50"],
+            # when the rest of today was worked out (this forecast run): the card shows it
+            "worked_out_at": self.made_at,
             "p10": round(base + rest["p10"], 1),
             "p50": round(base + rest["p50"], 1),
             "p90": round(base + rest["p90"], 1),
