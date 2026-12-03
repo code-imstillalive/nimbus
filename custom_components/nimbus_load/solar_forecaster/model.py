@@ -182,7 +182,8 @@ def train(site, arrays, t, measured_total, weather, tz, folds: int = 6) -> Train
     sun = elev > 3
     target = np.clip(np.where(clear > 0.05, y / np.maximum(clear, 0.05), 0), 0, 1.3)
     days = np.unique(day)
-    report: dict = {"days": len(days)}
+    # "days": the days with both weather and measured output; the scoreboard needs `needed_days`
+    report: dict = {"days": len(days), "needed_days": folds * 2}
     scale = 1.2
     if len(days) >= folds * 2:
         fold_of = {d: k * folds // len(days) for k, d in enumerate(days)}

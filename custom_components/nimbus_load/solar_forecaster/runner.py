@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import model as M
+from . import physics as ph
 from . import sources
 from . import weather as W
 from .site import SLOT_S, Array, Site, clear_power, fit, local_day, local_offset
@@ -218,11 +219,43 @@ def hourly_to_5min(
     return out
 
 
+def without_statistics(
+    ids: list[str], statistics: dict[str, list], raw_from: float, start: float
+) -> list[str]:
+    """The PV sensors with no long-term statistics where the history reaches past the recorder's
+    days: older than that, they give nothing to learn from or to score."""
+    if raw_from <= start:
+        return []
+    return sorted(k for k in ids if not statistics.get(k))
+
+
+#: The sun this far below the horizon (zenith in degrees): no panel makes anything.
+NIGHT_ZENITH = 92.0
+
+
+def night_as_zero(site: Site, t, measured: dict) -> dict:
+    """A string with no reading while the sun is down made nothing: 0 kW, not a gap.
+
+    Some inverters (Fronius among them) sleep at night and report "unknown". Summed with the
+    other strings, one gap blanked the whole system's output every night, so no day had the
+    readings a scored day needs and the scoreboard stayed empty (a tester, 3 Dec 2026). In
+    daylight a missing reading stays a gap: then it may be an outage, not the dark.
+    """
+    t = np.asarray(t, dtype=float)
+    zen, _ = ph.sun_position(t + SLOT_S / 2, site.lat, site.lon)
+    dark = np.asarray(zen) > NIGHT_ZENITH
+    return {
+        k: np.where(np.isnan(v) & dark, 0.0, v)
+        for k, v in ((k, np.asarray(v, dtype=float)) for k, v in measured.items())
+    }
+
+
 def train(
     store: WeatherStore, site: Site, arrays: list[Array], t, measured: dict, tz
 ) -> M.Trained:
     """Learn the arrays (in place) and the model, from 5-minute measured means per array on grid t."""
     t = np.asarray(t, dtype=float)
+    measured = night_as_zero(site, t, measured)
     days = sorted(
         {
             dt.date(1970, 1, 1) + dt.timedelta(days=int(d))

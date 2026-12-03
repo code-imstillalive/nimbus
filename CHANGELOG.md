@@ -8,6 +8,9 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **Solar Lab says why its scoreboard is empty.** The scoreboard needs 12 days of the panels' output beside the weather. When it has fewer, it now says how many it has, and names any PV sensor that keeps no long-term statistics (only the recorder's last days of such a sensor can be used, so the 12 days are never reached until it gets `state_class: measurement`). Before, the table only said it "fills in from the first night" (a tester, 3 Dec 2026).
+- **Solar Lab's scoreboard fills on installs whose inverter sleeps at night.** A PV string that reports "unknown" after dark (Fronius does) made the whole system's output a gap every night, so no day had enough readings to score and the scoreboard stayed empty, with no learned 2-4-day corrections either. While the sun is down, a missing reading from a string now counts as 0 kW; in daylight a missing reading is still a gap (a tester, 3 Dec 2026).
+
 ## [0.129.0] - 2026-12-03
 
 **The nightly retrain no longer causes memory spikes; HiGHS stays on the version it was checked with.**
