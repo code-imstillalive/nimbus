@@ -177,7 +177,8 @@ def test_training_fetch_marks_unavailable_and_unknown_as_gaps(caplog):
     thin = asyncio.run(
         coord._async_fetch_training_history("sensor.x", START, END, thin=True)
     )
-    assert len(thin) < len(full) / 10
+    # at most one reading per training slot, however dense the sensor
+    assert len(thin) <= len(grid) + 1 and len(thin) < len(full)
     for cap in (None, timedelta(minutes=45), timedelta(minutes=75)):
         assert M.resample_last_value(full, grid, max_staleness=cap) == (
             M.resample_last_value(thin, grid, max_staleness=cap)
