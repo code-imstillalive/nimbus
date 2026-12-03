@@ -1312,8 +1312,8 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 lo, hi = edges[i], edges[i + 1]
                 rows = get_significant_states(
                     self.hass,
-                    start if i == 0 else dt_util.utc_from_timestamp(lo - 1),
-                    end if i == last else dt_util.utc_from_timestamp(hi + 1),
+                    start if i == 0 else datetime.fromtimestamp(lo - 1, tz=UTC),
+                    end if i == last else datetime.fromtimestamp(hi + 1, tz=UTC),
                     [entity_id],
                     include_start_time_state=i == 0,
                     minimal_response=False,
