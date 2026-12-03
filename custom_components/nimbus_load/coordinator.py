@@ -21,7 +21,7 @@ import logging
 import math
 import pickle
 from bisect import bisect_right
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
@@ -103,12 +103,14 @@ from .ml.model import (
     TRAINED_MODEL_SCHEMA_VERSION,
     PredictionResult,
     TrainedModel,
+    _build_grid,
     calibrated_band,
     calibration_half_width,
     deterministic_values,
     predict,
     resample_last_value,
     run_started_at,
+    thin_to_grid,
     train_model,
 )
 from .power_input_check import energy_unit_of, is_energy_unit, warn_ignored_once
@@ -120,6 +122,9 @@ from .power_units import is_power_unit, power_to_kw
 # the lag-staleness-cap override in _async_retrain() stays obviously in
 # sync with the real LTS bucket width if that literal ever changes.
 _LTS_PERIOD_MINUTES = 60
+# Household, 3 Dec 2026: a retrain reads its recorder history this many hours at a
+# time, so a fast sensor's 30 days are never all in memory as full states at once.
+HISTORY_CHUNK = timedelta(hours=6)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -756,20 +761,22 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # named the removed _async_fetch_history (2026-08-31), silently killing
             # training on every subentry with temp/humidity/etc.
             temp_events = (
-                await self._async_fetch_training_history(self._temp_sensor, start, end)
+                await self._async_fetch_training_history(
+                    self._temp_sensor, start, end, thin=True
+                )
                 if self._temp_sensor
                 else []
             )
             humidity_events = (
                 await self._async_fetch_training_history(
-                    self._humidity_sensor, start, end
+                    self._humidity_sensor, start, end, thin=True
                 )
                 if self._humidity_sensor
                 else []
             )
             curtailment_events = (
                 await self._async_fetch_training_history(
-                    self._curtailment_sensor, start, end, binary=True
+                    self._curtailment_sensor, start, end, binary=True, thin=True
                 )
                 if self._curtailment_sensor
                 else []
@@ -780,21 +787,21 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # optimizer's own plan/forecast entity.
             battery_events = (
                 await self._async_fetch_training_history(
-                    self._battery_sensor, start, end, convert_power=True
+                    self._battery_sensor, start, end, convert_power=True, thin=True
                 )
                 if self._battery_sensor
                 else []
             )
             grid_events = (
                 await self._async_fetch_training_history(
-                    self._grid_sensor, start, end, convert_power=True
+                    self._grid_sensor, start, end, convert_power=True, thin=True
                 )
                 if self._grid_sensor
                 else []
             )
             solar_events = (
                 await self._async_fetch_training_history(
-                    self._solar_sensor, start, end, convert_power=True
+                    self._solar_sensor, start, end, convert_power=True, thin=True
                 )
                 if self._solar_sensor
                 else []
@@ -1051,6 +1058,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         *,
         convert_power: bool = False,
         binary: bool = False,
+        thin: bool = False,
     ) -> list[tuple[datetime, float]]:
         """Fetch training-window history for one entity, honouring the configured
         training_source (recorder / lts / hybrid).
@@ -1067,13 +1075,27 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         opt into lts or hybrid via the options form.
         """
         source = self._training_source
+        # `thin` (household, 3 Dec 2026): a series training only resamples onto its
+        # grid keeps only what that resample reads (ml/model.py thin_to_grid()).
+        grid = (
+            _build_grid(
+                dt_util.as_local(start), dt_util.as_local(end), RESAMPLE_MINUTES
+            )
+            if thin
+            else None
+        )
         if binary:
             return await self._async_fetch_recorder_history(
-                entity_id, start, end, convert_power=convert_power, binary=True
+                entity_id,
+                start,
+                end,
+                convert_power=convert_power,
+                binary=True,
+                thin_to=grid,
             )
         if source == TRAINING_SOURCE_RECORDER:
             return await self._async_fetch_change_only_history(
-                entity_id, start, end, convert_power=convert_power
+                entity_id, start, end, convert_power=convert_power, thin_to=grid
             )
         if source == TRAINING_SOURCE_LTS:
             return await self._async_fetch_lts_history(
@@ -1135,6 +1157,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         end: datetime,
         *,
         convert_power: bool = False,
+        thin_to: list[datetime] | None = None,
     ) -> list[tuple[datetime, float]]:
         """Recorder history for TRAINING, with every outage marked
         explicitly (nimbus issue #1556): an `unavailable`/`unknown` state
@@ -1150,7 +1173,12 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         real readings only, and has no training grid to mark gaps on.
         """
         events = await self._async_fetch_recorder_history(
-            entity_id, start, end, convert_power=convert_power, gap_markers=True
+            entity_id,
+            start,
+            end,
+            convert_power=convert_power,
+            gap_markers=True,
+            thin_to=thin_to,
         )
         markers = [
             (dt_util.as_local(gap_start), math.nan)
@@ -1244,6 +1272,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         convert_power: bool = False,
         binary: bool = False,
         gap_markers: bool = False,
+        thin_to: list[datetime] | None = None,
     ) -> list[tuple[datetime, float]]:
         """Fetch recorder history for one entity, in-process -- no REST call,
         no token, identical on HAOS/Supervised/Docker. Goes through the
@@ -1267,17 +1296,48 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """
         warned_missing_unit = False
 
+        def _chunks() -> Iterator[list[Any]]:
+            """The window's states, read HISTORY_CHUNK at a time (household, 3 Dec 2026:
+            one read of 30 days held about 2.3 million full states of the grid, battery
+            and solar sensors in Home Assistant's memory at once, a 1-2 GB spike per
+            retrain). Each state is kept in the one chunk its time falls in, so every
+            state is yielded once, in order, exactly as one read of the whole window."""
+            t0, t1 = start.timestamp(), end.timestamp()
+            edges = [t0]
+            while edges[-1] + HISTORY_CHUNK.total_seconds() < t1:
+                edges.append(edges[-1] + HISTORY_CHUNK.total_seconds())
+            edges.append(t1)
+            last = len(edges) - 2
+            for i in range(last + 1):
+                lo, hi = edges[i], edges[i + 1]
+                rows = get_significant_states(
+                    self.hass,
+                    start if i == 0 else dt_util.utc_from_timestamp(lo - 1),
+                    end if i == last else dt_util.utc_from_timestamp(hi + 1),
+                    [entity_id],
+                    include_start_time_state=i == 0,
+                    minimal_response=False,
+                    significant_changes_only=False,
+                ).get(entity_id, [])
+                kept = []
+                for row in rows:
+                    t = getattr(row, "last_updated", None) or row.last_changed
+                    ts = t.timestamp()
+                    if (i == 0 or ts >= lo) and (i == last or ts < hi):
+                        kept.append(row)
+                yield kept
+
         def _fetch() -> list[tuple[datetime, float]]:
             nonlocal warned_missing_unit
-            states = get_significant_states(
-                self.hass,
-                start,
-                end,
-                [entity_id],
-                minimal_response=False,
-                significant_changes_only=False,
-            ).get(entity_id, [])
             out: list[tuple[datetime, float]] = []
+            for chunk in _chunks():
+                _parse(chunk, out)
+                if thin_to is not None:
+                    out[:] = thin_to_grid(out, thin_to)
+            return out
+
+        def _parse(states: list[Any], out: list[tuple[datetime, float]]) -> None:
+            nonlocal warned_missing_unit
             for s in states:
                 if binary:
                     out.append(
@@ -1334,7 +1394,6 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         )
                         continue
                 out.append((dt_util.as_local(s.last_changed), value))
-            return out
 
         return await get_instance(self.hass).async_add_executor_job(_fetch)
 

@@ -65,7 +65,7 @@ from __future__ import annotations
 
 import logging
 import math
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
@@ -558,6 +558,39 @@ def resample_last_value(
             out.append(None)
             continue
         out.append(values[idx])
+    return out
+
+
+def thin_to_grid(
+    events: list[tuple[datetime, float]], grid: list[datetime]
+) -> list[tuple[datetime, float]]:
+    """`events` cut down to what resample_last_value() and resample_observed_mask()
+    read on `grid`: for each stretch up to a grid point (after the one before it), its
+    last event; nothing after the last grid point. Both functions see only the last
+    event at or before each grid point, so their output is identical on the full
+    list and on this one (household, 3 Dec 2026: a retrain read 1.5 million grid-power
+    readings over 30 days into Home Assistant's memory and used one in 180 of them).
+    `events` must be sorted ascending, as both functions require; a list that is not
+    is returned unchanged."""
+    if not events or not grid:
+        return list(events)
+    keys = [_dst_safe_key(g) for g in grid]
+    out: list[tuple[datetime, float]] = []
+    slots: list[int] = []
+    previous = None
+    for event in events:
+        key = _dst_safe_key(event[0])
+        if previous is not None and key < previous:
+            return list(events)
+        previous = key
+        slot = bisect_left(keys, key)
+        if slot >= len(keys):
+            continue  # after the last grid point: never read
+        if slots and slots[-1] == slot:
+            out[-1] = event
+        else:
+            out.append(event)
+            slots.append(slot)
     return out
 
 
