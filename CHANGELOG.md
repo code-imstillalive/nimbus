@@ -8,9 +8,16 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.129.0] - 2026-12-03
+
+**The nightly retrain no longer causes memory spikes; HiGHS stays on the version it was checked with.**
+
+- **The nightly retrain no longer loads its whole history into memory at once.** Each load model's retrain read 30 days of the battery, grid and solar sensors' raw history inside Home Assistant, as full states, and every model read them again: on the reference household each retrain raised memory by 1 to 2 GB, at 03:00 to 03:59 on a default install, which can be enough to restart Home Assistant on a small machine. History is now read 6 hours at a time, and the battery, grid, solar, temperature, humidity and curtailment series keep only the reading training uses in each 15-minute step, so a 2-second sensor's 30 days go from about 1.3 million readings to under 3,000. What training learns is unchanged: a test shows its inputs are identical (#2743).
 - **The solver stays on the HiGHS version it was checked with.** HiGHS 1.16.1, published 3 Dec 2026, changed some plans. New installs now get 1.16.0, as existing installs already have, until 1.16.1 has been checked the way each new version is.
 - **The solar forecaster leaves the Energy dashboard when told to.** Choosing "Not in the Energy dashboard", or another solar source, now takes Nimbus off the source it was on; before, its old entry stayed and the dashboard counted the forecast twice. Another integration's forecast on that source is left as it is (#2737).
 - **Solar Lab shows when "the rest of today" was worked out.** The Today tile reads "rest N kWh at HH:MM", so a figure that has not been refreshed is obvious at a glance (follow-up to #2731).
+- Internal: tests 1020 -> 1020 (each guard is a named part of an existing test).
+- Install shapes (#2394): no plan changes on any install: the retrain's inputs are identical and HiGHS is the version already installed. New installs get HiGHS 1.16.0 instead of 1.16.1. The Solar Lab time is display only. Installs that had chosen "Not in the Energy dashboard", or another solar source, lose Nimbus's leftover entry on the Energy dashboard's old source.
 
 ## [0.128.0] - 2026-12-02
 
@@ -23,6 +30,11 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **Solar Lab's day totals match its curve.** Each day's total, and today's rest, is the area under the rows the card plots; a test now pins it (#2731).
 - Internal: tests 1020 -> 1020 (each guard is a named part of an existing test).
 - Install shapes (#2394): the plan changes only where the Solver's solar forecast is one Solcast or Open-Meteo entity on its own (a settings field with auto-include off, or a device setup imported from one): those installs now plan with the integration's later days instead of no solar after today. Every other install plans as before. The Repair is new everywhere; Solar Lab's KT and the diagnostics download are display only.
+- Devhub validation: **confirmed live on devhub (HA 2026.11.3) at c8b62f11** (`release/0.128.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 16:27 AEST, 2 Dec; read through 16:29).
+  - 125 of the 129 Nimbus entities carrying a version read 0.128.0; the other four are the daily reports. No Nimbus entity unavailable; plan `optimal` (solved 16:29). All 65 Solver numbers present and unchanged from a read before the restart. No Nimbus Repair; no Nimbus error in the system log since the restart.
+  - Solar Lab's KT reads 0.92 for today (0.88, 0.85 and 0.85 for the next three days), and the served card shows the published KT. The diagnostics download carries Solar Lab's forecast (239 rows, three day totals) and no days without solar.
+  - Not exercised on devhub: devhub's Solver does not read one Solcast or Open-Meteo entity on its own, so the widening to every day and the stops-short Repair did not fire live. Both are verified by their guard tests, shown failing first, and the device setup reads exactly what the settings read (the DC-006 parity tests).
+- Consumer check: no entity id or name changes. Installs whose Solver solar forecast is one Solcast or Open-Meteo entity on its own now plan with that integration's later days; every other plan is unchanged. One new Repair, which clears itself. Solar Lab's KT for today now reads 0 to 1.
 
 ## [0.127.0] - 2026-12-02
 
