@@ -1004,6 +1004,13 @@ class Plan:
     # `period0_hysteresis_delta` is pinned minus free cost, $.
     period0_hysteresis: str = "off"
     period0_hysteresis_delta: float | None = None
+    # nimbus #1654 step 1 (3 Dec 2026): whether period 0's Hold while
+    # importing pays -- "not_holding", "pays", "self_consume" (it doesn't:
+    # publish Self-Consume), "floor" (the battery would reach its Min SoC or
+    # reserve covering the import: hold), "no_check" (the re-solve failed).
+    # `period0_hold_check_delta` is covering-the-import minus holding, $.
+    period0_hold_check: str = "not_holding"
+    period0_hold_check_delta: float | None = None
     # nimbus issue #788 (Mark Purcell, real live finding: a ~$34 credit
     # leaking into terminal_value_credit that #781's own soc_penalty fix
     # didn't touch). Root cause: grid_import_excess[t]'s own LP cost is

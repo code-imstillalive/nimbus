@@ -3948,7 +3948,6 @@ def _publish_phase(
         capacity_kwh=capacity_kwh,
         fleet_capacity_kwh=fleet_capacity_kwh,
         battery_capacity_by_name={b.name: b.capacity_kwh for b in all_batteries},
-        home_min_soc_kwh=all_batteries[0].min_soc_kwh if all_batteries else None,
         charge_discharge_efficiency=charge_discharge_efficiency,
         grid=grid,
         import_limit_kw=import_limit_kw,

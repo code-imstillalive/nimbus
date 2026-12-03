@@ -1243,6 +1243,75 @@ def _dwell_periods(plan) -> int:
     return max(k, 1)
 
 
+# nimbus #1654 step 1 (Mark Purcell, 3 Dec 2026): Hold only when it pays. When
+# period 0 holds the battery idle while the grid imports, the problem is
+# re-solved with the battery covering that import for as long as the hold
+# would last (the dwell, up to PERIOD0_DWELL_CAP_H). The re-solve counts the
+# battery's later value, its losses and the discharge cost through the whole
+# plan. If covering the import costs less than holding, by more than
+# HOLD_CHECK_TOLERANCE, the Hold does not pay and Self-Consume is published.
+# Not the stored-energy dual: at a SoC limit it reads only one side (the value
+# of ADDING a kWh), so a full battery saved for the evening read as nearly
+# worthless (found in the golden master, 3 Dec 2026). The Min SoC and the
+# reserve are a hard floor in this test, whatever their price or hours.
+HOLD_CHECK_TOLERANCE = 0.001  # $ over the dwell: a tie keeps the plan's Hold
+
+
+def period0_hold_check(
+    plan,
+    resolve_pinned,
+    *,
+    initial_soc_kwh,
+    floor_kwh,
+    discharge_efficiency,
+    max_discharge_kw,
+):
+    """`plan` with `period0_hold_check` set (see HOLD_CHECK_TOLERANCE). Never
+    raises: on any failure the plan's Hold stands ("no_check")."""
+    try:
+        net = _period0_net_kw(plan)
+        importing = float(plan.grid_import_kw[0]) - float(plan.grid_export_kw[0])
+    except (AttributeError, IndexError, TypeError, ValueError):
+        return plan
+    if net is None or _deadband_class(net) != 0 or importing <= DISPATCH_DEADBAND_KW:
+        return dataclasses.replace(plan, period0_hold_check="not_holding")
+    dwell = _dwell_periods(plan)
+    try:
+        hours = sum(float(h) for h in list(plan.periods.hours)[:dwell])
+    except (AttributeError, TypeError, ValueError):
+        hours = PERIOD0_DWELL_CAP_H
+    cover_kw = min(importing, float(max_discharge_kw))
+    # the hard floor: covering the import would take the battery to its Min
+    # SoC or reserve within the dwell
+    lookahead = max(
+        hours, PERIOD0_DWELL_CAP_H
+    )  # a near floor counts, however short the dwell
+    if initial_soc_kwh - cover_kw * lookahead / discharge_efficiency <= floor_kwh:
+        return dataclasses.replace(plan, period0_hold_check="floor")
+    try:
+        covered = (
+            resolve_pinned(cover_kw, dwell)
+            if dwell > 1 and _takes_periods(resolve_pinned)
+            else resolve_pinned(cover_kw)
+        )
+    except Exception:  # noqa: BLE001 - a check must not fail a solve
+        solver_shared._LOGGER.debug(
+            "Nimbus #1654 hold check: re-solve raised", exc_info=True
+        )
+        return dataclasses.replace(plan, period0_hold_check="no_check")
+    if (
+        getattr(covered, "status", None) != "optimal"
+        or covered.total_cost is None
+        or plan.total_cost is None
+    ):
+        return dataclasses.replace(plan, period0_hold_check="no_check")
+    delta = float(covered.total_cost) - float(plan.total_cost)
+    verdict = "self_consume" if delta < -HOLD_CHECK_TOLERANCE else "pays"
+    return dataclasses.replace(
+        plan, period0_hold_check=verdict, period0_hold_check_delta=round(delta, 4)
+    )
+
+
 def _takes_periods(resolve_pinned) -> bool:
     """True when `resolve_pinned` takes the dwell as a second argument (the
     live solve's does); one that takes only the kW pins period 0 alone."""
@@ -2218,6 +2287,25 @@ def assemble_and_solve_plan(
             ),
             export_floor=grid.export_floor_price,
             now_s=time.monotonic(),
+        )
+        # nimbus #1654 step 1: does period 0's Hold while importing pay?
+        home = all_batteries[0]
+        plan = period0_hold_check(
+            plan,
+            lambda pin_kw, pin_periods=1: _build(
+                [
+                    dataclasses.replace(
+                        home, period0_pin_net_kw=pin_kw, period0_pin_periods=pin_periods
+                    ),
+                    *all_batteries[1:],
+                ],
+                compute_offer_curve=False,
+                compute_signals=False,
+            ),
+            initial_soc_kwh=float(home.initial_soc_kwh),
+            floor_kwh=max(float(home.min_soc_kwh), float(home.reserve_kwh)),
+            discharge_efficiency=float(home.discharge_efficiency),
+            max_discharge_kw=float(home.max_discharge_kw),
         )
     # nimbus #2127: name the settings that make no plan possible.
     plan = _diagnosed(

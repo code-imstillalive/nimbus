@@ -554,74 +554,33 @@ def test_hysteresis_survives_a_failing_re_solve(
     assert out.period0_hysteresis_delta > 0.01
 
     # test_hold_only_when_it_pays (#1654 step 1): the same morning held idle
-    # (as published at 08:07) is a Hold while importing, and a stored kWh
-    # (worth well under a cent here) is not worth the 7.2 c import:
-    # Self-Consume is published instead.
-    value_now = idle.battery_stored_energy_value["home"][0]
-    assert value_now / 0.926 + 0.01 < 0.072
-    row = {"dispatch_hold": True, "grid_import_kw": 2.2, "grid_export_kw": 0.0}
-    publish.apply_hold_pays(
-        [row],
-        idle,
-        import_price=np.full(len(hours), 0.072),
-        discharge_efficiency=0.926,
-        discharge_cost=0.01,
-        initial_soc_kwh=0.095 * 122.2,
-        floor_kwh=0.02 * 122.2,
-    )
-    assert (row["dispatch_hold"], row["dispatch_hold_check"]) == (False, "self_consume")
-    # The floor is hard: a battery that would reach it covering the import
-    # within 15 minutes holds, whatever the price.
-    assert (
-        publish.hold_pays(
-            stored_value=value_now,
-            import_price=0.072,
+    # (as published at 08:07) is a Hold while importing. Re-solved with the
+    # battery covering that import for the dwell, the plan costs less (the sun
+    # refills it, and the import costs 7.2 c): the Hold does not pay, so
+    # Self-Consume is published.
+    def check(plan, *, soc=0.095 * 122.2, floor=0.02 * 122.2):
+        return solver_plan.period0_hold_check(
+            plan,
+            lambda kw, periods=1: morning(pin=kw, periods=periods),
+            initial_soc_kwh=soc,
+            floor_kwh=floor,
             discharge_efficiency=0.926,
-            discharge_fee=0.01,
-            soc_kwh=0.02 * 122.2 + 0.3,
-            floor_kwh=0.02 * 122.2,
-            import_kw=2.2,
+            max_discharge_kw=40.0,
         )
-        == "floor"
-    )
-    # Energy worth more later than the import now: the Hold stands.
-    assert (
-        publish.hold_pays(
-            stored_value=0.30,
-            import_price=0.072,
-            discharge_efficiency=0.926,
-            discharge_fee=0.01,
-            soc_kwh=50.0,
-            floor_kwh=2.4,
-            import_kw=2.2,
-        )
-        == "pays"
-    )
-    # No value or no price: the plan's Hold stands, as before step 1.
-    assert (
-        publish.hold_pays(
-            stored_value=None,
-            import_price=0.072,
-            discharge_efficiency=0.926,
-            discharge_fee=0.01,
-            soc_kwh=50.0,
-            floor_kwh=2.4,
-            import_kw=2.2,
-        )
-        == "no_value"
-    )
-    # A Hold while exporting is not step 1's: left as the plan set it.
-    selling = {"dispatch_hold": True, "grid_import_kw": 0.0, "grid_export_kw": 3.0}
-    publish.apply_hold_pays(
-        [selling],
-        idle,
-        import_price=np.full(len(hours), 0.072),
-        discharge_efficiency=0.926,
-        discharge_cost=0.01,
-        initial_soc_kwh=0.095 * 122.2,
-        floor_kwh=0.02 * 122.2,
-    )
-    assert selling["dispatch_hold"] is True and "dispatch_hold_check" not in selling
+
+    held = check(morning(pin=0.0, periods=solver_plan._dwell_periods(free)))
+    assert held.period0_hold_check == "self_consume", held.period0_hold_check
+    assert held.period0_hold_check_delta < -solver_plan.HOLD_CHECK_TOLERANCE
+    # The floor is hard: a battery that would reach its Min SoC or reserve
+    # covering the import within the dwell holds, whatever the price.
+    assert check(idle, soc=0.02 * 122.2 + 0.3).period0_hold_check == "floor"
+    # Not a Hold while importing (the free plan discharges): nothing to check.
+    assert check(free).period0_hold_check == "not_holding"
+    # Energy worth more later than the import now: the Hold pays. The same
+    # morning with no sun coming back and a dear evening, held idle at 7.2 c.
+    sun[:] = 0.0
+    dear_evening = morning(pin=0.0)
+    assert check(dear_evening).period0_hold_check == "pays"
 
     # test_18_oct_chatter_the_backstop_holds (#1654, 18 Oct 05:25-06:56: 26
     # mode commands in 91 minutes). The free plan flips every solve and each
@@ -643,9 +602,17 @@ def test_hysteresis_survives_a_failing_re_solve(
             now_s=minute * 60.0,
         )
 
+    # discharging and idle, as on 18 Oct at the reserve floor (a plan that
+    # charges from the grid takes its own rule, `grid_charge`, outside the cap)
+    idle_plan = dataclasses.replace(
+        discharging,
+        battery_discharge_kw=np.zeros(len(discharging.battery_discharge_kw)),
+        battery_charge_kw=np.zeros(len(discharging.battery_charge_kw)),
+    )
+    assert solver_plan._deadband_class(solver_plan._period0_net_kw(idle_plan)) == 0
     published, switched_at = discharging, []
     for minute in range(91):
-        out = flip(charging if minute % 2 == 0 else discharging, published)
+        out = flip(idle_plan if minute % 2 == 0 else discharging, published)
         if out.period0_hysteresis == "switched":
             switched_at.append(minute)
         assert out.period0_hysteresis in (
