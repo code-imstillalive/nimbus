@@ -21,7 +21,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - Devhub validation: **confirmed live on devhub (HA 2026.11.3) at 93d1c644** (`release/0.129.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 14:12 AEST, 3 Dec; read through 14:14).
   - 125 of the 129 Nimbus entities carrying a version read 0.129.0; the other four are the daily reports. No Nimbus entity unavailable; plan `optimal` (solved 14:14). All 65 Solver numbers present and unchanged from a read before the restart. No Nimbus Repair; no Nimbus error in the system log.
   - The served Solar Lab card carries the "worked out at" time, and the solar forecast publishes it (rest of today 17.1 kWh, worked out 14:14).
-  - Not exercised on devhub: the retrain's memory, which first runs at 03:00 on 4 Dec, and the Energy dashboard unlink, which needs the solar source changed. Both are verified by their guard tests, shown failing first; the retrain's inputs are shown identical to before.
+  - Not exercised on devhub: the retrain's memory, which first runs at 03:00 on 4 Dec, and the Energy dashboard unlink, which needs the solar source changed. Both are covered by their tests in CI; the retrain's inputs are shown identical to before.
 - Consumer check: no entity id or name changes, no plan changes. The nightly retrain uses far less memory; new installs get HiGHS 1.16.0; Solar Lab's Today tile shows its time; installs that had moved their solar source lose a leftover Energy dashboard entry.
 
 ## [0.128.0] - 2026-12-02
