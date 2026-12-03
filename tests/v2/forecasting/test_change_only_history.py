@@ -122,6 +122,70 @@ def test_training_fetch_marks_unavailable_and_unknown_as_gaps(caplog):
     ev = asyncio.run(coord._async_fetch_recorder_history("sensor.x", START, END))
     assert ev == [(START, 0.0)]
 
+    # test_a_retrain_reads_its_history_in_chunks_and_keeps_only_what_training_reads
+    # (household, 3 Dec 2026: one 30-day read of a 2-second grid sensor held about
+    # 1.5 million full states in Home Assistant's memory, a 1-2 GB spike per retrain;
+    # on a default install that is 03:00-03:59, when a tester's Pi restarted).
+    import random
+
+    rng = random.Random(1654)
+    t, dense = START - timedelta(minutes=7), []
+    while t < END + timedelta(minutes=40):
+        roll = rng.random()
+        state = "unavailable" if roll < 0.01 else f"{rng.uniform(-9, 9):.2f}"
+        dense.append((t, state))
+        if rng.random() < 0.05:
+            dense.append((t, state))  # the same moment twice, as an attribute update
+        t += timedelta(seconds=rng.choice([1, 2, 7, 30, 900, 3600]))
+    rows = [_FakeState(v, at) for at, v in dense]
+    for row in rows:
+        row.last_updated = row.last_changed
+    calls = []
+
+    def windowed(hass, lo, hi, ids, include_start_time_state=True, **kw):
+        """Like the recorder: rows in the window, plus the state at its start."""
+        calls.append((lo, hi))
+        inside = [r for r in rows if lo <= r.last_updated <= hi]
+        before = [r for r in rows if r.last_updated < lo]
+        if include_start_time_state and before:
+            inside = [before[-1], *inside]
+        return {"sensor.x": inside}
+
+    coordinator_module.get_significant_states = windowed
+    coord = _bare()
+    full = asyncio.run(
+        coord._async_fetch_recorder_history("sensor.x", START, END, gap_markers=True)
+    )
+    assert len(calls) == 30 * 4  # 6-hour chunks, not one 30-day read
+    expected = [
+        (r.last_changed, NAN if r.state == "unavailable" else float(r.state))
+        for r in [
+            max(
+                (r for r in rows if r.last_updated < START),
+                key=lambda r: r.last_updated,
+            )
+        ]
+        + [r for r in rows if START <= r.last_updated <= END]
+    ]
+    assert len(full) == len(expected)
+    assert all(
+        a[0] == b[0] and (a[1] == b[1] or (math.isnan(a[1]) and math.isnan(b[1])))
+        for a, b in zip(full, expected, strict=True)
+    )
+    # thinned to the training grid: training sees exactly the same values
+    grid = M._build_grid(START, END, coordinator_module.RESAMPLE_MINUTES)
+    thin = asyncio.run(
+        coord._async_fetch_training_history("sensor.x", START, END, thin=True)
+    )
+    assert len(thin) < len(full) / 10
+    for cap in (None, timedelta(minutes=45), timedelta(minutes=75)):
+        assert M.resample_last_value(full, grid, max_staleness=cap) == (
+            M.resample_last_value(thin, grid, max_staleness=cap)
+        )
+    assert M.resample_observed_mask(full, grid) == M.resample_observed_mask(thin, grid)
+    # a list out of order is left as it is, never thinned on a guess
+    assert M.thin_to_grid(full[::-1], grid) == full[::-1]
+
     # test_ha_downtime_becomes_a_gap_marker
     coord = _bare()
     down = START + timedelta(days=3)
