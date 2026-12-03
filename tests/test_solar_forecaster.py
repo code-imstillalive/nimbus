@@ -405,6 +405,48 @@ def _learns_an_install_and_forecasts():
     cut = t[0] + 34 * 86400
     trained = model.train(st, learned, t[t < cut], total[t < cut], weather, 8 * 3600)
     assert trained.report["days"] >= 30 and 1.0 <= trained.band_scale <= 2.5
+    # an empty scoreboard says why: the days it had against the 12 it needs, and which PV
+    # sensors keep no long-term statistics past the recorder's days (a tester, 3 Dec 2026)
+    assert trained.report["needed_days"] == 12
+    short = model.train(
+        st,
+        learned,
+        t[t < t[0] + 8 * 86400],
+        total[t < t[0] + 8 * 86400],
+        weather,
+        8 * 3600,
+    )
+    assert (
+        short.report["days"] < short.report["needed_days"]
+        and "rows" not in short.report
+    )
+    stats = {"sensor.roof": [(0.0, 1.0)], "sensor.wall": []}
+    ids = ["sensor.wall", "sensor.roof", "sensor.east"]
+    assert runner.without_statistics(ids, stats, 900.0, 0.0) == [
+        "sensor.east",
+        "sensor.wall",
+    ]
+    assert runner.without_statistics(ids, stats, 0.0, 0.0) == []
+    # a string that sleeps at night ("unknown", as Fronius does) made nothing in the dark: it
+    # is 0 there, not a gap that blanks every night and leaves no day to score (a tester's
+    # empty scoreboard, 3 Dec 2026); a gap in daylight stays a gap
+    zen, _ = physics.sun_position(t + site.SLOT_S / 2, st.lat, st.lon)
+    sleepy = dict(measured, wall=np.where(zen > 92, np.nan, measured["wall"]))
+    noon_gap = int(np.argmin(zen))
+    sleepy["wall"][noon_gap] = np.nan
+    filled = runner.night_as_zero(st, t, sleepy)
+    assert np.all(filled["wall"][zen > 92] == 0) and np.isnan(filled["wall"][noon_gap])
+    blank = sleepy["roof"] + sleepy["wall"]
+    assert (
+        "rows"
+        not in model.train(
+            st, learned, t[t < cut], blank[t < cut], weather, 8 * 3600
+        ).report
+    )
+    whole = filled["roof"] + filled["wall"]
+    assert model.train(
+        st, learned, t[t < cut], whole[t < cut], weather, 8 * 3600
+    ).report["rows"]
     keep = (t >= cut) & (
         t < t[-1] - 86400
     )  # the synthetic 3-hourly weather ends before the last day
