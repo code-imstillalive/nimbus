@@ -8,6 +8,14 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.130.0] - 2026-12-05
+
+**A solar forecast is never above a clear sky.**
+
+- **Solar forecasts, their likely range included, stop at a clear sky.** The forecast and its P10 to P90 range could reach 108 % of a clear sky, and the factor learned for days 2 to 4 ahead had no limit at all; a tester saw a P90 day of 157 kWh against a 148 kWh clear day. One ceiling now holds the forecast, its range, the live correction through the day, and the learned factor at a clear sky (#2750; Forgejo nimbus-issues #15).
+- Internal: tests 1020 -> 1020 (the guard is part of the existing solar forecaster test).
+- Install shapes (#2394): installs that plan on Nimbus's own solar forecast can see a little less solar on clear days, where the forecast or its range had been above a clear sky; plans can change on those days. Installs that show the forecast only (the default, `forecast_only`) see the numbers change on Solar Lab and in `sensor.nimbus_solar_forecast`, with no plan changes. Installs without the solar forecaster see no change.
+
 ## [0.129.0] - 2026-12-03
 
 **The nightly retrain no longer causes memory spikes; HiGHS stays on the version it was checked with.**
@@ -18,6 +26,11 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **Solar Lab shows when "the rest of today" was worked out.** The Today tile reads "rest N kWh at HH:MM", so a figure that has not been refreshed is obvious at a glance (follow-up to #2731).
 - Internal: tests 1020 -> 1020 (each guard is a named part of an existing test).
 - Install shapes (#2394): no plan changes on any install: the retrain's inputs are identical and HiGHS is the version already installed. New installs get HiGHS 1.16.0 instead of 1.16.1. The Solar Lab time is display only. Installs that had chosen "Not in the Energy dashboard", or another solar source, lose Nimbus's leftover entry on the Energy dashboard's old source.
+- Devhub validation: **confirmed live on devhub (HA 2026.11.3) at 93d1c644** (`release/0.129.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 14:12 AEST, 3 Dec; read through 14:14).
+  - 125 of the 129 Nimbus entities carrying a version read 0.129.0; the other four are the daily reports. No Nimbus entity unavailable; plan `optimal` (solved 14:14). All 65 Solver numbers present and unchanged from a read before the restart. No Nimbus Repair; no Nimbus error in the system log.
+  - The served Solar Lab card carries the "worked out at" time, and the solar forecast publishes it (rest of today 17.1 kWh, worked out 14:14).
+  - Not exercised on devhub: the retrain's memory, which first runs at 03:00 on 4 Dec, and the Energy dashboard unlink, which needs the solar source changed. Both are covered by their tests in CI; the retrain's inputs are shown identical to before.
+- Consumer check: no entity id or name changes, no plan changes. The nightly retrain uses far less memory; new installs get HiGHS 1.16.0; Solar Lab's Today tile shows its time; installs that had moved their solar source lose a leftover Energy dashboard entry.
 
 ## [0.128.0] - 2026-12-02
 

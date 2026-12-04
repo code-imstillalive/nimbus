@@ -225,6 +225,16 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.130.0",
+        "5 Dec 2026",
+        (
+            (
+                "A solar forecast, its likely range included, is never above a "
+                "clear sky."
+            ),
+        ),
+    ),
+    (
         "0.129.0",
         "3 Dec 2026",
         (
