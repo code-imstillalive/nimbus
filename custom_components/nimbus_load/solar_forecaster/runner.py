@@ -452,7 +452,9 @@ def forecast(
             for k in ahead
         ]
     )
-    lo, mid, hi = lo * fac_lead, mid * fac_lead, hi * fac_lead
+    # a learned lead factor, and the live correction below, never lift it above a clear sky
+    cap = clear * M.CEILING
+    lo, mid, hi = (np.minimum(x * fac_lead, cap) for x in (lo, mid, hi))
     ratio = None
     if recent is not None and ok.any():
         rt, rk = recent
@@ -467,7 +469,6 @@ def forecast(
         if len(f) and f.mean() >= 0.3:
             ratio = float(np.clip(rk[k].mean() / f.mean(), 0.2, 2.0))
             fac = 1 + (ratio - 1) * np.exp(-np.maximum(t - now.timestamp(), 0) / tau_s)
-            cap = clear * 1.08
             lo, mid, hi = (
                 np.minimum(lo * fac, cap),
                 np.minimum(mid * fac, cap),
