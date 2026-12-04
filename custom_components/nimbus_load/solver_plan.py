@@ -90,7 +90,7 @@ import logging
 import threading
 import time
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import numpy as np
@@ -173,20 +173,51 @@ RISK_AVERSION = 0.25
 
 def terminal_value_checkpoints(cfg: dict, grid_times: list[datetime]) -> list[int]:
     """Where the battery's terminal-value curve applies: the horizon's last
-    period always; every local midnight too, but only while a P2P block is
-    configured.
+    period always; and, while a P2P block is configured, the moment each day's
+    first block opens.
 
-    The midnight checkpoints (22 Aug 2026, `midnight_boundary_period_indices`)
-    exist for a committed nightly window: without them the plan kept selling
-    past the window's close. With no block (a household selling on market
-    price), a credit at each midnight pays for energy merely held through it,
-    which is then sold an hour later anyway: a tester's plan (29 Nov 2026)
-    skipped 15.0-15.6 c hours before midnight to sell at 12.2-12.9 c after it.
+    What the curve protects between those days (22 Aug 2026) is energy for the
+    next committed window: without it the plan kept selling past a window's
+    close at little more than the discharge cost, and came to the next window
+    short. So it is measured where that window opens. Energy sold at 21:00 or
+    at 01:00 leaves the same for tomorrow's 17:00 block, and the plan takes the
+    better price; energy that solar or cheap import refills before the block
+    costs nothing to sell.
+
+    Until 4 Dec 2026 it was measured at every midnight instead, which paid for
+    energy merely held through midnight: a tester's plan skipped 13.2 c at
+    21:00 to sell at 12.2 c at 01:00 (with blocks), as another's had skipped
+    15.0-15.6 c before midnight for 12.2-12.9 c after it (29 Nov 2026, no
+    blocks: since then no midnight credit without blocks).
     """
     last = [len(grid_times) - 1]
-    if not solver_shared._configured_p2p_blocks(cfg):
+    blocks = solver_shared._configured_p2p_blocks(cfg)
+    if not blocks:
         return last
-    return sorted(set(midnight_boundary_period_indices(grid_times) + last))
+    opening_minute = min(start for _rate, start, _end in blocks)
+    return sorted(set(block_opening_period_indices(grid_times, opening_minute) + last))
+
+
+def block_opening_period_indices(
+    grid_times: list[datetime], opening_minute: int
+) -> list[int]:
+    """The period index whose end is the moment the day's first P2P block opens
+    (`opening_minute`, local minutes of the day), for every such moment inside
+    the horizon: `soc[idx]` is the battery's state as that block opens.
+
+    A period that spans the opening counts as ending at it (the period that
+    contains the opening's start is the one before the block's first period).
+    An opening at or before the horizon's first period's start is not in it.
+    """
+    indices: list[int] = []
+    for t in range(len(grid_times) - 1):
+        start, end = _local(grid_times[t]), _local(grid_times[t + 1])
+        day = start.replace(hour=0, minute=0, second=0, microsecond=0)
+        for d in (day, day + timedelta(days=1)):
+            opening = d + timedelta(minutes=opening_minute)
+            if start < opening <= end:
+                indices.append(t)
+    return sorted(set(indices))
 
 
 def midnight_boundary_period_indices(grid_times: list[datetime]) -> list[int]:

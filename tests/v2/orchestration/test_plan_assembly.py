@@ -192,7 +192,10 @@ def test_a_forecast_swapped_with_its_own_band_cannot_build(
             "solver_p2p_block_2_start_hour": 20.0,
             "solver_p2p_block_2_end_hour": 24.0,
         },
-        **_inputs(now=afternoon, grid_times=[afternoon + timedelta(minutes=30 * i) for i in range(N)]),
+        **_inputs(
+            now=afternoon,
+            grid_times=[afternoon + timedelta(minutes=30 * i) for i in range(N)],
+        ),
     )
     # 15:00..18:30: the 17:00 opening falls after period 3 (16:30-17:00); 20:00 is the
     # same evening's second block, not a new opening
