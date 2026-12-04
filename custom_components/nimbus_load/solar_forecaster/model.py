@@ -73,6 +73,10 @@ PARAMS = {
 }
 QUANTILES = (0.1, 0.5, 0.9)
 TARGET_COVER = 0.80
+#: The most a forecast may be, as a share of a clear sky, its likely range included. A tester's
+#: P90 day was 157 kWh against a 148 kWh clear day (Forgejo nimbus-issues #15); a cloud edge can
+#: lift a few minutes above clear, never a 15-minute or hourly forecast.
+CEILING = 1.0
 
 
 def _interp(t, src_t, src_v, default):
@@ -193,10 +197,10 @@ def train(site, arrays, t, measured_total, weather, tz, folds: int = 6) -> Train
             ms = _fit3(X[tr], target[tr])
             for q in QUANTILES:
                 pr[q][te] = ms[q].predict(X[te])
-        cap = clear * 1.08
-        p50 = np.clip(pr[0.5], 0, 1.08) * clear * sun
-        lo = np.minimum(np.clip(pr[0.1], 0, 1.08) * clear * sun, p50)
-        hi = np.maximum(np.clip(pr[0.9], 0, 1.08) * clear * sun, p50)
+        cap = clear * CEILING
+        p50 = np.clip(pr[0.5], 0, CEILING) * clear * sun
+        lo = np.minimum(np.clip(pr[0.1], 0, CEILING) * clear * sun, p50)
+        hi = np.maximum(np.clip(pr[0.9], 0, CEILING) * clear * sun, p50)
         judge = sun & (elev > 5)
         for s in np.arange(1.0, 2.51, 0.05):
             l2, h2 = p50 - s * (p50 - lo), np.minimum(p50 + s * (hi - p50), cap)
@@ -274,13 +278,15 @@ def predict(trained: Trained, site, arrays, t, weather, tz):
         X, clear, elev, _ = features(site, arrays, t[m], weather, tz)
         up = elev > -1
         q = {
-            k: np.clip(g.predict(X[:, cols]), 0, 1.08) * clear * up
+            k: np.clip(g.predict(X[:, cols]), 0, CEILING) * clear * up
             for k, g in trained.tiers[name].items()
         }
         p50, s = q[0.5], trained.band_scale * TIER_BAND_WIDEN.get(name, 1.0)
         out[0][m] = np.maximum(p50 - s * (p50 - np.minimum(q[0.1], p50)), 0)
         out[1][m] = p50
-        out[2][m] = np.minimum(p50 + s * (np.maximum(q[0.9], p50) - p50), clear * 1.08)
+        out[2][m] = np.minimum(
+            p50 + s * (np.maximum(q[0.9], p50) - p50), clear * CEILING
+        )
         tier[m] = name
         done |= m
     return out[0], out[1], out[2], tier

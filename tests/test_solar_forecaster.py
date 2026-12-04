@@ -415,6 +415,8 @@ def _learns_an_install_and_forecasts():
     fc = np.array([mid[day == d].sum() / 12 for d in np.unique(day)])
     assert np.mean(np.abs(fc - act)) / np.mean(act) < 0.15
     assert np.all(lo <= mid + 1e-9) and np.all(mid <= hi + 1e-9)
+    # a forecast is never above a clear sky, its likely range included
+    assert np.all(hi <= site.clear_power(st, learned, future) + 1e-6)
     assert set(tier) == {"ecmwf+gefs+gfs"}
 
     # part 4: one source gone (here GEFS): the forecast continues from the tier without it
@@ -633,6 +635,23 @@ def _store_and_jobs(tmp_path):
     for d in long.days:  # today (partial) is its rest: from now to midnight
         assert area[d["date"]] == pytest.approx(d["p50"], rel=0.01, abs=0.15), d["date"]
 
+    # a forecast is never above a clear sky, its likely range included, even when the morning
+    # runs high and the live correction raises it (a tester's P90 day was 157 kWh against a
+    # 148 kWh clear day)
+    with (
+        patch.object(runner.M, "predict", ramp),
+        patch.object(runner, "clear_power", lambda _s, _a, tt: np.full(len(tt), 4.0)),
+    ):
+        high = runner.forecast(
+            None, _Weather(), st, [], now, syd, recent=(rt, seen), hours=6
+        )
+    assert high.live_ratio > 1.4
+    assert all(
+        r["value"] <= r["clear"] + 1e-3 and r["upper"] <= r["clear"] + 1e-3
+        for r in high.rows
+    )
+    assert all(d["p90"] <= d["clear"] + 0.05 for d in high.days)
+
     # with no weather covering now, the power now is unknown, not a confident 0 kW
     def gap(*a):
         lo, mid, hi, tier = ramp(*a)
@@ -666,14 +685,24 @@ def _store_and_jobs(tmp_path):
                 )
             ]
 
-    with patch.object(runner.M, "predict", ramp):
+    lead3 = SimpleNamespace(report={"lead": {3: {"days": 12, "factor": 1.2}}})
+    with (
+        patch.object(runner.M, "predict", ramp),
+        patch.object(runner, "clear_power", lambda _s, _a, tt: np.full(len(tt), 100.0)),
+    ):
         plain = runner.forecast(None, _Store(), st, [], now, 0, hours=6)
-        lead3 = SimpleNamespace(report={"lead": {3: {"days": 12, "factor": 1.2}}})
         fixed = runner.forecast(lead3, _Store(), st, [], now, 0, hours=6)
     assert plain.plan_until is None and fixed.plan_until is not None
     assert fixed.rows[2]["value"] == pytest.approx(
         1.2 * plain.rows[2]["value"], rel=1e-3
     )
+    # ... but a learned factor never lifts it above a clear sky either
+    with (
+        patch.object(runner.M, "predict", ramp),
+        patch.object(runner, "clear_power", lambda _s, _a, tt: np.full(len(tt), 4.0)),
+    ):
+        lifted = runner.forecast(lead3, _Store(), st, [], now, 0, hours=6)
+    assert all(r["upper"] <= r["clear"] + 1e-3 for r in lifted.rows)
 
 
 def test_solar_forecaster_from_weather_files_to_a_forecast(tmp_path):
