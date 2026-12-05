@@ -2549,6 +2549,18 @@ FLATTENED_ATTRS_CURRENT: tuple[FlattenedAttrSpec, ...] = (
         unit_of_measurement=None,
         suggested_display_precision=None,
     ),
+    FlattenedAttrSpec(
+        # Mark Purcell, 6 Dec 2026: period 0's inverter mode, self-consume by
+        # default (solver_publish.dispatch_mode()).
+        source_key="dispatch_mode",
+        name="Solver Current Dispatch Mode",
+        entity_id_suffix="current_dispatch_mode",
+        entity_category=None,
+        device_class=None,
+        state_class=None,  # string state
+        unit_of_measurement=None,
+        suggested_display_precision=None,
+    ),
     # --- Grid flows (primary) -----------------------------------------------
     FlattenedAttrSpec(
         source_key="grid_import_kw",

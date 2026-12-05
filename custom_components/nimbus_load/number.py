@@ -118,7 +118,6 @@ from .const import (
     CONF_SOLVER_P2P_BONUS_VOLUME_KWH,
     CONF_SOLVER_P2P_EXPORT_BIAS_KW,
     CONF_SOLVER_P5MIN_FALSE_SPIKE_THRESHOLD_MWH,
-    CONF_SOLVER_PERIOD0_HYSTERESIS,
     CONF_SOLVER_POST_WINDOW_SELF_CONSUME_HOURS,
     CONF_SOLVER_PRICE_SPIKE_DISCHARGE_KW,
     CONF_SOLVER_PRICE_SPIKE_THRESHOLD,
@@ -171,7 +170,6 @@ from .const import (
     DEFAULT_SOLVER_P2P_BONUS_VOLUME_KWH,
     DEFAULT_SOLVER_P2P_EXPORT_BIAS_KW,
     DEFAULT_SOLVER_P5MIN_FALSE_SPIKE_THRESHOLD_MWH,
-    DEFAULT_SOLVER_PERIOD0_HYSTERESIS,
     DEFAULT_SOLVER_POST_WINDOW_SELF_CONSUME_HOURS,
     DEFAULT_SOLVER_PRICE_SPIKE_DISCHARGE_KW,
     DEFAULT_SOLVER_PRICE_SPIKE_THRESHOLD,
@@ -465,16 +463,6 @@ _DESCRIPTIONS: tuple[_SolverNumberDescription, ...] = (
         1,
         0.005,
         _CURRENCY_PER_KWH,
-    ),
-    # nimbus issue #1654, option A: period-0 direction hysteresis (const.py).
-    _SolverNumberDescription(
-        CONF_SOLVER_PERIOD0_HYSTERESIS,
-        "Direction Change Margin",
-        DEFAULT_SOLVER_PERIOD0_HYSTERESIS,
-        0,
-        1,
-        0.005,
-        _CURRENCY,
     ),
     # Household, 12 Oct 2026: the charge taper near full (see const.py).
     _SolverNumberDescription(

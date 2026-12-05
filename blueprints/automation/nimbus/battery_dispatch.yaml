@@ -7,6 +7,12 @@ blueprint:
     the actions you give it for Charge, Discharge, Self-Consume or Hold.
 
 
+    The plan says which mode each period means, and Self-Consume is its
+    default: Discharge only while the battery sells to the grid, Charge only
+    while it charges from the grid. Covering the house and charging from the
+    sun are left to the inverter itself.
+
+
     Nimbus never commands your inverter itself. This blueprint is the step
     that does, and it is yours: you choose the actions for your hardware.
 
@@ -52,11 +58,11 @@ blueprint:
         solar_charge_sensor:
           name: Nimbus solar-charge signal (optional)
           description: >-
-            sensor.nimbus_solver_current_dispatch_solar_charge. True when the
-            plan charges the battery from solar alone and sells nothing; used
-            to choose Self-Consume instead of a forced Charge, so a morning
-            duller than forecast charges from the sun there is rather than
-            from the grid. Leave empty to always force the plan's charge.
+            sensor.nimbus_solver_current_dispatch_solar_charge. Only used on
+            a plan from a Nimbus version that does not publish its mode yet:
+            True when the plan charges the battery from solar alone and sells
+            nothing, to choose Self-Consume instead of a forced Charge. A
+            current plan's own mode already does this.
           default: ""
           selector:
             entity:
@@ -536,11 +542,27 @@ variables:
     {% set f = state_attr(plan_entity, 'forecast') %}
     {{ f is iterable and f is not string and f | length > i
        and f[i] is mapping and f[i].get('dispatch_solar_export') == true }}
+  # Mark Purcell, 6 Dec 2026: the plan says the mode for each period, and
+  # Self-Consume is its default: Discharge only when the battery sells to the
+  # grid, Charge only when it charges from the grid, Hold when it is kept idle
+  # while the grid flows. '' on a plan from before the plan published it; the
+  # older reading of the plan's kW below then stands.
+  plan_mode: >-
+    {% set i = now_i | int(0) %}
+    {% set f = state_attr(plan_entity, 'forecast') %}
+    {{ (f[i].get('dispatch_mode') or '')
+       if f is iterable and f is not string and f | length > i
+          and f[i] is mapping else '' }}
   want: >-
     {%- if manual == 'HOLD' and hold_has_actions | length == 0 -%}SC
     {%- elif manual -%}{{ manual }}
     {%- elif not plan_ok -%}FALLBACK
     {%- elif absorb -%}SC
+    {%- elif plan_mode == 'discharge' -%}DIS
+    {%- elif plan_mode == 'charge' -%}CHG
+    {%- elif plan_mode == 'hold' -%}
+      {{- 'HOLD' if hold_entity != '' and hold_has_actions | length > 0 else 'SC' -}}
+    {%- elif plan_mode == 'self_consume' -%}SC
     {%- elif plan_kw > dead_kw | float(0.05) and solar_export -%}SC
     {%- elif plan_kw > dead_kw | float(0.05) -%}DIS
     {%- elif plan_kw < -(dead_kw | float(0.05)) and solar_charge -%}SC
