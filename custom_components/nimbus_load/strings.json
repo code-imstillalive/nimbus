@@ -1419,6 +1419,9 @@
       "solver_p5min_false_spike_threshold_mwh": {
         "name": "P5MIN False Spike Threshold"
       },
+      "solver_period0_hysteresis": {
+        "name": "Direction Change Margin"
+      },
       "solver_post_window_self_consume_hours": {
         "name": "Post-Window Self-Consume Hours"
       },
@@ -1566,9 +1569,6 @@
       },
       "current_dispatch_hold": {
         "name": "Solver Current Dispatch Hold"
-      },
-      "current_dispatch_mode": {
-        "name": "Solver Current Dispatch Mode"
       },
       "current_dispatch_solar_charge": {
         "name": "Solver Current Dispatch Solar Charge"

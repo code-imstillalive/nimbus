@@ -2542,6 +2542,10 @@ SETTINGS: dict[str, tuple[str, str]] = {
         "Under this export price, spare solar fills the battery before any is sold. A full battery still exports.",
         "$/kWh; 0 = off.",
     ),
+    "solver_period0_hysteresis": (
+        "Keeps the battery charging, holding or discharging unless a switch saves more than this.",
+        "$ over the plan; 0 = off.",
+    ),
     "solver_battery_reserve_start_hour": (
         "The reserve is held from this time.",
         "Local time.",

@@ -1329,61 +1329,6 @@ def _dispatch_solar_export(battery_kw: float, grid_export_kw: float) -> bool:
     return battery_kw <= DISPATCH_SOLAR_EXPORT_BATTERY_SHARE * grid_export_kw
 
 
-# Mark Purcell, 6 Dec 2026: "Don't make it an edge case, make it a core
-# default. Self consumption if you are not exporting in peak and charging in
-# off peak." The mode a dispatcher puts the house inverter in, one per period.
-DISPATCH_MODE_SELF_CONSUME = "self_consume"
-DISPATCH_MODE_DISCHARGE = "discharge"
-DISPATCH_MODE_CHARGE = "charge"
-DISPATCH_MODE_HOLD = "hold"
-
-
-def dispatch_mode(
-    *,
-    home_kw: float,
-    grid_import_kw: float,
-    grid_export_kw: float,
-    grid_to_battery_kw: float,
-    battery_to_grid_kw: float,
-) -> str:
-    """The inverter mode the plan means for one period. Self-consume unless
-    the plan does one of the two things an inverter cannot do by itself:
-
-    - `discharge`: the battery SELLS to the grid (a P2P block, a price
-      spike). A discharge that only covers the house is self-consume: the
-      inverter does that itself, against the load and the sun that are really
-      there, not the forecast's.
-    - `charge`: the battery charges FROM the grid. A charge from solar is
-      self-consume, for the same reason.
-    - `hold`: the battery idle while the grid still flows (Mark Purcell, 16
-      Oct 2026, #1654): self-consume would spend the battery the plan keeps.
-
-    Reference household, 6 Dec 2026: the plan's next minute, made on a solar
-    forecast of 0.35 kW, was "discharge to cover the house". Sent as a forced
-    discharge while the real sun was 3 to 9 kW, the battery discharged at
-    2.7 % and the surplus went to the grid. Self-consume there charges the
-    battery from that surplus, whatever the forecast said.
-
-    From the HOME battery's own power (#2573) and the fleet's flows (the
-    decomposition does not split them per battery). The solar-export and
-    small-grid-share rules keep their own thresholds: an export that is
-    almost all solar is not a battery sale, and a charge with a sliver of
-    grid in it is not a grid charge."""
-    if (
-        home_kw > DISPATCH_HOLD_BATTERY_KW
-        and battery_to_grid_kw > DISPATCH_HOLD_GRID_KW
-        and not _dispatch_solar_export(home_kw, grid_export_kw)
-    ):
-        return DISPATCH_MODE_DISCHARGE
-    if home_kw < -DISPATCH_SOLAR_CHARGE_BATTERY_KW and grid_to_battery_kw > max(
-        DISPATCH_SOLAR_CHARGE_BATTERY_KW, DISPATCH_SOLAR_CHARGE_GRID_SHARE * -home_kw
-    ):
-        return DISPATCH_MODE_CHARGE
-    if _dispatch_hold(home_kw, grid_import_kw, grid_export_kw):
-        return DISPATCH_MODE_HOLD
-    return DISPATCH_MODE_SELF_CONSUME
-
-
 def home_battery_net_kw(
     net_battery: NDArray[np.float64], plan: Any
 ) -> NDArray[np.float64]:
@@ -1461,8 +1406,6 @@ def _steady_solar_charge(row: dict, now: datetime) -> None:
     ):
         row["dispatch_hold"] = False
         row["dispatch_solar_charge"] = True
-        if row.get("dispatch_mode") == DISPATCH_MODE_HOLD:
-            row["dispatch_mode"] = DISPATCH_MODE_SELF_CONSUME
 
 
 # Household, 20 Oct 2026: a kW below which a planned flow counts as none, for
@@ -2567,19 +2510,6 @@ def publish_plan(
             "dispatch_solar_export": _dispatch_solar_export(
                 float(home_net[i]), float(plan.grid_export_kw[i])
             ),
-            # Mark Purcell, 6 Dec 2026: the mode this period means for the
-            # house inverter; self-consume by default (see dispatch_mode()).
-            "dispatch_mode": dispatch_mode(
-                home_kw=float(home_net[i]),
-                grid_import_kw=float(corrected_grid_import[i]),
-                grid_export_kw=float(plan.grid_export_kw[i]),
-                grid_to_battery_kw=float(flow_decomp[i]["grid_to_battery"])
-                if flow_decomp
-                else 0.0,
-                battery_to_grid_kw=float(flow_decomp[i]["battery_to_grid"])
-                if flow_decomp
-                else 0.0,
-            ),
             "dispatch_source_a_label": dispatch_breakdown[i][1],
             "dispatch_source_a_pct": dispatch_breakdown[i][2],
             "dispatch_source_b_label": dispatch_breakdown[i][3],
@@ -2824,6 +2754,9 @@ def publish_plan(
                 plan, "direction_exclusivity", "not_checked"
             ),
             "direction_two_way_pairs": getattr(plan, "direction_two_way_pairs", 0),
+            # nimbus #1654: what the period-0 direction hysteresis did.
+            "period0_hysteresis": getattr(plan, "period0_hysteresis", "off"),
+            "period0_hysteresis_delta": getattr(plan, "period0_hysteresis_delta", None),
             # nimbus #2573: the home battery's own planned power now (+
             # discharge, - charge). The state stays the fleet total; a
             # dispatcher driving the house inverter follows this one. On a

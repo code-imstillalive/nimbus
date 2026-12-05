@@ -992,6 +992,20 @@ class Plan:
     #   "still_two_way" every re-solve was optimal and pairs are still two-way
     direction_exclusivity: str = "not_checked"
     direction_two_way_pairs: int = 0
+    # nimbus issue #1654 (option A): what the period-0 direction hysteresis
+    # did on this solve. One of "off", "no_previous", "same_direction",
+    # "kept" (the previous direction, pinned, cost within the margin),
+    # "switched" (the switch saved more than the margin, or the pin was
+    # infeasible), "blocked" (a period-0 constraint rules the previous
+    # direction out, so no pinned re-solve ran; #773), "export_floor" and
+    # "grid_charge" (the pin was refused: it sold more below the export
+    # floor, or bought its charge from the grid; #2066), "kept_from_surplus"
+    # (the previous charge, cut to what the solar surplus carries, kept),
+    # "solar_charge" (a previous discharge not kept: the plan charges from
+    # solar above the house).
+    # `period0_hysteresis_delta` is pinned minus free cost, $.
+    period0_hysteresis: str = "off"
+    period0_hysteresis_delta: float | None = None
     # nimbus issue #788 (Mark Purcell, real live finding: a ~$34 credit
     # leaking into terminal_value_credit that #781's own soc_penalty fix
     # didn't touch). Root cause: grid_import_excess[t]'s own LP cost is

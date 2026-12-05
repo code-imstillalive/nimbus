@@ -226,31 +226,21 @@ async def _async_rename_stale_forecast_entities(
 # - solver_bank_solar_first: v0.94.464, removed for v0.94.465 (Mark Purcell
 #   on #1844, 18 Oct 2026: "A switch corrupts the plan"; household decision).
 RETIRED_SWITCH_KEYS: tuple[str, ...] = ("solver_bank_solar_first",)
-# The same for number settings.
-# - solver_period0_hysteresis ("Direction Change Margin", #1654): the rule
-#   that kept the plan's previous direction by re-solving with the battery
-#   pinned is gone (Mark Purcell, 6 Dec 2026: "Don't use pins").
-RETIRED_NUMBER_KEYS: tuple[str, ...] = ("solver_period0_hysteresis",)
 
 
 def _async_remove_retired_switches(
     hass: HomeAssistant, entry: NimbusConfigEntry
 ) -> None:
-    """Delete this entry's registry rows for switches and numbers no release
-    creates any more. Only exact unique_ids built from `RETIRED_SWITCH_KEYS`
-    and `RETIRED_NUMBER_KEYS`."""
+    """Delete this entry's registry rows for switches no release creates any
+    more. Only exact unique_ids built from `RETIRED_SWITCH_KEYS`."""
     registry = er.async_get(hass)
-    for domain, keys in (
-        ("switch", RETIRED_SWITCH_KEYS),
-        ("number", RETIRED_NUMBER_KEYS),
-    ):
-        for key in keys:
-            entity_id = registry.async_get_entity_id(
-                domain, DOMAIN, f"{entry.entry_id}_{key}"
-            )
-            if entity_id is not None:
-                registry.async_remove(entity_id)
-                _LOGGER.info("Nimbus: removed the retired %s %s", domain, entity_id)
+    for key in RETIRED_SWITCH_KEYS:
+        entity_id = registry.async_get_entity_id(
+            "switch", DOMAIN, f"{entry.entry_id}_{key}"
+        )
+        if entity_id is not None:
+            registry.async_remove(entity_id)
+            _LOGGER.info("Nimbus: removed the retired switch %s", entity_id)
 
 
 async def _async_report_orphaned_forecast_entities(
