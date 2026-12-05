@@ -1378,64 +1378,87 @@ HOLD_CHECK_ACTS = False
 
 # The mode a period of the plan means for the site (Mark Purcell, 6 Dec 2026:
 # "Don't make it an edge case, make it a core default. Self consumption if
-# you are not exporting in peak and charging in off peak"). Named by what the
-# site does at the meter, not by the battery: "a battery's discharge or charge
-# could go to the house or to the grid. That's exactly the ambiguity".
+# you are not exporting in peak and charging in off peak"). Named by the
+# planned grid flow, not by the battery, and found by comparing that flow with
+# what the two passive modes would give at the same solar and house load.
 DISPATCH_MODE_SELF_CONSUME = "self_consume"
 DISPATCH_MODE_EXPORT = "export"
 DISPATCH_MODE_IMPORT = "import"
 DISPATCH_MODE_HOLD = "hold"
-# The dispatch deadband, and the shares below which an export or a charge is
-# still solar's own: the same numbers as solver_publish's hold, solar-charge
-# and solar-export flags.
+# "Within the deadband counts as a match, so small forecast differences fall
+# to self_consume, not a forced mode."
 DISPATCH_MODE_DEADBAND_KW = 0.05
-DISPATCH_MODE_SOLAR_SHARE = 0.10
-DISPATCH_MODE_SOLAR_EXPORT_MIN_KW = 0.5
+# Two testers' cases, 26 Nov 2026, kept: an export that is almost all solar
+# with a sliver from the battery, and a solar charge with a sliver of grid in
+# it, are still self-consumption. A difference up to this share of the
+# period's larger flow counts as a match.
+DISPATCH_MODE_MATCH_SHARE = 0.10
+
+
+def battery_caps_kw(
+    *,
+    soc_start_kwh: float,
+    hours: float,
+    min_soc_kwh: float,
+    max_soc_kwh: float,
+    max_charge_kw: float,
+    max_discharge_kw: float,
+    charge_efficiency: float,
+    discharge_efficiency: float,
+) -> tuple[float, float]:
+    """`(charge, discharge)` kW the battery can take and give through one
+    period by itself: its power limits, and the room and the energy it has at
+    the period's start. A full battery charges 0; an empty one discharges 0."""
+    h = max(float(hours), 1e-9)
+    room = max(0.0, float(max_soc_kwh) - float(soc_start_kwh))
+    have = max(0.0, float(soc_start_kwh) - float(min_soc_kwh))
+    charge = min(float(max_charge_kw), room / (max(charge_efficiency, 1e-9) * h))
+    discharge = min(float(max_discharge_kw), have * float(discharge_efficiency) / h)
+    return max(0.0, charge), max(0.0, discharge)
 
 
 def dispatch_mode(
     *,
-    home_kw: float,
-    grid_import_kw: float,
-    grid_export_kw: float,
-    grid_to_battery_kw: float,
-    battery_to_grid_kw: float,
+    battery_kw: float,
+    grid_net_kw: float,
+    charge_cap_kw: float = float("inf"),
+    discharge_cap_kw: float = float("inf"),
 ) -> str:
-    """The mode one period means for the site, from the home battery's
-    planned power (+ discharge, - charge) and the planned flows:
+    """The mode one period of the plan means for the site.
 
-    - `export`: the battery sells to the grid (a P2P block, a price spike).
-      An export that is almost all solar is not a battery sale.
-    - `import`: the battery charges from the grid. A sliver of grid in a
-      solar charge is not a grid charge.
-    - `hold`: the battery idle while the grid flows (#1654): self-consume
-      would spend the battery the plan keeps.
-    - `self_consume`: everything else, the default. The battery covering the
-      house, and the battery charging from the sun: the inverter does both
-      itself, discharging only while the house is above solar and charging
-      from any surplus, whatever the forecast said.
+    `battery_kw` is the home battery's planned power (+ discharge, - charge)
+    and `grid_net_kw` the planned grid flow (+ import, - export). Their sum
+    is the house less the solar: what an idle battery would leave the grid.
+    The planned flow is compared with what the two passive modes would give,
+    and the first that matches is the mode (Mark Purcell, 6 Dec 2026):
+
+    1. `self_consume`: what self-consumption gives on its own. The battery
+       balances the house and the solar as far as its power, its room and
+       its energy allow (`charge_cap_kw`, `discharge_cap_kw`), and only what
+       it cannot absorb or supply crosses the meter. So a full battery
+       exporting surplus solar, and an empty one importing for the house,
+       are self-consumption. The default: it wins any tie.
+    2. `hold`: what an idle battery gives. Solar less the house goes to or
+       from the grid: spare solar exported instead of charged to keep
+       headroom, the house imported to keep the battery for later.
+    3. `export`: more export (or less import) than self-consumption gives:
+       the battery sells into a price spike or a P2P block.
+    4. `import`: more import (or less export) than self-consumption gives:
+       the battery charges from the grid.
 
     Reference household, 6 Dec 2026: the plan's next minute, on a solar
-    forecast of 0.35 kW, covered the house from the battery. Sent as a forced
-    discharge while the real sun was 3 to 9 kW, the battery discharged at
-    2.7 % and the surplus went to the grid at 0 c."""
+    forecast of 0.35 kW, covered the house from the battery. That is
+    self-consumption; sent as a forced discharge while the real sun was 3 to
+    9 kW, the battery discharged at 2.7 % and the surplus went to the grid."""
     db = DISPATCH_MODE_DEADBAND_KW
-    if (
-        home_kw > db
-        and battery_to_grid_kw > db
-        and not (
-            grid_export_kw > DISPATCH_MODE_SOLAR_EXPORT_MIN_KW
-            and home_kw <= DISPATCH_MODE_SOLAR_SHARE * grid_export_kw
-        )
-    ):
-        return DISPATCH_MODE_EXPORT
-    if home_kw < -db and grid_to_battery_kw > max(
-        db, DISPATCH_MODE_SOLAR_SHARE * -home_kw
-    ):
-        return DISPATCH_MODE_IMPORT
-    if abs(home_kw) <= db and abs(grid_import_kw - grid_export_kw) > db:
+    net_demand = grid_net_kw + battery_kw
+    passive = min(max(net_demand, -max(0.0, charge_cap_kw)), max(0.0, discharge_cap_kw))
+    match = max(db, DISPATCH_MODE_MATCH_SHARE * max(abs(battery_kw), abs(grid_net_kw)))
+    if abs(battery_kw - passive) <= match:
+        return DISPATCH_MODE_SELF_CONSUME
+    if abs(battery_kw) <= db:
         return DISPATCH_MODE_HOLD
-    return DISPATCH_MODE_SELF_CONSUME
+    return DISPATCH_MODE_EXPORT if battery_kw > passive else DISPATCH_MODE_IMPORT
 
 
 def charge_by_period_indices(

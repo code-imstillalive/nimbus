@@ -334,8 +334,37 @@ def test_hysteresis_survives_a_failing_re_solve(
     )
     assert out.period0_hysteresis == "kept"
     assert seen == [pytest.approx(4.0)]
-    # And a grid charge is `import`, a held battery `hold`.
+    # A grid charge is `import`.
     assert solver_plan._plan_mode(charging) == "import"
+    # With the home battery's own limits, a full battery left idle while its
+    # surplus solar is exported is self-consumption, not a hold; with room it
+    # is a hold. And the plan carries every period's mode.
+    home = BatteryConfig(
+        name="home",
+        capacity_kwh=10.0,
+        initial_soc_kwh=9.5,
+        min_soc_kwh=1.0,
+        max_soc_kwh=9.5,
+        max_charge_kw=4.0,
+        max_discharge_kw=4.0,
+        charge_efficiency=0.95,
+        discharge_efficiency=0.95,
+        charge_cost=0.006,
+        discharge_cost=0.006,
+        salvage_value=0.25,
+    )
+    exporting_solar = dataclasses.replace(
+        charging,
+        battery_charge_kw=np.zeros(n),
+        battery_discharge_kw=np.zeros(n),
+        grid_import_kw=np.zeros(n),
+        grid_export_kw=3.0 * first,
+    )
+    assert solver_plan._plan_mode(exporting_solar, 0, home) == "self_consume"
+    with_room = dataclasses.replace(home, initial_soc_kwh=5.0)
+    assert solver_plan._plan_mode(exporting_solar, 0, with_room) == "hold"
+    modes = solver_plan.site_modes(exporting_solar, home)
+    assert len(modes) == n and modes[0] == "self_consume"
 
     # test_the_crossing_instrument_measures_a_feasible_pin
     pinned = _pinned(discharging, cost_delta=0.25)

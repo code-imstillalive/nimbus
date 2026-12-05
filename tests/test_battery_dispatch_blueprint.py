@@ -325,11 +325,15 @@ def test_disarming_runs_the_fallback_whatever_the_plan_says():
     assert ran == ["self_consume_actions", "input_text.set_value=SC"]
     # So is a charge the plan takes from the sun.
     assert moded("self_consume", "-3.0")[1]["want"] == "SC"
-    # The battery selling to the grid, or charging from it, is forced.
+    # More export or import than the inverter gives by itself is forced, at
+    # the plan's kW in the battery's planned direction: a sale, a grid charge,
+    # a set slower solar charge, a part-covered house.
     ran, ctx = moded("export", "12.5")
     assert ctx["want"] == "DIS" and ran[0] == "discharge_actions"
     ran, ctx = moded("import", "-4.0")
     assert ctx["want"] == "CHG" and ran[0] == "charge_actions"
+    assert moded("export", "-2.0")[1]["want"] == "CHG"
+    assert moded("import", "1.0")[1]["want"] == "DIS"
     # Hold needs the hold signal and Hold actions chosen, as before.
     hold = "sensor.nimbus_solver_current_dispatch_hold"
     assert (

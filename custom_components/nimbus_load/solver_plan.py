@@ -973,27 +973,81 @@ def _deadband_class(net_kw: float) -> int:
     return 0
 
 
-def _plan_mode(plan, idx: int = 0) -> str | None:
-    """The mode `plan` means at period `idx` (solver_shared.dispatch_mode),
-    from the same battery power the keep rule reads (`_period0_net_kw`); None
-    when the plan cannot be read. Solar goes to the house first, so an import
-    beside a charge is the charge's, and an export beside a discharge is the
-    battery's up to what it discharges."""
+def _plan_mode(plan, idx: int = 0, home=None, soc_start_kwh=None) -> str | None:
+    """The mode `plan` means at period `idx` (solver_shared.dispatch_mode);
+    None when the plan cannot be read.
+
+    `home` is the home battery's BatteryConfig: with it, what the battery can
+    take and give by itself that period is known (its power limits, and its
+    room and energy at the period's start: `soc_start_kwh`, else the plan's
+    own SoC before `idx`, else the battery's initial SoC). Without it (a test
+    plan, a diagnostic) the battery is taken as never full and never empty."""
     try:
-        home = _period0_net_kw(plan, idx)
-        grid_import = float(plan.grid_import_kw[idx])
-        grid_export = float(plan.grid_export_kw[idx])
+        batteries = list(getattr(plan, "batteries", None) or [])
+        if len(batteries) > 1:
+            # the home battery's own power; the others are part of the house
+            battery = float(batteries[0].discharge_kw[idx]) - float(
+                batteries[0].charge_kw[idx]
+            )
+        else:
+            battery = float(plan.battery_discharge_kw[idx]) - float(
+                plan.battery_charge_kw[idx]
+            )
+        grid_net = float(plan.grid_import_kw[idx]) - float(plan.grid_export_kw[idx])
     except (AttributeError, IndexError, TypeError, ValueError):
         return None
     if home is None:
-        return None
+        return solver_shared.dispatch_mode(battery_kw=battery, grid_net_kw=grid_net)
+    try:
+        if soc_start_kwh is None:
+            if idx == 0:
+                soc_start_kwh = float(home.initial_soc_kwh)
+            elif batteries:
+                soc_start_kwh = float(batteries[0].soc_kwh[idx - 1])
+            else:
+                soc_start_kwh = float(plan.battery_soc_kwh[idx - 1])
+        hours = float(plan.periods.hours[idx])
+        max_charge, max_discharge = (
+            float(home.max_charge_kw),
+            float(home.max_discharge_kw),
+        )
+        if home.charge_limit_kw_by_period is not None:
+            max_charge = min(max_charge, float(home.charge_limit_kw_by_period[idx]))
+        if home.discharge_limit_kw_by_period is not None:
+            max_discharge = min(
+                max_discharge, float(home.discharge_limit_kw_by_period[idx])
+            )
+        if not home.available:
+            max_charge = max_discharge = 0.0
+        charge_cap, discharge_cap = solver_shared.battery_caps_kw(
+            soc_start_kwh=soc_start_kwh,
+            hours=hours,
+            min_soc_kwh=float(home.min_soc_kwh),
+            max_soc_kwh=float(home.max_soc_kwh),
+            max_charge_kw=max_charge,
+            max_discharge_kw=max_discharge,
+            charge_efficiency=float(home.charge_efficiency),
+            discharge_efficiency=float(home.discharge_efficiency),
+        )
+    except (AttributeError, IndexError, TypeError, ValueError):
+        return solver_shared.dispatch_mode(battery_kw=battery, grid_net_kw=grid_net)
     return solver_shared.dispatch_mode(
-        home_kw=home,
-        grid_import_kw=grid_import,
-        grid_export_kw=grid_export,
-        grid_to_battery_kw=min(max(0.0, -home), max(0.0, grid_import)),
-        battery_to_grid_kw=min(max(0.0, home), max(0.0, grid_export)),
+        battery_kw=battery,
+        grid_net_kw=grid_net,
+        charge_cap_kw=charge_cap,
+        discharge_cap_kw=discharge_cap,
     )
+
+
+def site_modes(plan, home=None) -> tuple[str, ...]:
+    """Every period's mode (`_plan_mode`), for the plan to carry
+    (`Plan.site_modes`); () when the plan cannot be read."""
+    try:
+        n = len(plan.periods.hours)
+    except (AttributeError, TypeError):
+        return ()
+    modes = [_plan_mode(plan, i, home) for i in range(n)]
+    return () if any(m is None for m in modes) else tuple(modes)
 
 
 def _period0_net_kw(plan, idx: int = 0) -> float | None:
@@ -1271,7 +1325,7 @@ PERIOD0_SWITCHES_PER_HOUR = 6
 _PERIOD0_SWITCHES: list[float] = []
 
 
-def _dwell_periods(plan) -> int:
+def _dwell_periods(plan, home=None) -> int:
     """How many periods from period 0 the plan stays in period 0's mode
     (`_plan_mode`: self-consume, hold, import, export), up to
     PERIOD0_DWELL_CAP_H. At least 1."""
@@ -1279,12 +1333,12 @@ def _dwell_periods(plan) -> int:
         hours = [float(h) for h in plan.periods.hours]
     except (AttributeError, TypeError, ValueError):
         return 1
-    want = _plan_mode(plan, 0)
+    want = _plan_mode(plan, 0, home)
     if not hours or want is None:
         return 1
     k, spent = 0, 0.0
     for i, h in enumerate(hours):
-        if _plan_mode(plan, i) != want or spent >= PERIOD0_DWELL_CAP_H - 1e-9:
+        if _plan_mode(plan, i, home) != want or spent >= PERIOD0_DWELL_CAP_H - 1e-9:
             break
         k += 1
         spent += h
@@ -1511,12 +1565,14 @@ def period0_direction_hysteresis(
     pin_blocked=None,
     export_floor=0.0,
     now_s=None,
+    home=None,
 ):
     """#1654 option A with step 2 (see _dwell_periods and the cap above);
     the rules below are unchanged. `now_s` is the live solve's monotonic
     clock: given, every switch published is counted and the
     PERIOD0_SWITCHES_PER_HOUR backstop applies; not given (a test, a
-    diagnostic), nothing is counted and there is no backstop."""
+    diagnostic), nothing is counted and there is no backstop. `home` is the
+    home battery's config, for the modes (`_plan_mode`)."""
     out = _period0_direction_hysteresis(
         plan,
         previous_plan,
@@ -1525,6 +1581,7 @@ def period0_direction_hysteresis(
         pin_blocked=pin_blocked,
         export_floor=export_floor,
         now_s=now_s,
+        home=home,
     )
     return out if now_s is None else _note_switch(out, now_s)
 
@@ -1538,6 +1595,7 @@ def _period0_direction_hysteresis(
     pin_blocked=None,
     export_floor=0.0,
     now_s=None,
+    home=None,
 ):
     """nimbus issue #1654, option A: keep the previous mode when a switch
     is worth less than `margin` ($ over the horizon).
@@ -1591,7 +1649,15 @@ def _period0_direction_hysteresis(
     # Modes, not kW (Mark Purcell, 6 Dec 2026): a self-consumption plan
     # followed by another is no switch at all, whichever way solar moved the
     # battery's sign, and nothing is pinned.
-    prev_mode, new_mode = _plan_mode(previous_plan, _idx), _plan_mode(plan)
+    # The previous plan's period is the one running now, so the battery's
+    # state for it is this solve's own starting SoC.
+    prev_mode = _plan_mode(
+        previous_plan,
+        _idx,
+        home,
+        soc_start_kwh=None if home is None else float(home.initial_soc_kwh),
+    )
+    new_mode = _plan_mode(plan, 0, home)
     if prev_mode is not None and prev_mode == new_mode:
         return dataclasses.replace(plan, period0_hysteresis="same_mode")
     if prev_mode is None and _deadband_class(prev_kw) == _deadband_class(new_kw):
@@ -1613,7 +1679,7 @@ def _period0_direction_hysteresis(
             return dataclasses.replace(plan, period0_hysteresis="blocked")
     # step 2: keep the previous direction over as long as the new one would
     # last (one period when period 0 alone covers PERIOD0_DWELL_CAP_H)
-    dwell = _dwell_periods(plan)
+    dwell = _dwell_periods(plan, home)
     try:
         pinned = (
             resolve_pinned(prev_kw, dwell)
@@ -2464,6 +2530,7 @@ def assemble_and_solve_plan(
             ),
             export_floor=grid.export_floor_price,
             now_s=now_s,
+            home=all_batteries[0],
         )
         # nimbus #1654 step 1: does period 0's Hold while importing pay?
         home = all_batteries[0]
@@ -2486,6 +2553,10 @@ def assemble_and_solve_plan(
             now_s=now_s,
             day=_local(grid_times[0]).date().isoformat(),
         )
+    # The mode each period means for the site, carried on the plan so the
+    # publication and the keep rule read the same one.
+    if all_batteries and getattr(plan, "status", None) == "optimal":
+        plan = dataclasses.replace(plan, site_modes=site_modes(plan, all_batteries[0]))
     # nimbus #2127: name the settings that make no plan possible.
     plan = _diagnosed(
         plan,

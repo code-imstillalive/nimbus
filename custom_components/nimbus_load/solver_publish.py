@@ -2357,6 +2357,7 @@ def publish_plan(
     # forecast table shows what the LP solved against. net_cost is the grid
     # cash flow only: import cost minus export and P2P bonus revenue, no
     # battery wear (2026-08-17).
+    _site_modes = tuple(getattr(plan, "site_modes", ()) or ())
     forecast = [
         {
             "time": grid_times[i].isoformat(),
@@ -2511,18 +2512,17 @@ def publish_plan(
                 float(home_net[i]), float(plan.grid_export_kw[i])
             ),
             # Mark Purcell, 6 Dec 2026: the mode this period means for the
-            # site (export / import / hold / self_consume, the default); see
-            # solver_shared.dispatch_mode().
-            "dispatch_mode": solver_shared.dispatch_mode(
-                home_kw=float(home_net[i]),
-                grid_import_kw=float(corrected_grid_import[i]),
-                grid_export_kw=float(plan.grid_export_kw[i]),
-                grid_to_battery_kw=float(flow_decomp[i]["grid_to_battery"])
-                if flow_decomp
-                else 0.0,
-                battery_to_grid_kw=float(flow_decomp[i]["battery_to_grid"])
-                if flow_decomp
-                else 0.0,
+            # site (self_consume, the default; hold; export; import), as the
+            # plan carries it (solver_plan.site_modes); see
+            # solver_shared.dispatch_mode(). The row's battery_kw, solar_kw,
+            # load_kw and grid_import_kw / grid_export_kw beside it are what
+            # make the flow up.
+            "dispatch_mode": _site_modes[i]
+            if i < len(_site_modes)
+            else solver_shared.dispatch_mode(
+                battery_kw=float(home_net[i]),
+                grid_net_kw=float(corrected_grid_import[i])
+                - float(plan.grid_export_kw[i]),
             ),
             "dispatch_source_a_label": dispatch_breakdown[i][1],
             "dispatch_source_a_pct": dispatch_breakdown[i][2],

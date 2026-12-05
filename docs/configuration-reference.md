@@ -291,7 +291,7 @@ tune these directly, no need to re-run the wizard. Every entry in
 | `number.nimbus_solver_battery_need_contingency_percent` | Battery Morning Contingency: Kept on top of tonight's need, for a house that uses more than forecast | 0.0 | 0-50 | % |
 | `number.nimbus_solver_battery_sell_margin` | Battery Sell Margin: A cost on each kWh the battery sells to the grid; covering the house is not charged | 0.0 | 0-1 | $/kWh |
 | `number.nimbus_solver_export_floor_price` | Don't Sell Below: Under this export price, spare solar fills the battery before any is sold. A full battery still exports | 0.0 | 0-20 | $/kWh |
-| `number.nimbus_solver_period0_hysteresis` | Direction Change Margin: Keeps the site in its mode (self-consume, hold, import or export) unless a switch saves more than this | 0.01 | 0-1 | $ |
+| `number.nimbus_solver_period0_hysteresis` | Direction Change Margin: Keeps the site in its mode (self-consume, hold, export or import) unless a switch saves more than this | 0.01 | 0-1 | $ |
 | `number.nimbus_solver_charge_taper_start_percent` | Charge Taper Start: SoC at which the charge limit starts to fall | 90.0 | 50-100 | % |
 | `number.nimbus_solver_charge_power_at_full_percent` | Charge Power at Full: Charge power left at 100% SoC, as % of max charge | 10.0 | 0-100 | % |
 | `number.nimbus_solver_fixed_daily_charge` | Fixed Daily Charge: Your daily supply charge | 0.0 | 0-50 | $/day |

@@ -1004,6 +1004,10 @@ class Plan:
     # (the previous charge, cut to what the solar surplus carries, kept).
     # `period0_hysteresis_delta` is pinned minus free cost, $.
     period0_hysteresis: str = "off"
+    # The mode each period means for the site (solver_plan.site_modes:
+    # self_consume / hold / export / import), set by the assembly once the
+    # plan to publish is chosen. () on a Plan built without it.
+    site_modes: tuple[str, ...] = ()
     period0_hysteresis_delta: float | None = None
     # nimbus #1654 step 1 (3 Dec 2026): whether period 0's Hold while
     # importing pays -- "not_holding", "pays", "self_consume" (it doesn't:

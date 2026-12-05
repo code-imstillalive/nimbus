@@ -21,6 +21,8 @@ from _ha_stubs import install_ha_stubs
 install_ha_stubs()
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
+import pytest
+
 from custom_components.nimbus_load import solver_publish, solver_shared
 
 
@@ -44,57 +46,72 @@ def test_no_export_or_no_discharge_is_not():
     assert _flag(-3.0, 8.0) is False  # charging
 
     # test_self_consume_is_the_default_site_mode
-    # Mark Purcell, 6 Dec 2026: "Self consumption if you are not exporting in
-    # peak and charging in off peak." Not an exception to a forced mode: the
-    # default. Named by what the site does at the meter: export, import,
-    # hold, self_consume.
-    def mode(home_kw, *, load, solar=0.0, imp=0.0, exp=0.0):
-        """One period's mode, from a balanced set of flows (kW), with the
-        published flags it must agree with."""
-        charge, discharge = max(0.0, -home_kw), max(0.0, home_kw)
-        assert abs(solar + discharge + imp - load - charge - exp) < 1e-9
-        flows = solver_publish._flow_decomposition(
-            solar, load, charge, discharge, grid_export_kw_i=exp
+    # Mark Purcell, 6 Dec 2026: "Don't make it an edge case, make it a core
+    # default." The planned grid flow is compared with what self-consumption,
+    # then an idle battery, would give at the same solar and house load; only
+    # a plan that wants more export or more import than those is forced.
+    def mode(battery, *, load, solar=0.0, room=True, energy=True):
+        """One period's mode: the battery's planned kW (+ discharge) against
+        a house and a sun, with a battery that has room / energy or not."""
+        return solver_shared.dispatch_mode(
+            battery_kw=battery,
+            grid_net_kw=load - solar - battery,
+            charge_cap_kw=5.0 if room else 0.0,
+            discharge_cap_kw=5.0 if energy else 0.0,
         )
-        got = solver_shared.dispatch_mode(
-            home_kw=home_kw,
-            grid_import_kw=imp,
-            grid_export_kw=exp,
-            grid_to_battery_kw=flows["grid_to_battery"],
-            battery_to_grid_kw=flows["battery_to_grid"],
-        )
-        hold, solar_charge = solver_publish.dispatch_flags(
-            home_kw=home_kw,
-            grid_import_kw=imp,
-            grid_export_kw=exp,
-            grid_to_battery_kw=flows["grid_to_battery"],
-        )
-        assert (got == "hold") is hold
-        if solar_charge or solver_publish._dispatch_solar_export(home_kw, exp):
-            assert got == "self_consume"
-        return got
 
     # 6 Dec 2026, 07:27: the plan's next minute, on a 0.36 kW solar forecast,
     # covers a 1.39 kW house from the battery. Self-consume, so with a real
     # 3 to 9 kW of sun the inverter charges instead of discharging.
     assert mode(1.03, load=1.39, solar=0.36) == "self_consume"
-    # Overnight: the battery carries the house, or part of it; nothing sold.
+    # The battery carries the house overnight, or charges from the sun.
     assert mode(2.0, load=2.0) == "self_consume"
-    assert mode(1.0, load=3.0, imp=2.0) == "self_consume"
-    # A charge from the sun, with or without solar also exported.
     assert mode(-4.0, load=1.0, solar=5.0) == "self_consume"
-    assert mode(-2.0, load=1.0, solar=5.0, exp=2.0) == "self_consume"
-    # Spare solar sold with a sliver from the battery is still solar's sale,
-    # and a sliver of grid in a solar charge is not a grid charge.
-    assert mode(0.4, load=1.0, solar=8.6, exp=8.0) == "self_consume"
-    assert mode(-10.0, load=1.0, solar=10.5, imp=0.5) == "self_consume"
-    # Idle with nothing flowing.
+    # A full battery exporting surplus solar, and an empty one importing for
+    # the house, are what self-consumption gives on its own: it wins the tie
+    # with hold.
+    assert mode(0.0, load=1.0, solar=6.0, room=False) == "self_consume"
+    assert mode(0.0, load=2.0, energy=False) == "self_consume"
+    # At its power limit, the rest crosses the meter: still self-consumption.
+    assert mode(-5.0, load=1.0, solar=9.0) == "self_consume"
+    assert mode(5.0, load=8.0) == "self_consume"
+    # Small differences fall to self_consume: a sliver from the battery in a
+    # solar export, a sliver of grid in a solar charge (26 Nov 2026).
+    assert mode(0.4, load=1.0, solar=8.6, room=False) == "self_consume"
+    assert mode(-5.0, load=1.0, solar=5.5) == "self_consume"
     assert mode(0.0, load=2.0, solar=2.0) == "self_consume"
-    # Exporting in the peak: the battery sells (a P2P block, a price spike).
-    assert mode(12.5, load=1.0, exp=11.5) == "export"
-    assert mode(6.0, load=1.0, solar=2.0, exp=7.0) == "export"
-    # Charging off-peak: the battery charges from the grid.
-    assert mode(-5.0, load=1.0, imp=6.0) == "import"
-    assert mode(-5.0, load=1.0, solar=2.0, imp=4.0) == "import"
-    # Kept idle while the grid carries the house (#1654): hold.
-    assert mode(0.0, load=2.0, imp=2.0) == "hold"
+
+    # hold: an idle battery, so solar less the house goes to or from the grid.
+    assert mode(0.0, load=1.0, solar=6.0) == "hold"  # headroom kept for later
+    assert mode(0.0, load=2.0) == "hold"  # the battery kept for later (#1654)
+
+    # export: more export (or less import) than self-consumption gives.
+    assert mode(4.5, load=1.0) == "export"  # a P2P block, a price spike
+    assert mode(4.0, load=1.0, solar=2.0) == "export"
+    assert mode(-2.0, load=1.0, solar=6.0) == "export"  # a set, slower charge
+    # import: more import (or less export) than self-consumption gives.
+    assert mode(-5.0, load=1.0) == "import"  # charging from the grid
+    assert mode(-5.0, load=1.0, solar=2.0) == "import"
+    assert mode(1.0, load=3.0) == "import"  # the battery covers only a part
+
+    # What the battery can do by itself: its power, its room, its energy.
+    caps = {
+        "min_soc_kwh": 1.0,
+        "max_soc_kwh": 10.0,
+        "max_charge_kw": 5.0,
+        "max_discharge_kw": 5.0,
+        "charge_efficiency": 0.95,
+        "discharge_efficiency": 0.95,
+    }
+    assert solver_shared.battery_caps_kw(soc_start_kwh=10.0, hours=0.5, **caps) == (
+        0.0,
+        5.0,
+    )
+    assert solver_shared.battery_caps_kw(soc_start_kwh=1.0, hours=0.5, **caps) == (
+        5.0,
+        0.0,
+    )
+    charge, discharge = solver_shared.battery_caps_kw(
+        soc_start_kwh=9.5, hours=1.0, **caps
+    )
+    assert charge == pytest.approx(0.5 / 0.95) and discharge == 5.0
