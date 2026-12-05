@@ -59,6 +59,7 @@ from . import (
     load_run_state,
     nem_region,
     sensor_battery_soc,
+    sensor_curtailment,
     sensor_discovery,
     sensor_flattened,
     sensor_stochastic,
@@ -1243,6 +1244,11 @@ async def async_setup_entry(
     # this process's plan publish (sensor_stochastic.py).
     flattened_current_entities = flattened_current_entities + list(
         sensor_stochastic.create(entry, sw_version)
+    )
+    # Curtailment (curtailment.py): the target for the plugged-in control,
+    # on an entity a dispatcher follows (sensor_curtailment.py).
+    flattened_current_entities = flattened_current_entities + list(
+        sensor_curtailment.create(entry, sw_version)
     )
     battery_forecast._flattened_current_entities = flattened_current_entities
     # Issue #290 fix (2026-08-30) -- the two weather-mirror dashboard

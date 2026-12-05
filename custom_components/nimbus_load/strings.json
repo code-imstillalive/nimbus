@@ -1648,6 +1648,9 @@
       "current_solar_kw": {
         "name": "Solver Current Solar"
       },
+      "curtailment": {
+        "name": "Solver Curtailment"
+      },
       "degradation_cost_per_kwh": {
         "name": "Solver Degradation Cost"
       },
@@ -1825,11 +1828,17 @@
       "planned_cost": {
         "name": "Planned Cost"
       },
+      "planned_curtailment_kw": {
+        "name": "Solver Planned Curtailment"
+      },
       "planned_duration": {
         "name": "Planned Duration"
       },
       "planned_energy": {
         "name": "Planned Energy"
+      },
+      "planned_export_limit_kw": {
+        "name": "Solver Planned Export Limit"
       },
       "planned_today": {
         "name": "Planned Today"

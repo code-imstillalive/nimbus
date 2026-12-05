@@ -15,6 +15,11 @@ blueprint:
     off runs your fallback actions; an unknown, non-numeric, failed or stale
     plan runs the fallback instead of a power command; power is clamped to
     your limit; a minimum dwell stops the battery flipping between modes.
+
+
+    Optional: it can also apply Nimbus's curtailment target to the limit
+    control you plugged into Nimbus (the Curtailment section). The limit is
+    released whenever the plan is not being followed.
     Read the going-live guide first:
     https://code-imstillalive.github.io/nimbus/going-live/
   domain: automation
@@ -363,6 +368,75 @@ blueprint:
               max: 60
               unit_of_measurement: min
               mode: box
+    curtailment:
+      name: Curtailment (optional)
+      icon: mdi:solar-power-variant-outline
+      collapsed: true
+      input:
+        curtailment_sensor:
+          name: Nimbus curtailment target
+          description: >-
+            sensor.nimbus_solver_curtailment. While it reads "limit", its
+            control_value (already in your control's own unit) is written to
+            the control below; otherwise the limit is released. Leave empty
+            to leave curtailment alone.
+          default: ""
+          selector:
+            entity:
+              filter:
+                - integration: nimbus_load
+                  domain: sensor
+        curtailment_control:
+          name: Your curtailment control
+          description: >-
+            The same entity you plugged into Nimbus as "Curtailment control"
+            (Solver settings, Sources): an export limit in kW or W, a power
+            limit in %, or a switch that stops export. Nothing is written
+            unless it is the control Nimbus's target was made for. Released
+            means a number set to the top of its own range, or a switch
+            turned off.
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: [number, input_number, switch, input_boolean]
+        curtailment_enable:
+          name: The limit's own on/off (optional)
+          description: >-
+            If your inverter keeps the limit's value and its on/off apart,
+            the on/off: turned on with a limit, off when it is released.
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: [switch, input_boolean]
+        curtailment_deadband_pct:
+          name: Smallest change worth writing
+          description: >-
+            A new limit is written only when it differs from the control's
+            present value by at least this share of the control's range.
+            Many inverters keep these limits in settings memory that should
+            not be written often. A release is always written.
+          default: 2
+          selector:
+            number:
+              min: 0
+              max: 20
+              step: 0.5
+              unit_of_measurement: "%"
+              mode: box
+        curtailment_hold_minutes:
+          name: Minimum time between limits
+          description: >-
+            After any change to the control, wait at least this long before
+            writing another limit. A release is never delayed.
+          default: 5
+          selector:
+            number:
+              min: 0
+              max: 60
+              unit_of_measurement: min
+              mode: box
 
 # Queued, not single: a trigger arriving while a slow action is still running
 # waits its turn (each run reads the state afresh) instead of being dropped
@@ -584,6 +658,54 @@ variables:
     {{ trigger.id == 'start' or (trigger.id == 'tick' and every > 0
        and (now().hour * 60 + now().minute) % every == 0) }}
   send_mode: "{{ mode_changed or resend }}"
+  # Curtailment. The limit is in force only while the plan is being followed
+  # (armed, fresh, optimal, not a manual mode) and Nimbus's target reads
+  # "limit" for this very control; anything else releases it, so the safe
+  # state is always "no limit".
+  curt_sensor: !input curtailment_sensor
+  curt_control: !input curtailment_control
+  curt_enable: !input curtailment_enable
+  curt_dead_pct: !input curtailment_deadband_pct
+  curt_hold_min: !input curtailment_hold_minutes
+  curt_on: "{{ curt_sensor != '' and curt_control != '' }}"
+  curt_is_switch: >-
+    {{ curt_control.split('.')[0] in ['switch', 'input_boolean'] }}
+  curt_limit: >-
+    {{ curt_on and trigger.id != 'disarmed' and manual == '' and plan_ok
+       and states(curt_sensor) == 'limit'
+       and state_attr(curt_sensor, 'control_entity') == curt_control
+       and state_attr(curt_sensor, 'control_value') is not none }}
+  curt_now: "{{ states(curt_control) if curt_on else 'unknown' }}"
+  curt_available: "{{ curt_now not in ['unavailable', 'unknown', ''] }}"
+  curt_release: >-
+    {{ 'off' if curt_is_switch else state_attr(curt_control, 'max') }}
+  curt_want: >-
+    {{ state_attr(curt_sensor, 'control_value') if curt_limit else curt_release }}
+  # Far enough from the control's present value to be worth a write: a
+  # switch in the other state, a release not yet at the top of the range, or
+  # a limit beyond the deadband.
+  curt_differs: >-
+    {% set lo = state_attr(curt_control, 'min') | float(0) %}
+    {% set hi = state_attr(curt_control, 'max') | float(0) %}
+    {% set gap = (curt_now | float(0) - curt_want | float(0)) | abs %}
+    {{ curt_available and (
+         (curt_is_switch and curt_now != curt_want)
+         or (not curt_is_switch
+             and is_number(curt_now) and is_number(curt_want) and gap > 0
+             and (not curt_limit
+                  or gap >= (hi - lo) * (curt_dead_pct | float(0)) / 100))) }}
+  curt_held_s: >-
+    {% set s = states[curt_control] if curt_on else none %}
+    {{ (now() - s.last_changed).total_seconds() if s else 999999 }}
+  curt_write: >-
+    {{ curt_on and curt_differs
+       and (not curt_limit or curt_held_s >= (curt_hold_min | float(0)) * 60) }}
+  curt_enable_want: "{{ 'on' if curt_limit else 'off' }}"
+  curt_enable_write: >-
+    {{ curt_on and curt_enable != ''
+       and states(curt_enable) in ['on', 'off']
+       and states(curt_enable) != curt_enable_want
+       and (not curt_limit or curt_available) }}
 
 conditions:
   - condition: or
@@ -682,3 +804,55 @@ actions:
           entity_id: "{{ mode_entity }}"
         data:
           value: "{{ target_mode }}"
+  - alias: Curtailment - set or release the limit
+    if:
+      - condition: template
+        value_template: "{{ curt_write }}"
+    then:
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ curt_is_switch and curt_want == 'on' }}"
+            sequence:
+              - action: homeassistant.turn_on
+                target:
+                  entity_id: "{{ curt_control }}"
+          - conditions:
+              - condition: template
+                value_template: "{{ curt_is_switch }}"
+            sequence:
+              - action: homeassistant.turn_off
+                target:
+                  entity_id: "{{ curt_control }}"
+          - conditions:
+              - condition: template
+                value_template: "{{ curt_control.split('.')[0] == 'input_number' }}"
+            sequence:
+              - action: input_number.set_value
+                target:
+                  entity_id: "{{ curt_control }}"
+                data:
+                  value: "{{ curt_want }}"
+        default:
+          - action: number.set_value
+            target:
+              entity_id: "{{ curt_control }}"
+            data:
+              value: "{{ curt_want }}"
+  - alias: Curtailment - the limit's own on/off
+    if:
+      - condition: template
+        value_template: "{{ curt_enable_write }}"
+    then:
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ curt_enable_want == 'on' }}"
+            sequence:
+              - action: homeassistant.turn_on
+                target:
+                  entity_id: "{{ curt_enable }}"
+        default:
+          - action: homeassistant.turn_off
+            target:
+              entity_id: "{{ curt_enable }}"

@@ -209,7 +209,9 @@ def run(
     if helper is not None:
         states[MODE] = _State(helper, {}, now - timedelta(seconds=helper_age_s))
     for entity, state in (extra or {}).items():
-        states[entity] = _State(state, {}, now)
+        # A plain state, or (state, attributes, seconds since it changed).
+        value, attrs_, age = state if isinstance(state, tuple) else (state, {}, 0)
+        states[entity] = _State(value, attrs_, now - timedelta(seconds=age))
     r = _Run(states, values, now)
     r.ctx["trigger"] = {"id": trigger}
     for name, value in bp["variables"].items():
@@ -370,6 +372,107 @@ def test_disarming_runs_the_fallback_whatever_the_plan_says():
     # A discharge is not capped by the import allowance.
     _, ctx = run("tick", plan="3.0", extra={allowed: "0.0"})
     assert ctx["power_kw"] == 3.0
+
+    # test_curtailment_follows_nimbus_target_and_releases_otherwise
+    # The optional Curtailment inputs: Nimbus's target is written to the
+    # plugged-in control in the control's own unit, only on a real change,
+    # never often, and the limit is released whenever the plan is not being
+    # followed. Each kind of control.
+    target = "sensor.nimbus_solver_curtailment"
+
+    def curtail(
+        control,
+        now_value,
+        want,
+        *,
+        state="limit",
+        attrs=None,
+        age=3600,
+        trigger="tick",
+        named=None,
+        **kwargs,
+    ):
+        ran, ctx = run(
+            trigger,
+            curtailment_sensor=target,
+            curtailment_control=control,
+            extra={
+                target: (
+                    state,
+                    {"control_entity": named or control, "control_value": want},
+                    0,
+                ),
+                control: (now_value, attrs or {"min": 0, "max": 30}, age),
+                **kwargs.pop("more", {}),
+            },
+            **kwargs,
+        )
+        return [a for a in ran if "number." in a or "turn_" in a], ctx
+
+    kw = "number.export_limit"
+    # A limit in kW (or W: the value arrives already in the control's unit).
+    assert curtail(kw, "30.0", 2.5)[0] == ["number.set_value=2.5"]
+    assert curtail(
+        "input_number.limit_w", "30000", 2500, attrs={"min": 0, "max": 30000}
+    )[0] == ["input_number.set_value=2500"]
+    # A power limit in %.
+    assert curtail("number.power_pct", "100", 40, attrs={"min": 0, "max": 100})[0] == [
+        "number.set_value=40"
+    ]
+    # A switch: on stops export.
+    assert curtail("switch.zero_export", "off", "on")[0] == [
+        "homeassistant.turn_on=None"
+    ]
+    # Written only on a real change: inside the deadband (2 % of the range,
+    # 0.6 kW here) nothing is sent, and nothing when already there.
+    assert curtail(kw, "2.9", 2.5)[0] == []
+    assert curtail(kw, "2.5", 2.5)[0] == []
+    assert curtail("switch.zero_export", "on", "on")[0] == []
+    # Not often: a new limit waits out the minimum time since the control
+    # last changed (5 min by default).
+    assert curtail(kw, "8.0", 2.5, age=120)[0] == []
+    assert curtail(kw, "8.0", 2.5, age=301)[0] == ["number.set_value=2.5"]
+    # Released when Nimbus says so: a number to the top of its own range, a
+    # switch off. A release is never delayed, and has no deadband.
+    assert curtail(kw, "2.5", 30, state="release", age=10)[0] == ["number.set_value=30"]
+    assert curtail(kw, "29.8", 30, state="release")[0] == ["number.set_value=30"]
+    assert curtail("switch.zero_export", "on", "off", state="release", age=10)[0] == [
+        "homeassistant.turn_off=None"
+    ]
+    # Released whenever the plan is not being followed: a stale plan (the
+    # target goes unavailable with it), a failed plan, disarming, a manual
+    # mode. The target's own last value is not trusted then.
+    for case in (
+        {"state": "unavailable"},
+        {"plan_age_s": 11 * 60},
+        {"status": "infeasible"},
+        {"trigger": "disarmed", "armed": False},
+        {
+            "mode_select": "input_select.mode",
+            "more": {"input_select.mode": "Charge"},
+        },
+    ):
+        assert curtail(kw, "2.5", 2.5, **case)[0] == ["number.set_value=30"], case
+    # Nothing is written to a control Nimbus's target was not made for, to an
+    # unavailable control, or with the inputs left empty.
+    assert curtail(kw, "30.0", 2.5, named="number.another")[0] == []
+    assert curtail(kw, "unavailable", 2.5)[0] == []
+    ran, _ = run("tick", plan="0.0")
+    assert not [a for a in ran if "number." in a or "turn_" in a]
+    # The limit's own on/off, where the inverter has one: on with a limit,
+    # off with a release.
+    enable = "switch.limit_enabled"
+    assert curtail(kw, "30.0", 2.5, curtailment_enable=enable, more={enable: "off"})[
+        0
+    ] == ["number.set_value=2.5", "homeassistant.turn_on=None"]
+    assert curtail(
+        kw,
+        "2.5",
+        30,
+        state="release",
+        curtailment_enable=enable,
+        more={enable: "on"},
+    )[0] == ["number.set_value=30", "homeassistant.turn_off=None"]
 
 
 SOLAR = "sensor.nimbus_solver_current_dispatch_solar_charge"

@@ -544,6 +544,29 @@ FLATTENED_ATTRS: tuple[FlattenedAttrSpec, ...] = (
         unit_of_measurement=UnitOfPower.KILO_WATT,
         suggested_display_precision=3,
     ),
+    # --- Curtailment (curtailment.py) ----------------------------------------
+    # Period 0's target for the curtailment control this install plugged in.
+    # The export limit reads "unknown" while there is none to apply.
+    FlattenedAttrSpec(
+        source_key="planned_export_limit_kw",
+        name="Solver Planned Export Limit",
+        entity_id_suffix="planned_export_limit_kw",
+        entity_category=None,
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        unit_of_measurement=UnitOfPower.KILO_WATT,
+        suggested_display_precision=3,
+    ),
+    FlattenedAttrSpec(
+        source_key="planned_curtailment_kw",
+        name="Solver Planned Curtailment",
+        entity_id_suffix="planned_curtailment_kw",
+        entity_category=None,
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        unit_of_measurement=UnitOfPower.KILO_WATT,
+        suggested_display_precision=3,
+    ),
     # --- Solve runtime (diagnostic) ------------------------------------------
     FlattenedAttrSpec(
         source_key="solve_seconds",
