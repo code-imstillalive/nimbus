@@ -1046,8 +1046,13 @@ def site_modes(plan, home=None) -> tuple[str, ...]:
         n = len(plan.periods.hours)
     except (AttributeError, TypeError):
         return ()
-    modes = [_plan_mode(plan, i, home) for i in range(n)]
-    return () if any(m is None for m in modes) else tuple(modes)
+    modes: list[str] = []
+    for i in range(n):
+        mode = _plan_mode(plan, i, home)
+        if mode is None:
+            return ()
+        modes.append(mode)
+    return tuple(modes)
 
 
 def _period0_net_kw(plan, idx: int = 0) -> float | None:
