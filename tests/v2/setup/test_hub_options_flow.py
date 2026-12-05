@@ -301,6 +301,26 @@ def test_solver_sources_step_attempts_to_dismiss_the_setup_notification():
         "sensor.circuit_gone",
     ]
 
+    # the solar forecaster has its own curtailment setting (Mark, #2753): the load forecaster's
+    # stays an on/off switch read with its forward forecast; the solar one also takes a limit
+    # sensor in %. Both are saved by the forecaster step.
+    # test_solar_forecaster_has_its_own_curtailment_setting
+    from custom_components.nimbus_load.const import (
+        CONF_CURTAILMENT_SENSOR,
+        CONF_SOLAR_CURTAILMENT_SENSOR,
+    )
+    from custom_components.nimbus_load.flows.hub_options import (
+        _FORECASTER_SCHEMA_KEYS,
+        _forecaster_schema,
+    )
+
+    fschema = _forecaster_schema({})
+    load_sel = fschema.schema[_find_marker(fschema, CONF_CURTAILMENT_SENSOR)]
+    solar_sel = fschema.schema[_find_marker(fschema, CONF_SOLAR_CURTAILMENT_SENSOR)]
+    assert load_sel.config["domain"] in ("switch", ["switch"])
+    assert "sensor" in solar_sel.config["domain"]
+    assert CONF_SOLAR_CURTAILMENT_SENSOR in _FORECASTER_SCHEMA_KEYS
+
 
 # -- async_step_switchboard: same merge-not-replace, clear-stays-cleared
 # discipline as async_step_forecaster, applied to the new topology-

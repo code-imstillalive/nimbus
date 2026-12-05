@@ -841,7 +841,12 @@ EXPECTED_KEY_COUNTS = {
     "_SWITCHBOARD_SCHEMA_KEYS": 8,
     # nimbus #1847 (TD944, 30 Oct 2026): 15 -> 16, one optional field,
     # `occupancy_on_means_away` (an away switch is on while away).
-    "_FORECASTER_SCHEMA_KEYS": 16,
+    # Mark Purcell (#2753, 5 Dec 2026): 16 -> 17, one optional field,
+    # `solar_curtailment_sensor`. The load forecaster's curtailment switch needs
+    # a forward `forecast`; the solar forecaster needs a measured "held back
+    # now" signal, often a limit sensor with none. One field can't name both,
+    # and neither can be discovered.
+    "_FORECASTER_SCHEMA_KEYS": 17,
     # nimbus issue #1213 (Mark Purcell): 26 -> 27, one OPTIONAL field,
     # `solver_price_event_sensor`. #449's standing question was asked
     # before adding it, and the answer is in the commit: the field names
@@ -900,7 +905,7 @@ EXPECTED_SPLIT = {
     # install that never asked for it, so it stays opt-in.
     # 15 -> 16 (TD944, 30 Oct 2026): "on while away", a boolean defaulting
     # off, so a presence sensor reads as before.
-    "_forecaster_schema": (0, 16),
+    "_forecaster_schema": (0, 17),
     # Household, 21 Nov 2026: 1 -> 3 optional, the same two helpers.
     "_solver_battery_schema": (1, 3),
     # nimbus issue #1213: 6 -> 7 optional. The two Required price fields

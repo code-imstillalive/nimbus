@@ -80,6 +80,7 @@ from ..const import (
     CONF_OCCUPANCY_RETURN,
     CONF_RETRAIN_HOUR_LOCAL,
     CONF_SITE_POSTCODE,
+    CONF_SOLAR_CURTAILMENT_SENSOR,
     CONF_SOLAR_SENSOR,
     CONF_SOLVER_AEMO_FORECAST_SENSOR,
     CONF_SOLVER_BATTERY_POWER_POSITIVE_IS_CHARGE,
@@ -267,15 +268,25 @@ def _forecaster_schema(defaults: dict[str, Any]) -> vol.Schema:
                     domain=["input_datetime", "datetime", "sensor"]
                 )
             ),
-            # Optional -- a real, measured curtailment signal: an on/off
-            # entity that is on while the inverters are held back, or a
-            # numeric export/output limit in percent (curtailing while it is
-            # under 100). The solar forecaster ignores it, and says so, when
-            # it never turns off or is on for nearly all daylight
-            # (solar_forecaster.runner.curtailment_not_live).
+            # Optional -- HAEO's own solar-curtailment status entity
+            # (switch.solar_curtailment on the real system this was built
+            # against). Domain is deliberately "switch", not "sensor" --
+            # this is a genuinely different entity type than every other
+            # field on this form.
             vol.Optional(
                 CONF_CURTAILMENT_SENSOR,
                 description={"suggested_value": defaults.get(CONF_CURTAILMENT_SENSOR)},
+            ): selector.EntitySelector(selector.EntitySelectorConfig(domain="switch")),
+            # Optional -- the solar forecaster's own measured curtailment signal
+            # (Mark, #2753): on/off while the inverters are held back, or a
+            # numeric export/output limit in percent (curtailing under 100). The
+            # solar forecaster ignores it, and says so, when it never turns off
+            # or is on for nearly all daylight (runner.curtailment_not_live).
+            vol.Optional(
+                CONF_SOLAR_CURTAILMENT_SENSOR,
+                description={
+                    "suggested_value": defaults.get(CONF_SOLAR_CURTAILMENT_SENSOR)
+                },
             ): selector.EntitySelector(
                 selector.EntitySelectorConfig(
                     domain=["switch", "binary_sensor", "input_boolean", "sensor"]
@@ -1323,6 +1334,7 @@ _FORECASTER_SCHEMA_KEYS = (
     CONF_OCCUPANCY_RETURN,
     CONF_OCCUPANCY_ON_MEANS_AWAY,
     CONF_CURTAILMENT_SENSOR,
+    CONF_SOLAR_CURTAILMENT_SENSOR,
     CONF_BATTERY_SENSOR,
     CONF_GRID_SENSOR,
     CONF_SOLAR_SENSOR,

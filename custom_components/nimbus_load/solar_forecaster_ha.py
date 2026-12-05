@@ -47,11 +47,11 @@ from homeassistant.helpers.event import (
 from homeassistant.util import dt as dt_util
 
 from .const import (
-    CONF_CURTAILMENT_SENSOR,
     CONF_PV_STRING_AZIMUTH,
     CONF_PV_STRING_ENTITY,
     CONF_PV_STRING_LABEL,
     CONF_PV_STRING_TILT,
+    CONF_SOLAR_CURTAILMENT_SENSOR,
     CONF_SOLAR_FORECASTER_ENABLED,
     CONF_SOLAR_FORECASTER_ENERGY_SOURCE,
     CONF_SOLAR_FORECASTER_HISTORY_DAYS,
@@ -1000,16 +1000,20 @@ class SolarForecasterRuntime:
     async def _async_curtailed(
         self, start: dt.datetime, end: dt.datetime
     ) -> list[tuple[float, bool]]:
-        """The install's curtailment sensor (Settings, shared inputs), as its state changes
+        """The solar forecaster's measured curtailment signal (Settings, "Measured curtailment
+        signal"), as its state changes
         [(utc seconds, on)] over [start, end): empty when none is set. Raw history only, so the
         recorder's last days; older training days are used as they are."""
-        eid = self.entry.options.get(CONF_CURTAILMENT_SENSOR)
+        eid = self.entry.options.get(CONF_SOLAR_CURTAILMENT_SENSOR)
         if not eid:
             return []
         from homeassistant.components.recorder import get_instance
         from homeassistant.components.recorder.history import get_significant_states
 
         raw_from = max(start, end - dt.timedelta(days=RAW_HISTORY_DAYS))
+        # Every raw row over up to 10 days (significant_changes_only=False): a limit sensor
+        # changes every ~10 s while curtailing, so thousands of rows a day. Fine for the
+        # nightly retrain; at start-up it is read once, in the recorder's executor (Mark).
 
         def _read() -> list[tuple[float, bool]]:
             states = get_significant_states(
@@ -1039,7 +1043,7 @@ class SolarForecasterRuntime:
         """The curtailment changes over [start, end) when the entity is a live signal over
         `grid`, else none. The verdict is kept (the live correction uses it) and shown on the
         sensor as `curtailment`."""
-        if not self.entry.options.get(CONF_CURTAILMENT_SENSOR):
+        if not self.entry.options.get(CONF_SOLAR_CURTAILMENT_SENSOR):
             self._curtailment_live = False
             self.status.curtailment = ""
             return []
@@ -1054,7 +1058,7 @@ class SolarForecasterRuntime:
         self.status.curtailment = f"ignored: {why}, so it is not a live signal"
         _LOGGER.info(
             "Nimbus solar forecaster: curtailment entity %s ignored (%s)",
-            self.entry.options.get(CONF_CURTAILMENT_SENSOR),
+            self.entry.options.get(CONF_SOLAR_CURTAILMENT_SENSOR),
             why,
         )
         return []
