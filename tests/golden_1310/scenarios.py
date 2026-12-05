@@ -416,6 +416,9 @@ _ADDED_AFTER_REFERENCE = {
     # nimbus issue #2651: the overnight need, primary battery only as well.
     "need_target_kwh": None,
     "need_premium": 0.0,
+    # The P2P opening credit cap (#2756): only build_plan sets it, at a block-opening
+    # checkpoint; an extra battery built here never has one, so it stays unset.
+    "terminal_value_period_caps_kwh": None,
 }
 
 
