@@ -399,6 +399,9 @@ def serialize_battery_config(cfg) -> dict:
 #: solver_plan, so an extra battery's must stay off.
 _ADDED_AFTER_REFERENCE = {
     "period0_pin_net_kw": None,
+    # #1654 step 2 (3 Dec 2026): how long that diagnostic pin holds; 1 on
+    # anything published.
+    "period0_pin_periods": 1,
     "reserve_kwh": 0.0,
     "reserve_release_price": 0.0,
     "reserve_period_indices": None,
