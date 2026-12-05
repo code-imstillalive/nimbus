@@ -176,17 +176,40 @@ class Trained:
     report: dict = field(default_factory=dict)
 
 
+#: A day is scored only when at least this share of its daylight slots (sun above 3 degrees) was
+#: measured. Night zeros alone give a winter day ~150 of the readings, so a count over the whole day
+#: could score a day whose strings were offline for most of daylight (a reviewer, 5 Dec 2026).
+DAYLIGHT_SHARE = 0.8
+
+
+def daylight_days(site, t, have, tz) -> dict:
+    """{local day: True} for the days where `have` covers at least DAYLIGHT_SHARE of the daylight slots."""
+    t = np.asarray(t, dtype=float)
+    have = np.asarray(have, dtype=bool)
+    zen, _ = ph.sun_position(t + 150, site.lat, site.lon)
+    sun = (90 - np.asarray(zen)) > 3
+    day = local_day(t, tz)
+    out = {}
+    for d in np.unique(day):
+        k = (day == d) & sun
+        n = int(k.sum())
+        out[d] = n > 0 and int((k & have).sum()) >= DAYLIGHT_SHARE * n
+    return out
+
+
 def train(site, arrays, t, measured_total, weather, tz, folds: int = 6) -> Trained:
     """Blocked cross-validation for the honest score and the band width, then a fit on all."""
     t = np.asarray(t, dtype=float)
     y = np.asarray(measured_total, dtype=float)
     m = covered(t, weather, "egf") & ~np.isnan(y)
+    full_days = daylight_days(site, t, m, tz)
     t, y = t[m], y[m]
     X, clear, elev, day = features(site, arrays, t, weather, tz)
     sun = elev > 3
     target = np.clip(np.where(clear > 0.05, y / np.maximum(clear, 0.05), 0), 0, 1.3)
     days = np.unique(day)
-    report: dict = {"days": len(days)}
+    # "days": the days with both weather and measured output; the scoreboard needs `needed_days`
+    report: dict = {"days": len(days), "needed_days": folds * 2}
     scale = 1.2
     if len(days) >= folds * 2:
         fold_of = {d: k * folds // len(days) for k, d in enumerate(days)}
@@ -217,7 +240,7 @@ def train(site, arrays, t, measured_total, weather, tz, folds: int = 6) -> Train
         rows = []
         for d in days:
             k = day == d
-            if k.sum() >= 200:
+            if full_days.get(d, False):
                 rows.append(
                     {
                         "date": str(dt.date(1970, 1, 1) + dt.timedelta(days=int(d))),

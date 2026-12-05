@@ -282,6 +282,8 @@ class Status:
     )
     detail: str = ""
     history_days: int = 0
+    # PV sensors with no long-term statistics: only the recorder's last days of them can be used
+    no_statistics: list[str] = field(default_factory=list)
     weather_runs: dict[str, str] = field(default_factory=dict)
     weather_failing_since: dict[str, str] = field(default_factory=dict)
     trained_at: str | None = None
@@ -981,6 +983,9 @@ class SolarForecasterRuntime:
         rec = get_instance(self.hass)
         raw = await rec.async_add_executor_job(_raw)
         lts = await rec.async_add_executor_job(_lts)
+        # older than the recorder's days, a sensor without statistics has nothing to give: say which
+        # (a tester's scoreboard stayed empty with five strings and ten days of raw history, 3 Dec 2026)
+        self.status.no_statistics = runner.without_statistics(ids, lts, raw_from, t0)
 
         def _assemble() -> dict:
             out = {}
@@ -1107,6 +1112,8 @@ class SolarForecasterRuntime:
                     "p10_p90_cover",
                     "band_scale",
                     "lead",  # what it learned 2-4 days ahead (factor, days scored, error)
+                    "days",  # days with weather and measured output; the scoreboard needs:
+                    "needed_days",
                 )
             }
             self.status.arrays = [self._array_view(a) for a in self.arrays]
@@ -1288,6 +1295,8 @@ class SolarForecasterRuntime:
             "status": self.status.state,
             "status_detail": self.status.detail,
             "history_days": self.status.history_days,
+            # PV sensors without long-term statistics (the card names them when the scoreboard is empty)
+            "pv_without_statistics": self.status.no_statistics,
             "trained_at": self.status.trained_at,
             "score": self.status.score,
             "arrays": self.status.arrays,
