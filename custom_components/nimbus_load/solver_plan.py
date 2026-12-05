@@ -1037,27 +1037,6 @@ def _charges_from_grid_instead(plan, pinned) -> bool:
     return pinned_kw < -DISPATCH_DEADBAND_KW and extra > DISPATCH_DEADBAND_KW
 
 
-def _discharges_instead_of_solar_charge(plan, prev_kw) -> bool:
-    """True when the previous direction is a discharge and the free `plan`
-    charges the battery in period 0 from solar alone (it imports nothing
-    there): live solar is above the house and the battery has room, so the
-    surplus belongs in the battery. Never raises."""
-    try:
-        free_kw = _period0_net_kw(plan)
-        solar0 = float(plan.solar_used_kw[0]) + float(plan.solar_curtailed_kw[0])
-        import0 = float(plan.grid_import_kw[0])
-    except (AttributeError, IndexError, TypeError, ValueError):
-        return False
-    if free_kw is None:
-        return False
-    return (
-        float(prev_kw) > DISPATCH_DEADBAND_KW
-        and free_kw < -DISPATCH_DEADBAND_KW
-        and solar0 > DISPATCH_DEADBAND_KW
-        and import0 <= DISPATCH_DEADBAND_KW
-    )
-
-
 def _surplus_charge_pin(plan, pinned, prev_kw, resolve_pinned, margin):
     """The previous charge, cut to what it can take without importing more
     in period 0 than the free `plan`, kept when it is still a charge and
@@ -1296,18 +1275,6 @@ def period0_direction_hysteresis(
     plan would not buy. Published as `grid_charge`, unless the charge cut
     to what the period-0 surplus carries is still a charge within the
     margin: that is kept, as `kept_from_surplus`.
-
-    Nor is a DISCHARGE kept while live solar is above the house and the
-    battery has room (reference household, 6 Dec 2026). The previous plan,
-    made on a solar forecast of 0.35 kW against a real 3.3 to 8.9 kW,
-    discharged to cover the house; the next solve, on live solar, charged
-    from the surplus. The pinned discharge parked that surplus as curtailed
-    solar, which cost the plan next to nothing ($0.0006), so it was kept,
-    solve after solve, and on a site that does not curtail the surplus went
-    to the grid at 0 c with the battery at 2.7 %. Surplus solar goes to the
-    battery first: when the free plan charges in period 0 without importing,
-    a previous discharge is not kept, and no pinned re-solve runs. Published
-    as `solar_charge`.
     """
     if margin <= 0:
         return dataclasses.replace(plan, period0_hysteresis="off")
@@ -1319,8 +1286,6 @@ def period0_direction_hysteresis(
         return dataclasses.replace(plan, period0_hysteresis="no_previous")
     if _deadband_class(prev_kw) == _deadband_class(new_kw):
         return dataclasses.replace(plan, period0_hysteresis="same_direction")
-    if _discharges_instead_of_solar_charge(plan, prev_kw):
-        return dataclasses.replace(plan, period0_hysteresis="solar_charge")
     if pin_blocked is not None:
         try:
             blockers = pin_blocked(prev_kw)
