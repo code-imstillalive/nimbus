@@ -8,6 +8,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **Curtailed solar no longer reads as cloud.** While the inverters are held back (a full battery and a negative export price, say) the panels' output shows the limit, not the sky. On a tester's clear day that pulled the live correction to 0.42 and the rest of the day's forecast down with it. Where Settings has a curtailment sensor, the minutes it is on now count towards neither the live correction nor the solar forecaster's training (and so its scoreboard); today's "made so far" still counts what the panels made (Forgejo nimbus-issues #15).
+
 ## [0.130.0] - 2026-12-05
 
 **A solar forecast is never above a clear sky.**

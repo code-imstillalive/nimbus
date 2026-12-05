@@ -22,6 +22,7 @@ import asyncio
 import concurrent.futures
 import copy
 import datetime as dt
+import functools
 import json
 import logging
 import math
@@ -46,6 +47,7 @@ from homeassistant.helpers.event import (
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_CURTAILMENT_SENSOR,
     CONF_PV_STRING_AZIMUTH,
     CONF_PV_STRING_ENTITY,
     CONF_PV_STRING_LABEL,
@@ -985,6 +987,40 @@ class SolarForecasterRuntime:
 
         return grid, await self.hass.async_add_executor_job(_assemble)
 
+    async def _async_curtailed(
+        self, start: dt.datetime, end: dt.datetime
+    ) -> list[tuple[float, bool]]:
+        """The install's curtailment sensor (Settings, shared inputs), as its state changes
+        [(utc seconds, on)] over [start, end): empty when none is set. Raw history only, so the
+        recorder's last days; older training days are used as they are."""
+        eid = self.entry.options.get(CONF_CURTAILMENT_SENSOR)
+        if not eid:
+            return []
+        from homeassistant.components.recorder import get_instance
+        from homeassistant.components.recorder.history import get_significant_states
+
+        raw_from = max(start, end - dt.timedelta(days=RAW_HISTORY_DAYS))
+
+        def _read() -> list[tuple[float, bool]]:
+            states = get_significant_states(
+                self.hass,
+                raw_from,
+                end,
+                [eid],
+                minimal_response=False,
+                significant_changes_only=False,
+            )
+            return [
+                (s.last_changed.timestamp(), s.state == "on")
+                for s in states.get(eid, [])
+            ]
+
+        try:
+            return await get_instance(self.hass).async_add_executor_job(_read)
+        except Exception as err:  # noqa: BLE001 -- without it, the output is used as it is
+            _LOGGER.debug("Nimbus solar forecaster: curtailment not read (%s)", err)
+            return []
+
     async def _async_train(self) -> None:
         async with self._busy:
             if self.status.history_days < SOLAR_FORECASTER_MIN_TRAINING_DAYS:
@@ -1002,6 +1038,7 @@ class SolarForecasterRuntime:
                     a.tilt = a.azimuth = None
             try:
                 grid, measured = await self._async_measured(start, end)
+                curtailed = await self._async_curtailed(start, end)
                 trained, site_new, arrays_new = await run_heavy(
                     self.hass,
                     runner.train_job,
@@ -1011,6 +1048,7 @@ class SolarForecasterRuntime:
                     grid,
                     measured,
                     self.tz,
+                    curtailed,
                 )
             except Exception as err:  # noqa: BLE001 -- keep the last model; say why on the sensor
                 _LOGGER.warning(
@@ -1070,15 +1108,21 @@ class SolarForecasterRuntime:
                 )
                 if not np.isnan(total).all():
                     recent = (t, total)
+            # minutes the inverters were held back show the limit, not the sky: they don't
+            # correct the forecast (today's output so far still counts them)
+            curtailed = await self._async_curtailed(now - dt.timedelta(minutes=40), now)
             fc = await self.hass.async_add_executor_job(
-                runner.forecast,
-                self.trained,
-                self.store,
-                self.site,
-                self.arrays,
-                now,
-                self.tz,
-                recent,
+                functools.partial(
+                    runner.forecast,
+                    self.trained,
+                    self.store,
+                    self.site,
+                    self.arrays,
+                    now,
+                    self.tz,
+                    recent,
+                    curtailed=curtailed,
+                )
             )
         except Exception as err:  # noqa: BLE001 -- the last forecast stays published
             _LOGGER.warning("Nimbus solar forecaster: forecast failed (%s)", err)
