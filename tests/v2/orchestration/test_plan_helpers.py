@@ -679,6 +679,7 @@ def test_hysteresis_survives_a_failing_re_solve(
     monkeypatch.setattr(solver_plan, "_PERIOD0_SWITCHES", [])
     monkeypatch.setattr(solver_plan, "_PERIOD0_HOLD_SHADOW_SWITCHES", [])
     monkeypatch.setattr(solver_plan, "_PERIOD0_HOLD_LAST", {"mode": None})
+    monkeypatch.setattr(solver_plan, "_PERIOD0_HOLD_DAILY", {})
     verdicts, would_cap = [], 0
     for minute in range(60):
         wobble = -0.002 if minute % 2 else 0.0005
@@ -693,12 +694,29 @@ def test_hysteresis_survives_a_failing_re_solve(
             max_discharge_kw=40.0,
             now_s=minute * 60.0,
             acts=False,
+            day="2026-12-02" if minute < 30 else "2026-12-03",
         )
         verdicts.append(out.period0_hold_check)
         would_cap += bool(getattr(out, "period0_hold_check_would_cap", None))
     assert set(verdicts) == {"pays", "self_consume"}, set(verdicts)  # uncapped
     assert would_cap > 0, "acting would have hit the cap"
     assert solver_plan._PERIOD0_SWITCHES == [], solver_plan._PERIOD0_SWITCHES
+    # test_hold_check_daily_counts (Mark Purcell's review, 6 Dec 2026): the
+    # same hour, tallied per local day, so the record-only week is judged on
+    # numbers. Every solve is counted once, under its own day, with would_cap
+    # beside the verdicts; only the last PERIOD0_HOLD_DAILY_DAYS days are kept.
+    daily = solver_plan.hold_check_daily_counts()
+    assert sorted(daily) == ["2026-12-02", "2026-12-03"], daily
+    assert [daily[d]["solves"] for d in sorted(daily)] == [30, 30], daily
+    assert (
+        sum(c.get("pays", 0) + c.get("self_consume", 0) for c in daily.values()) == 60
+    )
+    assert sum(c.get("would_cap", 0) for c in daily.values()) == would_cap
+    for d in range(1, 13):
+        solver_plan._tally_hold_check(f"2027-01-{d:02d}", idle)
+    assert sorted(solver_plan.hold_check_daily_counts()) == [
+        f"2027-01-{d:02d}" for d in range(13 - solver_plan.PERIOD0_HOLD_DAILY_DAYS, 13)
+    ]
     switched = solver_plan.period0_direction_hysteresis(
         charging,
         discharging,

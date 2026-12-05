@@ -316,7 +316,7 @@ def _solver_diagnostics(hass: HomeAssistant) -> dict[str, Any]:
     doesn't have that attribute, which a blind spread of solver_attrs
     alone can't express.
     """
-    from . import solver_shared
+    from . import solver_plan, solver_shared
 
     solver_state = hass.states.get(_SOLVER_ENTITY_ID)
     load_state = hass.states.get(_HOUSEHOLD_LOAD_ENTITY_ID)
@@ -369,6 +369,11 @@ def _solver_diagnostics(hass: HomeAssistant) -> dict[str, Any]:
         # docstring: this is a snapshot, the live entity keeps moving.
         "forecast": solver_attrs.get("forecast", []),
         "household_load_forecast": load_attrs.get("forecast", []),
+        # nimbus #1654 step 1: the Hold check's verdicts counted per local
+        # day of this process's solves (empty for another install's plan).
+        "hold_check_daily_counts": (
+            solver_plan.hold_check_daily_counts() if posted is not None else {}
+        ),
     }
 
 

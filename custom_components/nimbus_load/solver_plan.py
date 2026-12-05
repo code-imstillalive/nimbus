@@ -1304,6 +1304,30 @@ def _hold_mode(verdict) -> str | None:
 # live direction backstop (Mark Purcell's review, 5 Dec 2026).
 _PERIOD0_HOLD_SHADOW_SWITCHES: list[float] = []
 
+# nimbus #1654 step 1 (Mark Purcell's review, 6 Dec 2026): how many solves
+# gave each Hold check verdict, per local day of the plan, so the record-only
+# week can be judged on numbers rather than by reading attributes by hand.
+# Kept in memory for the last PERIOD0_HOLD_DAILY_DAYS days, so a restart
+# starts it again. Shown in the diagnostics download (hold_check_daily_counts).
+PERIOD0_HOLD_DAILY_DAYS = 8
+_PERIOD0_HOLD_DAILY: dict[str, dict[str, int]] = {}
+
+
+def _tally_hold_check(day: str, plan) -> None:
+    counts = _PERIOD0_HOLD_DAILY.setdefault(day, {})
+    verdict = str(getattr(plan, "period0_hold_check", "not_holding"))
+    counts[verdict] = counts.get(verdict, 0) + 1
+    if getattr(plan, "period0_hold_check_would_cap", None):
+        counts["would_cap"] = counts.get("would_cap", 0) + 1
+    counts["solves"] = counts.get("solves", 0) + 1
+    for old in sorted(_PERIOD0_HOLD_DAILY)[:-PERIOD0_HOLD_DAILY_DAYS]:
+        del _PERIOD0_HOLD_DAILY[old]
+
+
+def hold_check_daily_counts() -> dict[str, dict[str, int]]:
+    """The Hold check's verdict counts per local day (see _tally_hold_check)."""
+    return {day: dict(c) for day, c in sorted(_PERIOD0_HOLD_DAILY.items())}
+
 
 def period0_hold_check(
     plan,
@@ -1315,6 +1339,7 @@ def period0_hold_check(
     max_discharge_kw,
     now_s=None,
     acts=None,
+    day=None,
 ):
     """`plan` with `period0_hold_check` set (see HOLD_CHECK_TOLERANCE). Never
     raises: on any failure the plan's Hold stands ("no_check").
@@ -1381,6 +1406,8 @@ def period0_hold_check(
             else:
                 _PERIOD0_HOLD_SHADOW_SWITCHES.append(now_s)
     _PERIOD0_HOLD_LAST["mode"] = new
+    if day is not None:
+        _tally_hold_check(day, out)
     return out
 
 
@@ -2433,6 +2460,7 @@ def assemble_and_solve_plan(
             discharge_efficiency=float(home.discharge_efficiency),
             max_discharge_kw=float(home.max_discharge_kw),
             now_s=now_s,
+            day=_local(grid_times[0]).date().isoformat(),
         )
     # nimbus #2127: name the settings that make no plan possible.
     plan = _diagnosed(
