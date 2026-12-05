@@ -73,6 +73,10 @@ PARAMS = {
 }
 QUANTILES = (0.1, 0.5, 0.9)
 TARGET_COVER = 0.80
+#: The most a forecast may be, as a share of a clear sky, its likely range included. A tester's
+#: P90 day was 157 kWh against a 148 kWh clear day (Forgejo nimbus-issues #15); a cloud edge can
+#: lift a few minutes above clear, never a 15-minute or hourly forecast.
+CEILING = 1.0
 
 
 def _interp(t, src_t, src_v, default):
@@ -172,17 +176,40 @@ class Trained:
     report: dict = field(default_factory=dict)
 
 
+#: A day is scored only when at least this share of its daylight slots (sun above 3 degrees) was
+#: measured. Night zeros alone give a winter day ~150 of the readings, so a count over the whole day
+#: could score a day whose strings were offline for most of daylight (a reviewer, 5 Dec 2026).
+DAYLIGHT_SHARE = 0.8
+
+
+def daylight_days(site, t, have, tz) -> dict:
+    """{local day: True} for the days where `have` covers at least DAYLIGHT_SHARE of the daylight slots."""
+    t = np.asarray(t, dtype=float)
+    have = np.asarray(have, dtype=bool)
+    zen, _ = ph.sun_position(t + 150, site.lat, site.lon)
+    sun = (90 - np.asarray(zen)) > 3
+    day = local_day(t, tz)
+    out = {}
+    for d in np.unique(day):
+        k = (day == d) & sun
+        n = int(k.sum())
+        out[d] = n > 0 and int((k & have).sum()) >= DAYLIGHT_SHARE * n
+    return out
+
+
 def train(site, arrays, t, measured_total, weather, tz, folds: int = 6) -> Trained:
     """Blocked cross-validation for the honest score and the band width, then a fit on all."""
     t = np.asarray(t, dtype=float)
     y = np.asarray(measured_total, dtype=float)
     m = covered(t, weather, "egf") & ~np.isnan(y)
+    full_days = daylight_days(site, t, m, tz)
     t, y = t[m], y[m]
     X, clear, elev, day = features(site, arrays, t, weather, tz)
     sun = elev > 3
     target = np.clip(np.where(clear > 0.05, y / np.maximum(clear, 0.05), 0), 0, 1.3)
     days = np.unique(day)
-    report: dict = {"days": len(days)}
+    # "days": the days with both weather and measured output; the scoreboard needs `needed_days`
+    report: dict = {"days": len(days), "needed_days": folds * 2}
     scale = 1.2
     if len(days) >= folds * 2:
         fold_of = {d: k * folds // len(days) for k, d in enumerate(days)}
@@ -193,10 +220,10 @@ def train(site, arrays, t, measured_total, weather, tz, folds: int = 6) -> Train
             ms = _fit3(X[tr], target[tr])
             for q in QUANTILES:
                 pr[q][te] = ms[q].predict(X[te])
-        cap = clear * 1.08
-        p50 = np.clip(pr[0.5], 0, 1.08) * clear * sun
-        lo = np.minimum(np.clip(pr[0.1], 0, 1.08) * clear * sun, p50)
-        hi = np.maximum(np.clip(pr[0.9], 0, 1.08) * clear * sun, p50)
+        cap = clear * CEILING
+        p50 = np.clip(pr[0.5], 0, CEILING) * clear * sun
+        lo = np.minimum(np.clip(pr[0.1], 0, CEILING) * clear * sun, p50)
+        hi = np.maximum(np.clip(pr[0.9], 0, CEILING) * clear * sun, p50)
         judge = sun & (elev > 5)
         for s in np.arange(1.0, 2.51, 0.05):
             l2, h2 = p50 - s * (p50 - lo), np.minimum(p50 + s * (hi - p50), cap)
@@ -213,7 +240,7 @@ def train(site, arrays, t, measured_total, weather, tz, folds: int = 6) -> Train
         rows = []
         for d in days:
             k = day == d
-            if k.sum() >= 200:
+            if full_days.get(d, False):
                 rows.append(
                     {
                         "date": str(dt.date(1970, 1, 1) + dt.timedelta(days=int(d))),
@@ -274,13 +301,15 @@ def predict(trained: Trained, site, arrays, t, weather, tz):
         X, clear, elev, _ = features(site, arrays, t[m], weather, tz)
         up = elev > -1
         q = {
-            k: np.clip(g.predict(X[:, cols]), 0, 1.08) * clear * up
+            k: np.clip(g.predict(X[:, cols]), 0, CEILING) * clear * up
             for k, g in trained.tiers[name].items()
         }
         p50, s = q[0.5], trained.band_scale * TIER_BAND_WIDEN.get(name, 1.0)
         out[0][m] = np.maximum(p50 - s * (p50 - np.minimum(q[0.1], p50)), 0)
         out[1][m] = p50
-        out[2][m] = np.minimum(p50 + s * (np.maximum(q[0.9], p50) - p50), clear * 1.08)
+        out[2][m] = np.minimum(
+            p50 + s * (np.maximum(q[0.9], p50) - p50), clear * CEILING
+        )
         tier[m] = name
         done |= m
     return out[0], out[1], out[2], tier

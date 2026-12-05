@@ -405,6 +405,67 @@ def _learns_an_install_and_forecasts():
     cut = t[0] + 34 * 86400
     trained = model.train(st, learned, t[t < cut], total[t < cut], weather, 8 * 3600)
     assert trained.report["days"] >= 30 and 1.0 <= trained.band_scale <= 2.5
+    # an empty scoreboard says why: the days it had against the 12 it needs, and which PV
+    # sensors keep no long-term statistics past the recorder's days (a tester, 3 Dec 2026)
+    assert trained.report["needed_days"] == 12
+    short = model.train(
+        st,
+        learned,
+        t[t < t[0] + 8 * 86400],
+        total[t < t[0] + 8 * 86400],
+        weather,
+        8 * 3600,
+    )
+    assert (
+        short.report["days"] < short.report["needed_days"]
+        and "rows" not in short.report
+    )
+    stats = {"sensor.roof": [(0.0, 1.0)], "sensor.wall": []}
+    ids = ["sensor.wall", "sensor.roof", "sensor.east"]
+    assert runner.without_statistics(ids, stats, 900.0, 0.0) == [
+        "sensor.east",
+        "sensor.wall",
+    ]
+    assert runner.without_statistics(ids, stats, 0.0, 0.0) == []
+    # a string that sleeps at night ("unknown", as Fronius does) made nothing in the dark: it
+    # is 0 there, not a gap that blanks every night and leaves no day to score (a tester's
+    # empty scoreboard, 3 Dec 2026); a gap in daylight stays a gap
+    zen, _ = physics.sun_position(t + site.SLOT_S / 2, st.lat, st.lon)
+    sleepy = dict(measured, wall=np.where(zen > 92, np.nan, measured["wall"]))
+    noon_gap = int(np.argmin(zen))
+    sleepy["wall"][noon_gap] = np.nan
+    filled = runner.night_as_zero(st, t, sleepy)
+    assert np.all(filled["wall"][zen > 92] == 0) and np.isnan(filled["wall"][noon_gap])
+    blank = sleepy["roof"] + sleepy["wall"]
+    whole = filled["roof"] + filled["wall"]
+    scored = model.train(st, learned, t[t < cut], whole[t < cut], weather, 8 * 3600)
+    assert scored.report["rows"]
+    # whether a day is scored depends on its daylight only: blank nights no longer drop a day
+    # (they did while the test counted 200 readings over the whole day)
+    assert {
+        r["date"]
+        for r in model.train(
+            st, learned, t[t < cut], blank[t < cut], weather, 8 * 3600
+        ).report["rows"]
+    } == {r["date"] for r in scored.report["rows"]}
+    # a scored day needs most of its daylight measured: night zeros alone (~150 readings on a
+    # winter day) must not score a day whose string was offline for most of daylight (a
+    # reviewer, 5 Dec 2026)
+    first = scored.report["rows"][0]["date"]
+    first_day = (dt.date.fromisoformat(first) - dt.date(1970, 1, 1)).days
+    on_first = site.local_day(t, 8 * 3600) == first_day
+    up = on_first & (zen < 87)
+    offline = whole.copy()
+    offline[np.flatnonzero(up)[: int(up.sum() * 0.7)]] = np.nan
+    dates = [
+        r["date"]
+        for r in model.train(
+            st, learned, t[t < cut], offline[t < cut], weather, 8 * 3600
+        ).report["rows"]
+    ]
+    assert first not in dates and dates
+    assert model.daylight_days(st, t, ~np.isnan(whole), 8 * 3600)[first_day]
+    assert not model.daylight_days(st, t, ~np.isnan(offline), 8 * 3600)[first_day]
     keep = (t >= cut) & (
         t < t[-1] - 86400
     )  # the synthetic 3-hourly weather ends before the last day
@@ -415,6 +476,8 @@ def _learns_an_install_and_forecasts():
     fc = np.array([mid[day == d].sum() / 12 for d in np.unique(day)])
     assert np.mean(np.abs(fc - act)) / np.mean(act) < 0.15
     assert np.all(lo <= mid + 1e-9) and np.all(mid <= hi + 1e-9)
+    # a forecast is never above a clear sky, its likely range included
+    assert np.all(hi <= site.clear_power(st, learned, future) + 1e-6)
     assert set(tier) == {"ecmwf+gefs+gfs"}
 
     # part 4: one source gone (here GEFS): the forecast continues from the tier without it
@@ -633,6 +696,23 @@ def _store_and_jobs(tmp_path):
     for d in long.days:  # today (partial) is its rest: from now to midnight
         assert area[d["date"]] == pytest.approx(d["p50"], rel=0.01, abs=0.15), d["date"]
 
+    # a forecast is never above a clear sky, its likely range included, even when the morning
+    # runs high and the live correction raises it (a tester's P90 day was 157 kWh against a
+    # 148 kWh clear day)
+    with (
+        patch.object(runner.M, "predict", ramp),
+        patch.object(runner, "clear_power", lambda _s, _a, tt: np.full(len(tt), 4.0)),
+    ):
+        high = runner.forecast(
+            None, _Weather(), st, [], now, syd, recent=(rt, seen), hours=6
+        )
+    assert high.live_ratio > 1.4
+    assert all(
+        r["value"] <= r["clear"] + 1e-3 and r["upper"] <= r["clear"] + 1e-3
+        for r in high.rows
+    )
+    assert all(d["p90"] <= d["clear"] + 0.05 for d in high.days)
+
     # with no weather covering now, the power now is unknown, not a confident 0 kW
     def gap(*a):
         lo, mid, hi, tier = ramp(*a)
@@ -666,14 +746,24 @@ def _store_and_jobs(tmp_path):
                 )
             ]
 
-    with patch.object(runner.M, "predict", ramp):
+    lead3 = SimpleNamespace(report={"lead": {3: {"days": 12, "factor": 1.2}}})
+    with (
+        patch.object(runner.M, "predict", ramp),
+        patch.object(runner, "clear_power", lambda _s, _a, tt: np.full(len(tt), 100.0)),
+    ):
         plain = runner.forecast(None, _Store(), st, [], now, 0, hours=6)
-        lead3 = SimpleNamespace(report={"lead": {3: {"days": 12, "factor": 1.2}}})
         fixed = runner.forecast(lead3, _Store(), st, [], now, 0, hours=6)
     assert plain.plan_until is None and fixed.plan_until is not None
     assert fixed.rows[2]["value"] == pytest.approx(
         1.2 * plain.rows[2]["value"], rel=1e-3
     )
+    # ... but a learned factor never lifts it above a clear sky either
+    with (
+        patch.object(runner.M, "predict", ramp),
+        patch.object(runner, "clear_power", lambda _s, _a, tt: np.full(len(tt), 4.0)),
+    ):
+        lifted = runner.forecast(lead3, _Store(), st, [], now, 0, hours=6)
+    assert all(r["upper"] <= r["clear"] + 1e-3 for r in lifted.rows)
 
 
 def test_solar_forecaster_from_weather_files_to_a_forecast(tmp_path):
