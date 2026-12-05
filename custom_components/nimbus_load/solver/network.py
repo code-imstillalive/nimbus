@@ -1029,6 +1029,14 @@ class Plan:
     # published plan cost leaves it out and publishes it on its own. 0.0 with
     # the floor off, and never charged on a committed (P2P) export.
     export_floor_penalty_cost: float = 0.0
+    # Solar the plan could not use on a site that cannot curtail
+    # (SolarConfig.curtailment_allowed False), kW per period, and its penalty
+    # in $ (`solar_held_back_rates`). Non-zero only where a real limit left
+    # no other place for it. Part of total_cost; the published plan cost leaves
+    # the penalty out, like the export floor's. Empty / 0.0 where curtailment
+    # is allowed, and on a Plan built before these fields existed.
+    solar_held_back_kw: NDArray[np.float64] = field(default_factory=lambda: np.zeros(0))
+    solar_held_back_penalty_cost: float = 0.0
     # nimbus issue #1480: the dollar total of the #731 round-trip-loss
     # tie-breaker (`charge_loss_cost`/`discharge_loss_cost`, capped at
     # MIN_CHARGE_DISCHARGE_COST_SPREAD per kWh) actually carried by this
@@ -1304,6 +1312,27 @@ def _risk_adjusted(
 # the battery has room; above zero, so with a full battery exporting still
 # beats curtailing (which earns nothing).
 EXPORT_FLOOR_RESIDUAL_VALUE = 0.001
+
+# On a site that cannot curtail (SolarConfig.curtailment_allowed False), what
+# holding a kWh of solar back costs the plan ABOVE exporting it, $/kWh. Twice
+# the export floor's residual, so exporting wins at every price.
+SOLAR_HELD_BACK_MARGIN = 0.002
+
+
+def solar_held_back_rates(
+    effective_export_price: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Per-period $/kWh a held-back kWh costs where curtailment is not allowed:
+    what exporting it would cost (a negative price's size, else nothing) plus
+    `SOLAR_HELD_BACK_MARGIN`.
+
+    Not a large flat penalty, on purpose. Measured with one ($20/kWh) on a
+    site whose export limit binds: the plan cycled the battery to burn the
+    surplus in round-trip losses, because any loss was cheaper than the
+    penalty. Priced just above export, held-back solar moves the battery
+    exactly as much as the same solar exported at that price would."""
+    price = np.asarray(effective_export_price, dtype=np.float64)
+    return (np.maximum(-price, 0.0) + SOLAR_HELD_BACK_MARGIN).astype(np.float64)
 
 
 def export_floor_penalty_rates(
@@ -2903,6 +2932,28 @@ def _build_plan_once(
         export_floor_exempt0 = bool(n and committed[0])
         export_floor_penalty = np.where(committed, 0.0, export_floor_penalty)
         sell_margin_exempt[: len(committed)] = committed
+
+    # A site with no curtailment control cannot hold solar back: whatever the
+    # plan leaves unused is exported anyway. So there every unused kW is its
+    # own priced variable, with `solar_used + held_back == effective solar`,
+    # and holding a kWh back always costs a little more than exporting it
+    # (`solar_held_back_rates`). The plan then only holds solar back where
+    # nothing else is feasible: an export limit, a committed export rate.
+    solar_held_back: list[str] = []
+    held_back_rates = solar_held_back_rates(effective_export_price)
+    if not solar.curtailment_allowed:
+        for t in range(n):
+            held = p.add_variable(
+                f"solar_held_back_{t}",
+                lb=0.0,
+                cost=float(held_back_rates[t]) * float(hours[t]),
+            )
+            p.add_eq_constraint(
+                {solar_used[t]: 1.0, held: 1.0},
+                float(effective_solar_kw[t]),
+                name=f"solar_held_back_t{t}",
+            )
+            solar_held_back.append(held)
 
     # Mechanism 3 continued: sheddable loads' own effective (pessimistic-
     # leaning) demand -- both the shed ceiling and the balance-equation
@@ -5167,6 +5218,10 @@ def _build_plan_once(
                 costs[grid_import_excess[t]] = (float(imp[t]) + excess_rate) * float(
                     hours[t]
                 )
+            if solar_held_back:
+                costs[solar_held_back[0]] = (
+                    float(solar_held_back_rates(exp[:1])[0]) * hours0
+                )
             short_rate = (
                 excess_rate
                 + float(np.max(np.abs(imp)))
@@ -5479,6 +5534,14 @@ def _build_plan_once(
     export_floor_penalty_cost = float(
         np.sum(export_floor_penalty * _get(grid_export) * hours)
     )
+    solar_held_back_arr = (
+        _get(solar_held_back) if solar_held_back else np.zeros(0, dtype=np.float64)
+    )
+    solar_held_back_penalty_cost = (
+        float(np.sum(held_back_rates * solar_held_back_arr * hours))
+        if solar_held_back
+        else 0.0
+    )
     battery_charge_earliness_cost = float(
         sum(
             np.sum(_get(charge_vars[name]) * costs)
@@ -5547,6 +5610,8 @@ def _build_plan_once(
         grid_import_excess_kw=grid_import_excess_arr,
         grid_import_excess_penalty_cost=grid_import_excess_penalty_cost,
         export_floor_penalty_cost=export_floor_penalty_cost,
+        solar_held_back_kw=solar_held_back_arr,
+        solar_held_back_penalty_cost=solar_held_back_penalty_cost,
         battery_loss_tiebreak_cost=battery_loss_tiebreak_cost,
         battery_charge_earliness_cost=battery_charge_earliness_cost,
         effective_solar_kw=np.asarray(effective_solar_kw, dtype=np.float64),

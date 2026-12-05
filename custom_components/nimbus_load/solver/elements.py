@@ -1397,6 +1397,14 @@ class SolarConfig:
     sources plus half their spread) and keep their existing meaning for the
     risk band. Both None = not available. Nothing in the deterministic LP
     reads them; they are for scenario-based consumers (#1805).
+
+    curtailment_allowed: whether the site can actually hold solar back (a
+    curtailment control is plugged in). True (the default) is the behaviour
+    before this field existed: curtailing is free. False prices every kW the
+    plan leaves unused just above exporting it (network.solar_held_back_rates),
+    so surplus goes to the house, a battery or export, as it really will, and
+    only a real limit (an export limit, a committed export rate) makes the
+    plan hold solar back.
     """
 
     forecast_kw: NDArray[np.float64]
@@ -1404,6 +1412,7 @@ class SolarConfig:
     upper_kw: NDArray[np.float64] | None = None
     p10_kw: NDArray[np.float64] | None = None
     p90_kw: NDArray[np.float64] | None = None
+    curtailment_allowed: bool = True
 
     def __post_init__(self) -> None:
         if np.any(self.forecast_kw < 0):
