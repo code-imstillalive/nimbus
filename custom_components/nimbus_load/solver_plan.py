@@ -1255,6 +1255,17 @@ def _dwell_periods(plan) -> int:
 # worthless (found in the golden master, 3 Dec 2026). The Min SoC and the
 # reserve are a hard floor in this test, whatever their price or hours.
 HOLD_CHECK_TOLERANCE = 0.001  # $ over the dwell: a tie keeps the plan's Hold
+# The mode the Hold check last published while period 0 held and imported:
+# "hold", "self_consume", or None (period 0 was not holding).
+_PERIOD0_HOLD_LAST: dict = {"mode": None}
+
+
+def _hold_mode(verdict) -> str | None:
+    if verdict in ("self_consume", "self_consume_switch_cap"):
+        return "self_consume"
+    if verdict in ("pays", "floor", "no_check", "kept_switch_cap"):
+        return "hold"
+    return None
 
 
 def period0_hold_check(
@@ -1265,9 +1276,60 @@ def period0_hold_check(
     floor_kwh,
     discharge_efficiency,
     max_discharge_kw,
+    now_s=None,
 ):
     """`plan` with `period0_hold_check` set (see HOLD_CHECK_TOLERANCE). Never
-    raises: on any failure the plan's Hold stands ("no_check")."""
+    raises: on any failure the plan's Hold stands ("no_check").
+
+    A flip between Hold and Self-Consume is a mode change at the inverter, so
+    it counts as a switch (Mark Purcell's review, 5 Dec 2026): with the live
+    solve's clock (`now_s`), each flip goes into the same
+    PERIOD0_SWITCHES_PER_HOUR backstop as a direction switch, and a flip the
+    backstop refuses keeps the mode last published ("kept_switch_cap" keeps
+    the Hold, "self_consume_switch_cap" keeps Self-Consume). A plan the
+    direction backstop kept ("kept_switch_cap") is never turned into
+    Self-Consume. Without `now_s` (a test, a diagnostic) nothing is counted
+    and there is no backstop."""
+    out = _period0_hold_check(
+        plan,
+        resolve_pinned,
+        initial_soc_kwh=initial_soc_kwh,
+        floor_kwh=floor_kwh,
+        discharge_efficiency=discharge_efficiency,
+        max_discharge_kw=max_discharge_kw,
+    )
+    if (
+        out.period0_hold_check == "self_consume"
+        and getattr(out, "period0_hysteresis", None) == "kept_switch_cap"
+    ):
+        out = dataclasses.replace(out, period0_hold_check="kept_switch_cap")
+    if now_s is None:
+        return out
+    new, last = _hold_mode(out.period0_hold_check), _PERIOD0_HOLD_LAST["mode"]
+    if new is not None and last is not None and new != last:
+        if _switches_in_last_hour(now_s) >= PERIOD0_SWITCHES_PER_HOUR:
+            out = dataclasses.replace(
+                out,
+                period0_hold_check=(
+                    "kept_switch_cap" if last == "hold" else "self_consume_switch_cap"
+                ),
+            )
+            new = last
+        else:
+            _PERIOD0_SWITCHES.append(now_s)
+    _PERIOD0_HOLD_LAST["mode"] = new
+    return out
+
+
+def _period0_hold_check(
+    plan,
+    resolve_pinned,
+    *,
+    initial_soc_kwh,
+    floor_kwh,
+    discharge_efficiency,
+    max_discharge_kw,
+):
     try:
         net = _period0_net_kw(plan)
         importing = float(plan.grid_import_kw[0]) - float(plan.grid_export_kw[0])
@@ -2253,6 +2315,7 @@ def assemble_and_solve_plan(
     # nimbus issue #1654, option A. Not over an existing period-0 pin (a P2P
     # commitment): that pin already decides period 0.
     if all_batteries and all_batteries[0].period0_pin_net_kw is None:
+        now_s = time.monotonic()
         plan = period0_direction_hysteresis(
             plan,
             previous_plan,
@@ -2286,7 +2349,7 @@ def assemble_and_solve_plan(
                 risk_aversion=risk_aversion,
             ),
             export_floor=grid.export_floor_price,
-            now_s=time.monotonic(),
+            now_s=now_s,
         )
         # nimbus #1654 step 1: does period 0's Hold while importing pay?
         home = all_batteries[0]
@@ -2306,6 +2369,7 @@ def assemble_and_solve_plan(
             floor_kwh=max(float(home.min_soc_kwh), float(home.reserve_kwh)),
             discharge_efficiency=float(home.discharge_efficiency),
             max_discharge_kw=float(home.max_discharge_kw),
+            now_s=now_s,
         )
     # nimbus #2127: name the settings that make no plan possible.
     plan = _diagnosed(

@@ -1259,6 +1259,11 @@ def save_plan_state(
 # so plan noise around zero reads as neither.
 DISPATCH_HOLD_BATTERY_KW = 0.05
 DISPATCH_HOLD_GRID_KW = 0.05
+# nimbus #1654 step 1 (Mark Purcell's review, 5 Dec 2026): record-only first.
+# The Hold check's verdict is published on the plan, but it changes
+# `dispatch_hold` only once this is True, after about a week of records shows
+# the verdicts are sensible.
+HOLD_CHECK_ACTS = False
 
 
 def _dispatch_hold(
@@ -2567,8 +2572,13 @@ def publish_plan(
     ]
     # nimbus #1654 step 1: a Hold while importing stands only when it pays
     # (solver_plan.period0_hold_check re-solved it); period 0 only, the one
-    # the inverter acts on.
-    if forecast and getattr(plan, "period0_hold_check", None) == "self_consume":
+    # the inverter acts on. Record-only while HOLD_CHECK_ACTS is False.
+    if (
+        HOLD_CHECK_ACTS
+        and forecast
+        and getattr(plan, "period0_hold_check", None)
+        in ("self_consume", "self_consume_switch_cap")
+    ):
         forecast[0]["dispatch_hold"] = False
     if forecast:
         _steady_solar_charge(forecast[0], now)

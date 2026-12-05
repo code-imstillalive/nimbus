@@ -1007,7 +1007,9 @@ class Plan:
     # nimbus #1654 step 1 (3 Dec 2026): whether period 0's Hold while
     # importing pays -- "not_holding", "pays", "self_consume" (it doesn't:
     # publish Self-Consume), "floor" (the battery would reach its Min SoC or
-    # reserve covering the import: hold), "no_check" (the re-solve failed).
+    # reserve covering the import: hold), "no_check" (the re-solve failed),
+    # "kept_switch_cap" / "self_consume_switch_cap" (a flip the 6-an-hour
+    # backstop refused: the Hold, or Self-Consume, last published is kept).
     # `period0_hold_check_delta` is covering-the-import minus holding, $.
     period0_hold_check: str = "not_holding"
     period0_hold_check_delta: float | None = None
