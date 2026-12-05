@@ -713,6 +713,80 @@ def _store_and_jobs(tmp_path):
     )
     assert all(d["p90"] <= d["clear"] + 0.05 for d in high.days)
 
+    # minutes the install was curtailing (a full battery and a negative export price) show the
+    # limit, not the sky: on a tester's clear day they pulled the live correction to 0.42
+    # (Forgejo nimbus-issues #15); left out, they correct nothing
+    held_kw = 0.4 * (rt - base) / 3600.0
+    with (
+        patch.object(runner.M, "predict", ramp),
+        patch.object(runner, "clear_power", lambda _s, _a, tt: np.full(len(tt), 100.0)),
+    ):
+        read_as_sky = runner.forecast(
+            None, _Weather(), st, [], now, syd, recent=(rt, held_kw), hours=6
+        )
+        held = runner.forecast(
+            None,
+            _Weather(),
+            st,
+            [],
+            now,
+            syd,
+            recent=(rt, held_kw),
+            hours=6,
+            curtailed=[(rt[0] - 600.0, True)],
+        )
+    assert read_as_sky.live_ratio < 0.5 and held.live_ratio is None
+    # a slot is left out when the sensor was on for any part of it, in training too
+    slots = np.arange(0.0, 1800.0, 300.0)
+    changes = [(400.0, True), (650.0, False)]
+    assert (
+        list(runner.curtailed_slots(changes, slots))
+        == [False, True, True] + [False] * 3
+    )
+    kept = runner.leave_out_curtailed(slots, np.ones(6), changes)
+    assert np.isnan(kept[1:3]).all() and (kept[[0, 3, 4, 5]] == 1.0).all()
+
+    # the signal may be on/off or a numeric limit in percent (curtailing under 100); a state
+    # that says nothing (off, unavailable, unknown, missing) is not curtailing (Mark, #2753)
+    assert [
+        runner.curtailing(s)
+        for s in (
+            "on",
+            "off",
+            "unavailable",
+            "unknown",
+            None,
+            "100",
+            "100.0",
+            "60",
+            "0",
+        )
+    ] == [True, False, False, False, False, False, False, True, True]
+    # a signal on for nearly all daylight, or that never turns off, is not live: ignored, with
+    # the reason (a stuck switch, or a setting rather than a signal); an ordinary one is used
+    a_day = np.arange(
+        dt.datetime(2026, 12, 4, tzinfo=dt.UTC).timestamp(),
+        dt.datetime(2026, 12, 6, tzinfo=dt.UTC).timestamp(),
+        300.0,
+    )
+    lat, lon = -27.5, 153.0  # sun up ~19:00-09:00 UTC in December
+    first = a_day[0]
+    assert runner.curtailment_not_live([], a_day, lat, lon) is None
+    assert "never turns off" in runner.curtailment_not_live(
+        [(first, True)], a_day, lat, lon
+    )
+    # off only for a few minutes each night: on for all daylight
+    stuck = [(first, True)] + [
+        p
+        for d in (0, 1)
+        for p in ((first + d * 86400 + 43200, False), (first + d * 86400 + 43500, True))
+    ]
+    assert "of daylight" in runner.curtailment_not_live(stuck, a_day, lat, lon)
+    # an hour or two around noon on a negative-price day: used
+    noon = first + 2 * 3600  # 12:00 AEST
+    ordinary = [(first, False), (noon, True), (noon + 5400, False)]
+    assert runner.curtailment_not_live(ordinary, a_day, lat, lon) is None
+
     # with no weather covering now, the power now is unknown, not a confident 0 kW
     def gap(*a):
         lo, mid, hi, tier = ramp(*a)

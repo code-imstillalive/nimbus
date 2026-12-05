@@ -80,6 +80,7 @@ from ..const import (
     CONF_OCCUPANCY_RETURN,
     CONF_RETRAIN_HOUR_LOCAL,
     CONF_SITE_POSTCODE,
+    CONF_SOLAR_CURTAILMENT_SENSOR,
     CONF_SOLAR_SENSOR,
     CONF_SOLVER_AEMO_FORECAST_SENSOR,
     CONF_SOLVER_BATTERY_POWER_POSITIVE_IS_CHARGE,
@@ -276,6 +277,21 @@ def _forecaster_schema(defaults: dict[str, Any]) -> vol.Schema:
                 CONF_CURTAILMENT_SENSOR,
                 description={"suggested_value": defaults.get(CONF_CURTAILMENT_SENSOR)},
             ): selector.EntitySelector(selector.EntitySelectorConfig(domain="switch")),
+            # Optional -- the solar forecaster's own measured curtailment signal
+            # (Mark, #2753): on/off while the inverters are held back, or a
+            # numeric export/output limit in percent (curtailing under 100). The
+            # solar forecaster ignores it, and says so, when it never turns off
+            # or is on for nearly all daylight (runner.curtailment_not_live).
+            vol.Optional(
+                CONF_SOLAR_CURTAILMENT_SENSOR,
+                description={
+                    "suggested_value": defaults.get(CONF_SOLAR_CURTAILMENT_SENSOR)
+                },
+            ): selector.EntitySelector(
+                selector.EntitySelectorConfig(
+                    domain=["switch", "binary_sensor", "input_boolean", "sensor"]
+                )
+            ),
             # Optional -- REAL MEASURED power sensors only (this
             # household's own Modbus/inverter readings), never an
             # optimizer's own plan/forecast entity. Point these at
@@ -1318,6 +1334,7 @@ _FORECASTER_SCHEMA_KEYS = (
     CONF_OCCUPANCY_RETURN,
     CONF_OCCUPANCY_ON_MEANS_AWAY,
     CONF_CURTAILMENT_SENSOR,
+    CONF_SOLAR_CURTAILMENT_SENSOR,
     CONF_BATTERY_SENSOR,
     CONF_GRID_SENSOR,
     CONF_SOLAR_SENSOR,

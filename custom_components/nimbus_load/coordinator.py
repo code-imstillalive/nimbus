@@ -115,6 +115,7 @@ from .ml.model import (
 )
 from .power_input_check import energy_unit_of, is_energy_unit, warn_ignored_once
 from .power_units import is_power_unit, power_to_kw
+from .solar_forecaster.runner import curtailing
 
 # nimbus issue #375 (Mark Purcell, codebase review): matches
 # _async_fetch_lts_history()'s own hardcoded period="hour" argument to
@@ -1343,7 +1344,9 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     out.append(
                         (
                             dt_util.as_local(s.last_changed),
-                            1.0 if s.state == "on" else 0.0,
+                            # the solar forecaster's reading: "on", or a numeric limit
+                            # under 100 %; off / unavailable / unknown are 0
+                            1.0 if curtailing(s.state) else 0.0,
                         )
                     )
                     continue

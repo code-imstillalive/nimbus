@@ -342,11 +342,99 @@ def low_priority() -> None:
         pass
 
 
+CURTAILMENT_MAX_DAYLIGHT_SHARE = (
+    0.9  # on for more of daylight than this: not a live signal
+)
+
+
+def curtailing(state: str | None) -> bool:
+    """Whether one state of the install's curtailment entity means "held back now".
+
+    An on/off entity is curtailing while "on". A numeric one is read as an export or output
+    limit in percent: curtailing while under 100. Everything else ("off", "unavailable",
+    "unknown", a missing state) counts as not curtailing, so a sensor that drops out leaves
+    the output used as it is rather than thrown away."""
+    if state is None:
+        return False
+    if state == "on":
+        return True
+    try:
+        value = float(state)
+    except (TypeError, ValueError):
+        return False
+    return value < 100.0
+
+
+def curtailment_not_live(
+    points: list[tuple[float, bool]], grid, lat: float, lon: float
+) -> str | None:
+    """Why the curtailment entity is not a live signal over `grid`, or None when it is.
+
+    It is not live when it never turns off over the time it reports, or when it is on for more
+    than CURTAILMENT_MAX_DAYLIGHT_SHARE of the daylight 5-minute slots it covers (a stuck
+    switch, or an entity that is really a setting): either would leave nothing to learn from
+    or correct with. Only slots from its first reported change on are judged."""
+    if not points:
+        return None
+    if all(on for _, on in points):
+        return "it never turns off"
+    grid = np.asarray(grid, dtype=float)
+    grid = grid[grid + SLOT_S > min(p[0] for p in points)]
+    if not len(grid):
+        return None
+    from .physics import sun_position
+
+    zen, _ = sun_position(grid + SLOT_S / 2, lat, lon)
+    day = np.asarray(zen) < 90.0
+    if not day.any():
+        return None
+    share = float(curtailed_slots(points, grid)[day].mean())
+    if share > CURTAILMENT_MAX_DAYLIGHT_SHARE:
+        return f"it is on for {share:.0%} of daylight"
+    return None
+
+
+def curtailed_slots(points: list[tuple[float, bool]], grid) -> np.ndarray:
+    """The 5-minute slots (labelled by their start) during any part of which the install's
+    curtailment sensor was on. `points` are its state changes, (utc seconds, on)."""
+    grid = np.asarray(grid, dtype=float)
+    out = np.zeros(len(grid), dtype=bool)
+    if not len(grid) or not points:
+        return out
+    pts = sorted(points)
+    ends = [p[0] for p in pts[1:]] + [grid[-1] + SLOT_S]
+    for (a, on), b in zip(pts, ends, strict=True):
+        if on and b > a:
+            out |= (grid < b) & (grid + SLOT_S > a)
+    return out
+
+
+def leave_out_curtailed(t, kw, curtailed: list[tuple[float, bool]] | None):
+    """Measured output with the curtailed slots left out (NaN): while the inverters are held back
+    (a full battery and a negative export price, say) the output shows the limit, not the sky, so
+    it must not teach the model or correct the live forecast (Forgejo nimbus-issues #15)."""
+    kw = np.asarray(kw, dtype=float)
+    if not curtailed:
+        return kw
+    return np.where(curtailed_slots(curtailed, t), np.nan, kw)
+
+
 def train_job(
-    store: WeatherStore, site: Site, arrays: list[Array], t, measured: dict, tz
+    store: WeatherStore,
+    site: Site,
+    arrays: list[Array],
+    t,
+    measured: dict,
+    tz,
+    curtailed: list[tuple[float, bool]] | None = None,
 ):
     """`train` for a worker process: it learns `site` and `arrays` in place, and a separate process
-    cannot change the caller's copies, so they come back with the model."""
+    cannot change the caller's copies, so they come back with the model. Curtailed slots are left
+    out of what it learns from."""
+    if curtailed:
+        measured = {
+            k: leave_out_curtailed(t, v, curtailed) for k, v in measured.items()
+        }
     trained = train(store, site, arrays, t, measured, tz)
     return trained, site, arrays
 
@@ -451,10 +539,14 @@ def forecast(
     recent: tuple[np.ndarray, np.ndarray] | None = None,
     hours: int = 96,
     tau_s: float = 5400.0,
+    curtailed: list[tuple[float, bool]] | None = None,
 ) -> Forecast:
     """p10/p50/p90 kW in 5-minute steps for `hours` ahead, published as 15-minute rows for 48 h and
     hourly after. Corrected through the day by the last 30 minutes measured (`recent` = (t, kW)),
-    the correction fading with an e-folding of 90 minutes."""
+    the correction fading with an e-folding of 90 minutes. Minutes the install was curtailing
+    (`curtailed`, its curtailment sensor's changes) don't count towards the correction."""
+    if recent is not None and curtailed:
+        recent = (recent[0], leave_out_curtailed(recent[0], recent[1], curtailed))
     learned = (trained.report.get("lead", {}) if trained is not None else {}) or {}
     t0 = np.floor(now.timestamp() / SLOT_S) * SLOT_S
     # predicted from 30 minutes back, so each recent reading is compared with what was forecast
