@@ -1369,6 +1369,13 @@ def p2p_block_start_minutes(cfg: dict) -> frozenset[int]:
 # taper. The plan therefore also holds the target this many hours earlier.
 CHARGE_BY_MARGIN_HOURS = 1.0
 
+# nimbus #1654 step 1 (Mark Purcell's review, 5 Dec 2026): record-only first.
+# The Hold check's verdict is published on the plan, but it changes
+# `dispatch_hold`, and its flips count against the live switch backstop, only
+# once this is True, after about a week of records shows the verdicts are
+# sensible.
+HOLD_CHECK_ACTS = False
+
 
 def charge_by_period_indices(
     grid_times: list[datetime], period_hours: list[float], deadline_hour: float
