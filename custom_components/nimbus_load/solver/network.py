@@ -1004,6 +1004,19 @@ class Plan:
     # `period0_hysteresis_delta` is pinned minus free cost, $.
     period0_hysteresis: str = "off"
     period0_hysteresis_delta: float | None = None
+    # nimbus #1654 step 1 (3 Dec 2026): whether period 0's Hold while
+    # importing pays -- "not_holding", "pays", "self_consume" (it doesn't:
+    # publish Self-Consume), "floor" (the battery would reach its Min SoC or
+    # reserve covering the import: hold), "no_check" (the re-solve failed),
+    # "hold_kept_switch_cap" / "self_consume_switch_cap" (a flip the 6-an-hour
+    # backstop refused while the check acts: the Hold, or Self-Consume, last
+    # published is kept).
+    # `period0_hold_check_delta` is covering-the-import minus holding, $.
+    period0_hold_check: str = "not_holding"
+    period0_hold_check_delta: float | None = None
+    # True only on a record-only Hold check flip that the switch backstop
+    # would have refused had the check acted (solver_plan.period0_hold_check).
+    period0_hold_check_would_cap: bool | None = None
     # nimbus issue #788 (Mark Purcell, real live finding: a ~$34 credit
     # leaking into terminal_value_credit that #781's own soc_penalty fix
     # didn't touch). Root cause: grid_import_excess[t]'s own LP cost is
@@ -2667,16 +2680,23 @@ def _build_plan_once(
             and not spike_active_now
         ):
             pin = float(b.period0_pin_net_kw)
-            p.add_eq_constraint(
-                {charge_vars[b.name][0]: 1.0},
-                max(-pin, 0.0),
-                name=f"period0_pin_charge_{b.name}",
-            )
-            p.add_eq_constraint(
-                {discharge_vars[b.name][0]: 1.0},
-                max(pin, 0.0),
-                name=f"period0_pin_discharge_{b.name}",
-            )
+            # #1654 step 2: the same pin over the expected dwell (period 0
+            # only, as before, unless period0_pin_periods says more). A gated
+            # period ends the run: something real already fixes it.
+            for t in range(min(max(int(b.period0_pin_periods), 1), n)):
+                if t in gated_periods:
+                    break
+                suffix = "" if t == 0 else f"_t{t}"
+                p.add_eq_constraint(
+                    {charge_vars[b.name][t]: 1.0},
+                    max(-pin, 0.0),
+                    name=f"period0_pin_charge_{b.name}{suffix}",
+                )
+                p.add_eq_constraint(
+                    {discharge_vars[b.name][t]: 1.0},
+                    max(pin, 0.0),
+                    name=f"period0_pin_discharge_{b.name}{suffix}",
+                )
         # nimbus issue #328 (Mark Purcell): soc[t]'s only HARD bound is
         # now the true physical range [0, capacity_kwh] -- min_soc_kwh/
         # max_soc_kwh are enforced as a SOFT preference via underfill/

@@ -2565,6 +2565,16 @@ def publish_plan(
         }
         for i in range(n_periods)
     ]
+    # nimbus #1654 step 1: a Hold while importing stands only when it pays
+    # (solver_plan.period0_hold_check re-solved it); period 0 only, the one
+    # the inverter acts on. Record-only while HOLD_CHECK_ACTS is False.
+    if (
+        solver_shared.HOLD_CHECK_ACTS
+        and forecast
+        and getattr(plan, "period0_hold_check", None)
+        in ("self_consume", "self_consume_switch_cap")
+    ):
+        forecast[0]["dispatch_hold"] = False
     if forecast:
         _steady_solar_charge(forecast[0], now)
 
@@ -2757,6 +2767,17 @@ def publish_plan(
             # nimbus #1654: what the period-0 direction hysteresis did.
             "period0_hysteresis": getattr(plan, "period0_hysteresis", "off"),
             "period0_hysteresis_delta": getattr(plan, "period0_hysteresis_delta", None),
+            # nimbus #1654 step 1: whether period 0's Hold pays (see
+            # solver_plan.period0_hold_check) and by how much, $.
+            "period0_hold_check": getattr(plan, "period0_hold_check", "not_holding"),
+            "period0_hold_check_delta": getattr(plan, "period0_hold_check_delta", None),
+            # Only on a record-only flip the switch backstop would have refused
+            # had the check acted (absent otherwise).
+            **(
+                {"period0_hold_check_would_cap": True}
+                if getattr(plan, "period0_hold_check_would_cap", None)
+                else {}
+            ),
             # nimbus #2573: the home battery's own planned power now (+
             # discharge, - charge). The state stays the fleet total; a
             # dispatcher driving the house inverter follows this one. On a
