@@ -296,12 +296,13 @@ def lead_bias(
     t = np.asarray(t, dtype=float)
     total = np.asarray(total, dtype=float)
     day = local_day(t, tz)
+    full_days = M.daylight_days(site, t, ~np.isnan(total), tz)
     out = {}
     for lead in LEADS:
         pred, act = [], []
         for d in np.unique(day):
             k = (day == d) & ~np.isnan(total)
-            if k.sum() < 200:
+            if not full_days.get(d, False):
                 continue
             date = dt.date(1970, 1, 1) + dt.timedelta(days=int(d))
             w = store.dayahead([date], lambda x: _day_window(x, tz), lead=lead)

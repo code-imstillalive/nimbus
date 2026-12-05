@@ -437,16 +437,35 @@ def _learns_an_install_and_forecasts():
     filled = runner.night_as_zero(st, t, sleepy)
     assert np.all(filled["wall"][zen > 92] == 0) and np.isnan(filled["wall"][noon_gap])
     blank = sleepy["roof"] + sleepy["wall"]
-    assert (
-        "rows"
-        not in model.train(
-            st, learned, t[t < cut], blank[t < cut], weather, 8 * 3600
-        ).report
-    )
     whole = filled["roof"] + filled["wall"]
-    assert model.train(
-        st, learned, t[t < cut], whole[t < cut], weather, 8 * 3600
-    ).report["rows"]
+    scored = model.train(st, learned, t[t < cut], whole[t < cut], weather, 8 * 3600)
+    assert scored.report["rows"]
+    # whether a day is scored depends on its daylight only: blank nights no longer drop a day
+    # (they did while the test counted 200 readings over the whole day)
+    assert {
+        r["date"]
+        for r in model.train(
+            st, learned, t[t < cut], blank[t < cut], weather, 8 * 3600
+        ).report["rows"]
+    } == {r["date"] for r in scored.report["rows"]}
+    # a scored day needs most of its daylight measured: night zeros alone (~150 readings on a
+    # winter day) must not score a day whose string was offline for most of daylight (a
+    # reviewer, 5 Dec 2026)
+    first = scored.report["rows"][0]["date"]
+    first_day = (dt.date.fromisoformat(first) - dt.date(1970, 1, 1)).days
+    on_first = site.local_day(t, 8 * 3600) == first_day
+    up = on_first & (zen < 87)
+    offline = whole.copy()
+    offline[np.flatnonzero(up)[: int(up.sum() * 0.7)]] = np.nan
+    dates = [
+        r["date"]
+        for r in model.train(
+            st, learned, t[t < cut], offline[t < cut], weather, 8 * 3600
+        ).report["rows"]
+    ]
+    assert first not in dates and dates
+    assert model.daylight_days(st, t, ~np.isnan(whole), 8 * 3600)[first_day]
+    assert not model.daylight_days(st, t, ~np.isnan(offline), 8 * 3600)[first_day]
     keep = (t >= cut) & (
         t < t[-1] - 86400
     )  # the synthetic 3-hourly weather ends before the last day
