@@ -664,10 +664,54 @@ def test_hysteresis_survives_a_failing_re_solve(
             discharge_efficiency=0.926,
             max_discharge_kw=40.0,
             now_s=minute * 60.0,
+            acts=True,
         )
         modes.append(solver_plan._hold_mode(out.period0_hold_check))
     changes = sum(modes[i] != modes[i + 1] for i in range(len(modes) - 1))
     assert 0 < changes <= solver_plan.PERIOD0_SWITCHES_PER_HOUR, modes
+
+    # test_record_only_flips_leave_the_live_budget_alone (Mark Purcell's
+    # review, 5 Dec 2026, 19:09): while the check only records, its flips never
+    # reach the inverter, so an hour of verdicts hovering around the tolerance
+    # must not use up the 6-an-hour budget a real direction switch needs (the
+    # 2 Dec morning). The uncapped verdict is published; a flip acting would
+    # have had refused is marked would_cap.
+    monkeypatch.setattr(solver_plan, "_PERIOD0_SWITCHES", [])
+    monkeypatch.setattr(solver_plan, "_PERIOD0_HOLD_SHADOW_SWITCHES", [])
+    monkeypatch.setattr(solver_plan, "_PERIOD0_HOLD_LAST", {"mode": None})
+    verdicts, would_cap = [], 0
+    for minute in range(60):
+        wobble = -0.002 if minute % 2 else 0.0005
+        out = solver_plan.period0_hold_check(
+            idle,
+            lambda kw, periods=1, d=wobble: dataclasses.replace(
+                idle, total_cost=float(idle.total_cost) + d
+            ),
+            initial_soc_kwh=0.095 * 122.2,
+            floor_kwh=0.02 * 122.2,
+            discharge_efficiency=0.926,
+            max_discharge_kw=40.0,
+            now_s=minute * 60.0,
+            acts=False,
+        )
+        verdicts.append(out.period0_hold_check)
+        would_cap += bool(getattr(out, "period0_hold_check_would_cap", None))
+    assert set(verdicts) == {"pays", "self_consume"}, set(verdicts)  # uncapped
+    assert would_cap > 0, "acting would have hit the cap"
+    assert solver_plan._PERIOD0_SWITCHES == [], solver_plan._PERIOD0_SWITCHES
+    switched = solver_plan.period0_direction_hysteresis(
+        charging,
+        discharging,
+        lambda kw: _pinned(
+            discharging,
+            cost_delta=float(charging.total_cost)
+            - float(discharging.total_cost)
+            + 0.02,
+        ),
+        0.01,
+        now_s=60 * 60.0,
+    )
+    assert switched.period0_hysteresis == "switched", switched.period0_hysteresis
     # A plan the direction backstop kept is never turned into Self-Consume.
     capped = dataclasses.replace(idle, period0_hysteresis="kept_switch_cap")
     assert (
@@ -681,7 +725,7 @@ def test_hysteresis_survives_a_failing_re_solve(
             discharge_efficiency=0.926,
             max_discharge_kw=40.0,
         ).period0_hold_check
-        == "kept_switch_cap"
+        == "hold_kept_switch_cap"
     )
 
     # test_16_oct_night_the_hold_pays (Mark Purcell's review, 5 Dec 2026): the
@@ -744,7 +788,7 @@ def test_hysteresis_survives_a_failing_re_solve(
     )
     # Record-only for now (the review's suggestion): the verdict is published,
     # `dispatch_hold` is left as the plan set it until this is switched on.
-    assert publish.HOLD_CHECK_ACTS is False
+    assert solver_plan.solver_shared.HOLD_CHECK_ACTS is False
 
 
 def _period0_holds_and_imports(plan) -> bool:

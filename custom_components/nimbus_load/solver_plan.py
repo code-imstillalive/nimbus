@@ -1263,9 +1263,15 @@ _PERIOD0_HOLD_LAST: dict = {"mode": None}
 def _hold_mode(verdict) -> str | None:
     if verdict in ("self_consume", "self_consume_switch_cap"):
         return "self_consume"
-    if verdict in ("pays", "floor", "no_check", "kept_switch_cap"):
+    if verdict in ("pays", "floor", "no_check", "hold_kept_switch_cap"):
         return "hold"
     return None
+
+
+# Record-only Hold check flips (HOLD_CHECK_ACTS False): the times a flip would
+# have been sent, kept apart from _PERIOD0_SWITCHES so they never use up the
+# live direction backstop (Mark Purcell's review, 5 Dec 2026).
+_PERIOD0_HOLD_SHADOW_SWITCHES: list[float] = []
 
 
 def period0_hold_check(
@@ -1277,19 +1283,32 @@ def period0_hold_check(
     discharge_efficiency,
     max_discharge_kw,
     now_s=None,
+    acts=None,
 ):
     """`plan` with `period0_hold_check` set (see HOLD_CHECK_TOLERANCE). Never
     raises: on any failure the plan's Hold stands ("no_check").
 
     A flip between Hold and Self-Consume is a mode change at the inverter, so
-    it counts as a switch (Mark Purcell's review, 5 Dec 2026): with the live
+    when the check acts (`acts`, default solver_shared.HOLD_CHECK_ACTS) it
+    counts as a switch (Mark Purcell's review, 5 Dec 2026): with the live
     solve's clock (`now_s`), each flip goes into the same
     PERIOD0_SWITCHES_PER_HOUR backstop as a direction switch, and a flip the
-    backstop refuses keeps the mode last published ("kept_switch_cap" keeps
-    the Hold, "self_consume_switch_cap" keeps Self-Consume). A plan the
-    direction backstop kept ("kept_switch_cap") is never turned into
-    Self-Consume. Without `now_s` (a test, a diagnostic) nothing is counted
-    and there is no backstop."""
+    backstop refuses keeps the mode last published ("hold_kept_switch_cap"
+    keeps the Hold, "self_consume_switch_cap" keeps Self-Consume). If a solve
+    makes both a direction switch and a Hold flip, they are two entries with
+    the same `now_s`: two mode changes at the inverter.
+
+    While the check is record-only (`acts` False) its flips never reach the
+    inverter, so they are not counted against the live backstop and the cap
+    is not applied: the uncapped verdict is published, and
+    `period0_hold_check_would_cap` is set True on a flip that acting would
+    have had refused (live switches plus the record-only flips in the last
+    hour at the cap). A plan the direction backstop kept
+    ("kept_switch_cap") is never turned into Self-Consume
+    ("hold_kept_switch_cap"). Without `now_s` (a test, a diagnostic) nothing
+    is counted and there is no backstop."""
+    if acts is None:
+        acts = bool(getattr(solver_shared, "HOLD_CHECK_ACTS", False))
     out = _period0_hold_check(
         plan,
         resolve_pinned,
@@ -1302,21 +1321,34 @@ def period0_hold_check(
         out.period0_hold_check == "self_consume"
         and getattr(out, "period0_hysteresis", None) == "kept_switch_cap"
     ):
-        out = dataclasses.replace(out, period0_hold_check="kept_switch_cap")
+        out = dataclasses.replace(out, period0_hold_check="hold_kept_switch_cap")
     if now_s is None:
         return out
     new, last = _hold_mode(out.period0_hold_check), _PERIOD0_HOLD_LAST["mode"]
     if new is not None and last is not None and new != last:
-        if _switches_in_last_hour(now_s) >= PERIOD0_SWITCHES_PER_HOUR:
-            out = dataclasses.replace(
-                out,
-                period0_hold_check=(
-                    "kept_switch_cap" if last == "hold" else "self_consume_switch_cap"
-                ),
-            )
-            new = last
+        if acts:
+            if _switches_in_last_hour(now_s) >= PERIOD0_SWITCHES_PER_HOUR:
+                out = dataclasses.replace(
+                    out,
+                    period0_hold_check=(
+                        "hold_kept_switch_cap"
+                        if last == "hold"
+                        else "self_consume_switch_cap"
+                    ),
+                )
+                new = last
+            else:
+                _PERIOD0_SWITCHES.append(now_s)
         else:
-            _PERIOD0_SWITCHES.append(now_s)
+            _PERIOD0_HOLD_SHADOW_SWITCHES[:] = [
+                t for t in _PERIOD0_HOLD_SHADOW_SWITCHES if now_s - t < 3600.0
+            ]
+            in_hour = _switches_in_last_hour(now_s) + len(_PERIOD0_HOLD_SHADOW_SWITCHES)
+            if in_hour >= PERIOD0_SWITCHES_PER_HOUR:
+                out = dataclasses.replace(out, period0_hold_check_would_cap=True)
+                new = last  # acting would have kept the last mode
+            else:
+                _PERIOD0_HOLD_SHADOW_SWITCHES.append(now_s)
     _PERIOD0_HOLD_LAST["mode"] = new
     return out
 

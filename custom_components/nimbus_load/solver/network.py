@@ -1008,11 +1008,15 @@ class Plan:
     # importing pays -- "not_holding", "pays", "self_consume" (it doesn't:
     # publish Self-Consume), "floor" (the battery would reach its Min SoC or
     # reserve covering the import: hold), "no_check" (the re-solve failed),
-    # "kept_switch_cap" / "self_consume_switch_cap" (a flip the 6-an-hour
-    # backstop refused: the Hold, or Self-Consume, last published is kept).
+    # "hold_kept_switch_cap" / "self_consume_switch_cap" (a flip the 6-an-hour
+    # backstop refused while the check acts: the Hold, or Self-Consume, last
+    # published is kept).
     # `period0_hold_check_delta` is covering-the-import minus holding, $.
     period0_hold_check: str = "not_holding"
     period0_hold_check_delta: float | None = None
+    # True only on a record-only Hold check flip that the switch backstop
+    # would have refused had the check acted (solver_plan.period0_hold_check).
+    period0_hold_check_would_cap: bool | None = None
     # nimbus issue #788 (Mark Purcell, real live finding: a ~$34 credit
     # leaking into terminal_value_credit that #781's own soc_penalty fix
     # didn't touch). Root cause: grid_import_excess[t]'s own LP cost is

@@ -1259,11 +1259,6 @@ def save_plan_state(
 # so plan noise around zero reads as neither.
 DISPATCH_HOLD_BATTERY_KW = 0.05
 DISPATCH_HOLD_GRID_KW = 0.05
-# nimbus #1654 step 1 (Mark Purcell's review, 5 Dec 2026): record-only first.
-# The Hold check's verdict is published on the plan, but it changes
-# `dispatch_hold` only once this is True, after about a week of records shows
-# the verdicts are sensible.
-HOLD_CHECK_ACTS = False
 
 
 def _dispatch_hold(
@@ -2574,7 +2569,7 @@ def publish_plan(
     # (solver_plan.period0_hold_check re-solved it); period 0 only, the one
     # the inverter acts on. Record-only while HOLD_CHECK_ACTS is False.
     if (
-        HOLD_CHECK_ACTS
+        solver_shared.HOLD_CHECK_ACTS
         and forecast
         and getattr(plan, "period0_hold_check", None)
         in ("self_consume", "self_consume_switch_cap")
@@ -2776,6 +2771,13 @@ def publish_plan(
             # solver_plan.period0_hold_check) and by how much, $.
             "period0_hold_check": getattr(plan, "period0_hold_check", "not_holding"),
             "period0_hold_check_delta": getattr(plan, "period0_hold_check_delta", None),
+            # Only on a record-only flip the switch backstop would have refused
+            # had the check acted (absent otherwise).
+            **(
+                {"period0_hold_check_would_cap": True}
+                if getattr(plan, "period0_hold_check_would_cap", None)
+                else {}
+            ),
             # nimbus #2573: the home battery's own planned power now (+
             # discharge, - charge). The state stays the fleet total; a
             # dispatcher driving the house inverter follows this one. On a
