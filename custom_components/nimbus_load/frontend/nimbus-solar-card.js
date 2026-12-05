@@ -304,9 +304,16 @@ class NimbusSolarCard extends HTMLElement {
           <td>${bo >= 0 ? "+" : ""}${bo.toFixed(1)}</td><td>–</td></tr>`;
       }
     }
+    // an empty scoreboard says why: too few days of the panels' history beside the weather, and
+    // which PV sensors keep no long-term statistics (only the recorder's last days of them count)
+    const short = score.days != null && score.needed_days != null && score.days < score.needed_days;
+    const noStats = a.pv_without_statistics || [];
+    const emptyWhy = short
+      ? `needs ${score.needed_days} days of your panels' output beside the weather; it has ${score.days} so far.${noStats.length ? ` Days older than the recorder keeps come from Home Assistant's long-term statistics, and ${noStats.map((e) => this._esc(e)).join(", ")} ${noStats.length === 1 ? "has" : "have"} none: give ${noStats.length === 1 ? "it" : "each"} state_class: measurement.` : ""} The live row from Nimbus's own 21:00 forecast still appears each day.`
+      : "fills in from the first night: Nimbus notes its own forecast for tomorrow at 21:00 and scores it once the day is measured";
     const board = `<div class="two">
       <div class="card"><h2>Scoreboard · evening-before forecasts, every day</h2><div class="tw"><table>
-        <tr><th>day</th><th class="act">actual</th><th>ours</th>${others.map((n) => `<th>${this._esc(n)}</th>`).join("")}<th>p10–p90</th><th>in range</th></tr>${sRows || '<tr><td colspan="5" class="why">fills in from the first night: Nimbus notes its own forecast for tomorrow at 21:00 and scores it once the day is measured</td></tr>'}</table></div>
+        <tr><th>day</th><th class="act">actual</th><th>ours</th>${others.map((n) => `<th>${this._esc(n)}</th>`).join("")}<th>p10–p90</th><th>in range</th></tr>${sRows || `<tr><td colspan="5" class="why">${emptyWhy}</td></tr>`}</table></div>
         ${rows.some((r) => r.live) && rows.some((r) => !r.live) ? `<p class="note why"><i>live</i>: forecast at 21:00 the evening before. Other days: forecast from the evening-before weather by a model not trained on that week.</p>` : ""}
         ${a.scoreboard_from_before ? `<p class="note why">From the model trained ${this._esc(this._day(String(a.scoreboard_from_before).slice(0, 10)))}, before your PV strings changed. Nimbus is retraining for the new strings; this updates when the new scoreboard is ready.</p>` : ""}
         <p class="note">Each day forecast from the weather runs published the evening before, by a model trained without that week. Green within 10 %, red off by more than 30 %.</p></div>
