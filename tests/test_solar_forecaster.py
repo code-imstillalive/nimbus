@@ -652,6 +652,39 @@ def _store_and_jobs(tmp_path):
     )
     assert all(d["p90"] <= d["clear"] + 0.05 for d in high.days)
 
+    # minutes the install was curtailing (a full battery and a negative export price) show the
+    # limit, not the sky: on a tester's clear day they pulled the live correction to 0.42
+    # (Forgejo nimbus-issues #15); left out, they correct nothing
+    held_kw = 0.4 * (rt - base) / 3600.0
+    with (
+        patch.object(runner.M, "predict", ramp),
+        patch.object(runner, "clear_power", lambda _s, _a, tt: np.full(len(tt), 100.0)),
+    ):
+        read_as_sky = runner.forecast(
+            None, _Weather(), st, [], now, syd, recent=(rt, held_kw), hours=6
+        )
+        held = runner.forecast(
+            None,
+            _Weather(),
+            st,
+            [],
+            now,
+            syd,
+            recent=(rt, held_kw),
+            hours=6,
+            curtailed=[(rt[0] - 600.0, True)],
+        )
+    assert read_as_sky.live_ratio < 0.5 and held.live_ratio is None
+    # a slot is left out when the sensor was on for any part of it, in training too
+    slots = np.arange(0.0, 1800.0, 300.0)
+    changes = [(400.0, True), (650.0, False)]
+    assert (
+        list(runner.curtailed_slots(changes, slots))
+        == [False, True, True] + [False] * 3
+    )
+    kept = runner.leave_out_curtailed(slots, np.ones(6), changes)
+    assert np.isnan(kept[1:3]).all() and (kept[[0, 3, 4, 5]] == 1.0).all()
+
     # with no weather covering now, the power now is unknown, not a confident 0 kW
     def gap(*a):
         lo, mid, hi, tier = ramp(*a)
