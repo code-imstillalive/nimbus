@@ -993,7 +993,8 @@ class Plan:
     direction_exclusivity: str = "not_checked"
     direction_two_way_pairs: int = 0
     # nimbus issue #1654 (option A): what the period-0 direction hysteresis
-    # did on this solve. One of "off", "no_previous", "same_direction",
+    # did on this solve. One of "off", "no_previous", "same_mode" (the same
+    # site mode as the previous plan: no switch, nothing pinned),
     # "kept" (the previous direction, pinned, cost within the margin),
     # "switched" (the switch saved more than the margin, or the pin was
     # infeasible), "blocked" (a period-0 constraint rules the previous

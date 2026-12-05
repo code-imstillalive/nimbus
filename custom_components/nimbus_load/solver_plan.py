@@ -973,6 +973,29 @@ def _deadband_class(net_kw: float) -> int:
     return 0
 
 
+def _plan_mode(plan, idx: int = 0) -> str | None:
+    """The mode `plan` means at period `idx` (solver_shared.dispatch_mode),
+    from the same battery power the keep rule reads (`_period0_net_kw`); None
+    when the plan cannot be read. Solar goes to the house first, so an import
+    beside a charge is the charge's, and an export beside a discharge is the
+    battery's up to what it discharges."""
+    try:
+        home = _period0_net_kw(plan, idx)
+        grid_import = float(plan.grid_import_kw[idx])
+        grid_export = float(plan.grid_export_kw[idx])
+    except (AttributeError, IndexError, TypeError, ValueError):
+        return None
+    if home is None:
+        return None
+    return solver_shared.dispatch_mode(
+        home_kw=home,
+        grid_import_kw=grid_import,
+        grid_export_kw=grid_export,
+        grid_to_battery_kw=min(max(0.0, -home), max(0.0, grid_import)),
+        battery_to_grid_kw=min(max(0.0, home), max(0.0, grid_export)),
+    )
+
+
 def _period0_net_kw(plan, idx: int = 0) -> float | None:
     try:
         return float(plan.battery_discharge_kw[idx]) - float(
@@ -1249,25 +1272,19 @@ _PERIOD0_SWITCHES: list[float] = []
 
 
 def _dwell_periods(plan) -> int:
-    """How many periods from period 0 the plan stays in period 0's direction
-    (the dispatch deadband's three classes), up to PERIOD0_DWELL_CAP_H. At
-    least 1."""
+    """How many periods from period 0 the plan stays in period 0's mode
+    (`_plan_mode`: self-consume, hold, import, export), up to
+    PERIOD0_DWELL_CAP_H. At least 1."""
     try:
         hours = [float(h) for h in plan.periods.hours]
-        net = [
-            float(d) - float(c)
-            for d, c in zip(
-                plan.battery_discharge_kw, plan.battery_charge_kw, strict=False
-            )
-        ]
     except (AttributeError, TypeError, ValueError):
         return 1
-    if not hours or not net:
+    want = _plan_mode(plan, 0)
+    if not hours or want is None:
         return 1
-    want = _deadband_class(net[0])
     k, spent = 0, 0.0
-    for h, kw in zip(hours, net, strict=False):
-        if _deadband_class(kw) != want or spent >= PERIOD0_DWELL_CAP_H - 1e-9:
+    for i, h in enumerate(hours):
+        if _plan_mode(plan, i) != want or spent >= PERIOD0_DWELL_CAP_H - 1e-9:
             break
         k += 1
         spent += h
@@ -1522,13 +1539,14 @@ def _period0_direction_hysteresis(
     export_floor=0.0,
     now_s=None,
 ):
-    """nimbus issue #1654, option A: keep the previous direction when a
-    switch is worth less than `margin` ($ over the horizon).
+    """nimbus issue #1654, option A: keep the previous mode when a switch
+    is worth less than `margin` ($ over the horizon).
 
-    The previous direction is what the previous plan scheduled for the new
-    period 0's start (the proximal anchor's own alignment), in the dispatch
-    deadband's three classes. When the new plan's class differs, the problem
-    is re-solved with batteries[0] pinned at that previous kW
+    The previous mode is the one the previous plan meant for the new period
+    0's start (the proximal anchor's own alignment): self-consume, hold,
+    import or export (`_plan_mode`). The same mode is no
+    switch, published as `same_mode`. When the new plan's mode differs, the
+    problem is re-solved with batteries[0] pinned at that previous kW
     (`resolve_pinned`, the #1417 instrument's re-solve), and the pinned plan
     is kept when it costs at most `margin` more. 18 Oct 05:25-06:56: every
     flip at the reserve floor was under 1c, and the inverter got 26 mode
@@ -1570,8 +1588,14 @@ def _period0_direction_hysteresis(
     new_kw = _period0_net_kw(plan)
     if prev_kw is None or new_kw is None:
         return dataclasses.replace(plan, period0_hysteresis="no_previous")
-    if _deadband_class(prev_kw) == _deadband_class(new_kw):
-        return dataclasses.replace(plan, period0_hysteresis="same_direction")
+    # Modes, not kW (Mark Purcell, 6 Dec 2026): a self-consumption plan
+    # followed by another is no switch at all, whichever way solar moved the
+    # battery's sign, and nothing is pinned.
+    prev_mode, new_mode = _plan_mode(previous_plan, _idx), _plan_mode(plan)
+    if prev_mode is not None and prev_mode == new_mode:
+        return dataclasses.replace(plan, period0_hysteresis="same_mode")
+    if prev_mode is None and _deadband_class(prev_kw) == _deadband_class(new_kw):
+        return dataclasses.replace(plan, period0_hysteresis="same_mode")
     if pin_blocked is not None:
         try:
             blockers = pin_blocked(prev_kw)

@@ -1376,6 +1376,67 @@ CHARGE_BY_MARGIN_HOURS = 1.0
 # sensible.
 HOLD_CHECK_ACTS = False
 
+# The mode a period of the plan means for the site (Mark Purcell, 6 Dec 2026:
+# "Don't make it an edge case, make it a core default. Self consumption if
+# you are not exporting in peak and charging in off peak"). Named by what the
+# site does at the meter, not by the battery: "a battery's discharge or charge
+# could go to the house or to the grid. That's exactly the ambiguity".
+DISPATCH_MODE_SELF_CONSUME = "self_consume"
+DISPATCH_MODE_EXPORT = "export"
+DISPATCH_MODE_IMPORT = "import"
+DISPATCH_MODE_HOLD = "hold"
+# The dispatch deadband, and the shares below which an export or a charge is
+# still solar's own: the same numbers as solver_publish's hold, solar-charge
+# and solar-export flags.
+DISPATCH_MODE_DEADBAND_KW = 0.05
+DISPATCH_MODE_SOLAR_SHARE = 0.10
+DISPATCH_MODE_SOLAR_EXPORT_MIN_KW = 0.5
+
+
+def dispatch_mode(
+    *,
+    home_kw: float,
+    grid_import_kw: float,
+    grid_export_kw: float,
+    grid_to_battery_kw: float,
+    battery_to_grid_kw: float,
+) -> str:
+    """The mode one period means for the site, from the home battery's
+    planned power (+ discharge, - charge) and the planned flows:
+
+    - `export`: the battery sells to the grid (a P2P block, a price spike).
+      An export that is almost all solar is not a battery sale.
+    - `import`: the battery charges from the grid. A sliver of grid in a
+      solar charge is not a grid charge.
+    - `hold`: the battery idle while the grid flows (#1654): self-consume
+      would spend the battery the plan keeps.
+    - `self_consume`: everything else, the default. The battery covering the
+      house, and the battery charging from the sun: the inverter does both
+      itself, discharging only while the house is above solar and charging
+      from any surplus, whatever the forecast said.
+
+    Reference household, 6 Dec 2026: the plan's next minute, on a solar
+    forecast of 0.35 kW, covered the house from the battery. Sent as a forced
+    discharge while the real sun was 3 to 9 kW, the battery discharged at
+    2.7 % and the surplus went to the grid at 0 c."""
+    db = DISPATCH_MODE_DEADBAND_KW
+    if (
+        home_kw > db
+        and battery_to_grid_kw > db
+        and not (
+            grid_export_kw > DISPATCH_MODE_SOLAR_EXPORT_MIN_KW
+            and home_kw <= DISPATCH_MODE_SOLAR_SHARE * grid_export_kw
+        )
+    ):
+        return DISPATCH_MODE_EXPORT
+    if home_kw < -db and grid_to_battery_kw > max(
+        db, DISPATCH_MODE_SOLAR_SHARE * -home_kw
+    ):
+        return DISPATCH_MODE_IMPORT
+    if abs(home_kw) <= db and abs(grid_import_kw - grid_export_kw) > db:
+        return DISPATCH_MODE_HOLD
+    return DISPATCH_MODE_SELF_CONSUME
+
 
 def charge_by_period_indices(
     grid_times: list[datetime], period_hours: list[float], deadline_hour: float

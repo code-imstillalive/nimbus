@@ -2091,6 +2091,11 @@ GLOSSARY: tuple[tuple[str, str, str], ...] = (
         "kWh = capacity × SoH × SoC %.",
     ),
     (
+        "Site mode",
+        "What each period of the plan means for your site, named by what happens at the meter. Self-consume is the default: the inverter covers the house from the battery and charges it from spare solar by itself. The inverter is only told what to do when the battery sells to the grid (export), charges from the grid (import), or is kept idle while the grid supplies the house (hold).",
+        "The battery covering a 2 kW house overnight: self_consume. A 12 kW P2P block: export. A cheap-hours grid charge: import.",
+    ),
+    (
         "EPR",
         "Economic performance ratio: share of the possible saving the real day captured.",
         "(J_ref − J_ach) ÷ (J_ref − J*). 16 Oct: (2.21 + 19.96) ÷ (2.21 + 48.88) = 43.4%.",
@@ -2270,6 +2275,10 @@ SETTINGS: dict[str, tuple[str, str]] = {
     "nimbus_solver_current_dispatch_direction": (
         "What the plan has the battery doing this period.",
         "Charge, discharge, self-consume or hold.",
+    ),
+    "nimbus_solver_current_dispatch_mode": (
+        "The mode the plan means for your site this period (see Site mode in the Glossary).",
+        "self_consume (the default), export, import or hold.",
     ),
     "nimbus_solver_current_battery_kw": (
         "Planned battery power now.",
@@ -2543,7 +2552,7 @@ SETTINGS: dict[str, tuple[str, str]] = {
         "$/kWh; 0 = off.",
     ),
     "solver_period0_hysteresis": (
-        "Keeps the battery charging, holding or discharging unless a switch saves more than this, counted over as long as the new direction would last (up to 15 minutes). At most 6 switches an hour.",
+        "Keeps the site in its mode (self-consume, hold, import or export) unless a switch saves more than this, counted over as long as the new mode would last (up to 15 minutes). At most 6 switches an hour.",
         "$ over the plan; 0 = off.",
     ),
     "solver_battery_reserve_start_hour": (

@@ -2510,6 +2510,20 @@ def publish_plan(
             "dispatch_solar_export": _dispatch_solar_export(
                 float(home_net[i]), float(plan.grid_export_kw[i])
             ),
+            # Mark Purcell, 6 Dec 2026: the mode this period means for the
+            # site (export / import / hold / self_consume, the default); see
+            # solver_shared.dispatch_mode().
+            "dispatch_mode": solver_shared.dispatch_mode(
+                home_kw=float(home_net[i]),
+                grid_import_kw=float(corrected_grid_import[i]),
+                grid_export_kw=float(plan.grid_export_kw[i]),
+                grid_to_battery_kw=float(flow_decomp[i]["grid_to_battery"])
+                if flow_decomp
+                else 0.0,
+                battery_to_grid_kw=float(flow_decomp[i]["battery_to_grid"])
+                if flow_decomp
+                else 0.0,
+            ),
             "dispatch_source_a_label": dispatch_breakdown[i][1],
             "dispatch_source_a_pct": dispatch_breakdown[i][2],
             "dispatch_source_b_label": dispatch_breakdown[i][3],
@@ -2577,6 +2591,12 @@ def publish_plan(
         forecast[0]["dispatch_hold"] = False
     if forecast:
         _steady_solar_charge(forecast[0], now)
+        # Period 0's mode follows the two adjustments above: a Hold that does
+        # not pay, or a brief shortfall under a solar charge, is self-consume.
+        if forecast[0].get(
+            "dispatch_mode"
+        ) == solver_shared.DISPATCH_MODE_HOLD and not forecast[0].get("dispatch_hold"):
+            forecast[0]["dispatch_mode"] = solver_shared.DISPATCH_MODE_SELF_CONSUME
 
     # Named cost-component breakdown (2026-08-25, nimbus issue #149) --
     # see compute_cost_breakdown()'s own docstring for the full reasoning.
