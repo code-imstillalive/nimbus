@@ -280,6 +280,53 @@ def test_hysteresis_survives_a_failing_re_solve(
     )
     assert seen == [pytest.approx(prev_kw)]
 
+    # test_a_discharge_is_not_kept_while_solar_is_above_the_house
+    # 6 Dec 2026, 07:27-07:41: battery at 2.7 %, house 3.63 kW, live solar
+    # 3.79 kW. The previous plan, made on a low solar forecast, discharged
+    # 2.285 kW; the new one charges from the surplus. The pinned discharge
+    # parked the surplus as "curtailed", so it cost $0.0006 more and was
+    # kept: the battery discharged while spare solar went to the grid.
+    n = len(charging.battery_charge_kw)
+    first = np.zeros(n)
+    first[0] = 1.0
+    was_discharging = dataclasses.replace(
+        discharging,
+        battery_discharge_kw=2.285 * first,
+        battery_charge_kw=np.zeros(n),
+    )
+    solar_charge = dataclasses.replace(
+        charging,
+        battery_charge_kw=0.16 * first,
+        battery_discharge_kw=np.zeros(n),
+        grid_import_kw=np.zeros(n),
+        solar_used_kw=3.79 * first,
+        solar_curtailed_kw=np.zeros(n),
+    )
+    kept_cheaply = dataclasses.replace(
+        was_discharging, total_cost=float(solar_charge.total_cost) + 0.0006
+    )
+    seen = []
+
+    def resolve_cheap(kw):
+        seen.append(kw)
+        return kept_cheaply
+
+    out = solver_plan.period0_direction_hysteresis(
+        solar_charge, was_discharging, resolve_cheap, 0.01
+    )
+    assert out.period0_hysteresis == "solar_charge"
+    assert solver_plan._period0_net_kw(out) == pytest.approx(-0.16)
+    assert seen == []  # decided from the live numbers; no pinned re-solve
+    # A charge the plan buys from the grid is not solar's to keep: the same
+    # cheap pin is still kept (the anti-chatter the rule exists for).
+    bought = dataclasses.replace(solar_charge, grid_import_kw=3.79 * first)
+    assert (
+        solver_plan.period0_direction_hysteresis(
+            bought, was_discharging, resolve_cheap, 0.01
+        ).period0_hysteresis
+        == "kept"
+    )
+
     # test_the_crossing_instrument_measures_a_feasible_pin
     pinned = _pinned(discharging, cost_delta=0.25)
     rec = solver_plan.period0_crossing_delta(

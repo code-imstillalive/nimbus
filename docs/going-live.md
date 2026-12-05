@@ -503,7 +503,7 @@ Assistant starts, and when the arm switch changes.
    what the solar surplus carries rather than dropped, so a sunny midday
    holds a steady charge instead of flipping between charge and idle every
    few minutes (0.94.492). The plan's `period0_hysteresis` attribute says what
-   it did on each solve (`kept`, `kept_from_surplus`, `switched`, ...).
+   it did on each solve (`kept`, `kept_from_surplus`, `solar_charge`, `switched`, ...).
    **Why the dwell is in the follower at all.** The rule for a follower is that
    it only turns the plan into what the device accepts and protects hardware
    limits the plan cannot see; it does not add logic to change the outcome. The

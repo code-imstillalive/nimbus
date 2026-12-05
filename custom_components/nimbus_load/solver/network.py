@@ -1000,7 +1000,9 @@ class Plan:
     # direction out, so no pinned re-solve ran; #773), "export_floor" and
     # "grid_charge" (the pin was refused: it sold more below the export
     # floor, or bought its charge from the grid; #2066), "kept_from_surplus"
-    # (the previous charge, cut to what the solar surplus carries, kept).
+    # (the previous charge, cut to what the solar surplus carries, kept),
+    # "solar_charge" (a previous discharge not kept: the plan charges from
+    # solar above the house).
     # `period0_hysteresis_delta` is pinned minus free cost, $.
     period0_hysteresis: str = "off"
     period0_hysteresis_delta: float | None = None
