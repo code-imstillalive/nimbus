@@ -159,8 +159,12 @@ def test_a_forecast_swapped_with_its_own_band_cannot_build(
     # test_midnight_credits_only_with_p2p_blocks (a tester, 29 Nov 2026): with no P2P
     # block, stored energy is valued at the horizon's end only. A credit at every
     # midnight paid for energy merely held through it, so the plan skipped 15.6 c
-    # hours before midnight to sell at 12.4 c after it. With a block configured the
-    # midnight checkpoints stay (the 22 Aug 2026 window-close case they were built for).
+    # hours before midnight to sell at 12.4 c after it.
+    # test_stored_energy_is_valued_when_the_next_block_opens (a tester, 4 Dec 2026):
+    # with blocks it did the same (skipped 13.2 c at 21:00, sold at 12.2 c at 01:00).
+    # What the checkpoint protects (22 Aug 2026) is energy for the next block, so it
+    # sits where that block opens: selling at 21:00 or at 01:00 leaves the same for
+    # it, and the plan takes the better price. No midnight checkpoint at all.
     late = NOW.replace(hour=22)
     crossing = _inputs(
         now=late, grid_times=[late + timedelta(minutes=30 * i) for i in range(N)]
@@ -176,7 +180,74 @@ def test_a_forecast_swapped_with_its_own_band_cannot_build(
         },
         **crossing,
     )
-    assert blocked.all_batteries[0].terminal_value_period_indices == [3, N - 1]
+    assert blocked.all_batteries[0].terminal_value_period_indices == [N - 1]
+    afternoon = NOW.replace(hour=15)
+    opening = solver_plan.assemble_and_solve_plan(
+        {
+            **CFG,
+            "solver_p2p_block_1_rate_kw": 5.0,
+            "solver_p2p_block_1_start_hour": 17.0,
+            "solver_p2p_block_1_end_hour": 20.0,
+            "solver_p2p_block_2_rate_kw": 3.0,
+            "solver_p2p_block_2_start_hour": 20.0,
+            "solver_p2p_block_2_end_hour": 24.0,
+        },
+        **_inputs(
+            now=afternoon,
+            grid_times=[afternoon + timedelta(minutes=30 * i) for i in range(N)],
+        ),
+    )
+    # 15:00..18:30: the 17:00 opening falls after period 3 (16:30-17:00); 20:00 is the
+    # same evening's second block, not a new opening
+    assert opening.all_batteries[0].terminal_value_period_indices == [3, N - 1]
+    # a spike before the block opens (a reviewer, 5 Dec 2026): from a full battery the plan
+    # sells into it everything above what the 17:00 block needs, so the opening credit does
+    # not hold back energy a clear spike pays for. (A spike only a few cents above the rest
+    # of the evening can still lose to the credit: raised on the review, not settled here.)
+    spike_now = NOW.replace(month=12, day=5, hour=15)
+    n = 16
+    spike_exp = [0.10] * n
+    spike_exp[1] = spike_exp[2] = 0.30  # 15:30-16:30
+    spike_exp[10:] = [0.15] * (n - 10)  # 20:00 on
+
+    class Full(Envelope):
+        initial_soc_kwh = 38.0
+
+    flat = {"solar": [0.0] * n, "load": [0.5] * n}
+    spike_plan = solver_plan.assemble_and_solve_plan(
+        {
+            **CFG,
+            "solver_risk_aversion": 0.0,
+            "solver_import_price_risk_aversion": 0.0,
+            "solver_export_price_risk_aversion": 0.0,
+            "solver_p2p_block_1_rate_kw": 5.0,
+            "solver_p2p_block_1_start_hour": 17.0,
+            "solver_p2p_block_1_end_hour": 20.0,
+        },
+        **_inputs(
+            envelope=Full,
+            now=spike_now,
+            grid_times=[spike_now + timedelta(minutes=30 * i) for i in range(n)],
+            period_hours_arr=[0.5] * n,
+            n_periods=n,
+            discharge_cost_arr=[0.01] * n,
+            import_price=[0.30] * n,
+            export_price=spike_exp,
+            import_price_upper=[0.35] * n,
+            export_price_lower=[x * 0.9 for x in spike_exp],
+            export_bonus_price=[0.0] * n,
+            solar_kw=flat["solar"],
+            solar_lower_kw=flat["solar"],
+            solar_upper_kw=flat["solar"],
+            load_kw=flat["load"],
+            load_lower_kw=[0.4] * n,
+            load_upper_kw=[0.6] * n,
+        ),
+    ).plan
+    sold = float(np.sum(np.asarray(spike_plan.grid_export_kw)[1:3]) * 0.5)
+    assert sold == pytest.approx(13.3, abs=0.2)
+    # what is left at 16:30 is the block's 15 kWh, the house to 20:00 and the floor
+    assert spike_plan.battery_soc_kwh[3] == pytest.approx(22.9, abs=0.2)
 
     # test_a_previous_first_period_the_reserve_forbids_is_named_and_changes_nothing: Half a kWh above the floor, cheap import now: the solve charges. The
     caplog.clear()
