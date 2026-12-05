@@ -260,6 +260,10 @@ try:
 except ImportError:  # pragma: no cover - standalone/cron path
     import flex_telemetry  # type: ignore[no-redef]
 try:
+    from . import curtailment
+except ImportError:  # pragma: no cover - standalone/cron path
+    import curtailment  # type: ignore[no-redef]
+try:
     from . import solver_shared
 except ImportError:  # pragma: no cover - standalone/cron path
     import solver_shared  # type: ignore[no-redef]
@@ -1314,6 +1318,32 @@ DISPATCH_SOLAR_EXPORT_MIN_KW = 0.5
 # The discharge deadband for the export rule (Mark Purcell, #2633: its own name,
 # though the same 0.05 kW as the charge side).
 DISPATCH_SOLAR_EXPORT_BATTERY_KW = 0.05
+
+
+def curtailment_target(
+    cfg: dict, plan: network.Plan, row0: dict, *, max_charge_kw: float | None = None
+) -> dict[str, Any]:
+    """Period 0's curtailment target (`curtailment.target`), from the plan's
+    own published first row, with why the plan is holding solar back."""
+    sw = _solver_writer()
+    out = curtailment.target(
+        curtailment.from_cfg(cfg),
+        curtailment_kw=float(row0.get("flow_pv_to_curtailment_kw") or 0.0),
+        grid_export_kw=float(row0.get("grid_export_kw") or 0.0),
+        solar_used_kw=float(plan.solar_used_kw[0]) if len(plan.solar_used_kw) else 0.0,
+    )
+    out["reason"] = None
+    if out["state"] == curtailment.STATE_LIMIT:
+        price = row0.get("export_price_effective", row0.get("export_price"))
+        out["reason"] = curtailment.reason(
+            export_price=None if price is None else float(price),
+            export_floor=max(0.0, sw._cfg_num(cfg, "solver_export_floor_price", 0.0)),
+            soc_pct=row0.get("soc_pct"),
+            max_soc_pct=sw._cfg_num(cfg, "solver_battery_max_soc_percent", 100.0),
+            battery_charge_kw=max(0.0, -float(row0.get("battery_kw") or 0.0)),
+            max_charge_kw=max_charge_kw,
+        )
+    return out
 
 
 def _dispatch_solar_export(battery_kw: float, grid_export_kw: float) -> bool:
@@ -2722,6 +2752,12 @@ def publish_plan(
         [b["name"] for b in _diag_757_battery_forecast],
         id(plan),
     )
+    _curtailment = curtailment_target(
+        cfg,
+        plan,
+        forecast[0] if forecast else {},
+        max_charge_kw=max_charge_kw,
+    )
     # nimbus #2684: beside the payload, not in it (see set_publish_extras).
     _live, _diagnostics = shadow_price_breakdown(plan)
     solver_shared.set_publish_extras(ENTITY_ID, live=_live, diagnostics=_diagnostics)
@@ -2757,6 +2793,14 @@ def publish_plan(
             # nimbus #1654: what the period-0 direction hysteresis did.
             "period0_hysteresis": getattr(plan, "period0_hysteresis", "off"),
             "period0_hysteresis_delta": getattr(plan, "period0_hysteresis_delta", None),
+            # Curtailment (curtailment.py): period 0's target for the control
+            # this install plugged in. `planned_export_limit_kw` is None for
+            # "unlimited"; `curtailment` carries the same in the control's
+            # own unit, for a dispatcher to apply.
+            "curtailment_state": _curtailment["state"],
+            "planned_export_limit_kw": _curtailment["planned_export_limit_kw"],
+            "planned_curtailment_kw": _curtailment["planned_curtailment_kw"],
+            "curtailment": _curtailment,
             # nimbus #2573: the home battery's own planned power now (+
             # discharge, - charge). The state stays the fleet total; a
             # dispatcher driving the house inverter follows this one. On a

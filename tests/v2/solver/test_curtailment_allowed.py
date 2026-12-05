@@ -17,7 +17,13 @@ import dataclasses
 
 import numpy as np
 from solver import network
-from solver.elements import BatteryConfig, GridConfig, LoadConfig, PeriodGrid, SolarConfig
+from solver.elements import (
+    BatteryConfig,
+    GridConfig,
+    LoadConfig,
+    PeriodGrid,
+    SolarConfig,
+)
 from solver.network import build_plan
 
 TOL = 1e-6
@@ -97,10 +103,13 @@ def test_a_site_that_cannot_curtail_never_plans_to(subtests):
         assert np.allclose(plan.battery_charge_kw, 0.0, atol=TOL)
         assert np.allclose(plan.battery_discharge_kw, 0.0, atol=TOL)
         # 3 kW for 4 hours at (5 c + the margin), apart from the energy's cost.
-        assert abs(
-            plan.solar_held_back_penalty_cost
-            - 12.0 * (0.05 + network.SOLAR_HELD_BACK_MARGIN)
-        ) < 1e-6
+        assert (
+            abs(
+                plan.solar_held_back_penalty_cost
+                - 12.0 * (0.05 + network.SOLAR_HELD_BACK_MARGIN)
+            )
+            < 1e-6
+        )
 
     with subtests.test("no control: a kept discharge shows the export it causes"):
         # A one-minute period 0 with the battery nearly empty and the sun 5 kW

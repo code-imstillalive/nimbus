@@ -147,6 +147,9 @@ from .const import (
     CONF_SOLVER_CHARGE_COST,
     CONF_SOLVER_CHARGE_POWER_AT_FULL_PERCENT,
     CONF_SOLVER_CHARGE_TAPER_START_PERCENT,
+    CONF_SOLVER_CURTAILMENT_CONTROL_ENTITY,
+    CONF_SOLVER_CURTAILMENT_ENABLE_ENTITY,
+    CONF_SOLVER_CURTAILMENT_RATED_KW,
     CONF_SOLVER_DEGRADATION_COST_PER_KWH,
     CONF_SOLVER_DISCHARGE_COST,
     CONF_SOLVER_DISPATCH_ARM_SWITCH,
@@ -394,6 +397,11 @@ _SOLVER_ALL_KEYS = _SOLVER_REQUIRED_KEYS + (
     CONF_SOLVER_DISPATCH_MODE_SELECT,
     CONF_SOLVER_WHOLE_HOUSE_CROSS_CHECK_SENSOR,
     CONF_SOLVER_SOLAR_POWER_SENSOR,
+    # Curtailment control (curtailment.py): saved by the wizard's Sources
+    # step, read by the solve to decide whether the plan may curtail.
+    CONF_SOLVER_CURTAILMENT_CONTROL_ENTITY,
+    CONF_SOLVER_CURTAILMENT_ENABLE_ENTITY,
+    CONF_SOLVER_CURTAILMENT_RATED_KW,
     CONF_SOLVER_WEATHER_FORECAST_SENSOR,
     CONF_SOLVER_BATTERY_POWER_SENSOR,
     CONF_SOLVER_BATTERY_POWER_POSITIVE_IS_CHARGE,
@@ -3924,7 +3932,7 @@ class _NimbusSolverPushSensor(SensorEntity, RestoreEntity):
         """
         try:
             last = await self.async_get_last_state()
-        except Exception:  # noqa: BLE001 - a restore must never block setup
+        except Exception:
             return
         if last is None or last.state in (None, "", "unknown", "unavailable"):
             return

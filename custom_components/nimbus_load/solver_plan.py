@@ -97,7 +97,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 try:
-    from . import solver_shared
+    from . import curtailment, solver_shared
     from .solver import elements, lp, network, pin_blockers, stochastic_dispatch
     from .solver_inputs import extra_batteries as extra_batteries_inputs
     from .solver_inputs.battery_soc import SocEnvelope, resolve_overnight_need
@@ -109,6 +109,7 @@ try:
         fetch_p2p_fixed_export_kw,
     )
 except ImportError:  # pragma: no cover - standalone/cron path
+    import curtailment  # type: ignore[no-redef]
     import solver_shared  # type: ignore[no-redef]
     from solver import (  # type: ignore[no-redef]
         elements,
@@ -1868,6 +1869,9 @@ def assemble_and_solve_plan(
         p90_kw=np.array(solar_p90_kw)
         if solar_p10_kw is not None and solar_p90_kw is not None
         else None,
+        # Only a site with a curtailment control plugged in, and reachable
+        # now, can hold solar back (curtailment.py).
+        curtailment_allowed=curtailment.allowed(cfg),
     )
     loads = [
         elements.LoadConfig(

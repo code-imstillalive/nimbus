@@ -1286,6 +1286,17 @@ CONF_SOLVER_WHOLE_HOUSE_CROSS_CHECK_SENSOR: Final = (
 # forecast, whenever it's configured).
 CONF_SOLVER_SOLAR_POWER_SENSOR: Final = "solver_solar_power_sensor"
 CONF_SOLVER_BATTERY_POWER_SENSOR: Final = "solver_battery_power_sensor"
+# Curtailment control (curtailment.py): the one entity an install plugs in to
+# hold solar back. Any integration's: a number in kW or W (an export limit), a
+# number in % (a power limit, of the rated output below), or a switch (on
+# stops export). Blank means this site cannot curtail, and the plan then
+# never plans to (SolarConfig.curtailment_allowed). The optional second
+# entity is an on/off that enables the limit, for inverters that have one
+# beside the number. Nothing is written by Nimbus itself: the target is
+# published (sensor.nimbus_solver_curtailment) and a dispatcher applies it.
+CONF_SOLVER_CURTAILMENT_CONTROL_ENTITY: Final = "solver_curtailment_control_entity"
+CONF_SOLVER_CURTAILMENT_ENABLE_ENTITY: Final = "solver_curtailment_enable_entity"
+CONF_SOLVER_CURTAILMENT_RATED_KW: Final = "solver_curtailment_rated_kw"
 # Real, confirmed-live bug found by Mark Purcell (issue #299, 2026-08-31):
 # compute_daily_quality_report() treats CONF_SOLVER_BATTERY_POWER_SENSOR's
 # raw history as already following this project's own established sign

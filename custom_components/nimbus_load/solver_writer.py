@@ -192,6 +192,12 @@ try:
 except ImportError:
     import household_modes  # type: ignore[no-redef]
 
+# Curtailment control: read once per solve. Same dual-mode import.
+try:
+    from . import curtailment
+except ImportError:
+    import curtailment  # type: ignore[no-redef]
+
 # nimbus issue #495 (Signals 6/7 of #489): the nem-flex-telemetry
 # schema-v2.0 record shape. Pure stdlib, no HA and no other Nimbus
 # module -- see that module's own docstring for the three measurement
@@ -3023,6 +3029,9 @@ def _settings_phase() -> _Settings:
     # been configured yet -- see solver_shared.fetch_solver_config()'s own docstring
     # for the full "installable by anyone" context this closes.
     cfg = solver_shared.fetch_solver_config()
+    # Curtailment control: read once here, kept with the settings, so the
+    # plan (may it curtail?) and its publication (the limit to send) agree.
+    curtailment.attach(cfg, solver_shared.ha_get)
     # nimbus issue #485: household-mode presets, applied to `cfg`
     # ITSELF and here rather than at each consumer -- the battery and
     # solver levers are read at 3-4 independent `_cfg_num(cfg, ...)`

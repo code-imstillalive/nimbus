@@ -65,6 +65,7 @@ from homeassistant.config_entries import OptionsFlowWithConfigEntry
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
+from .. import curtailment
 from ..const import (
     ATTR_SIGNAL_ROLE,
     ATTR_SUBENTRY_TYPE,
@@ -85,6 +86,9 @@ from ..const import (
     CONF_SOLVER_BATTERY_POWER_POSITIVE_IS_CHARGE,
     CONF_SOLVER_BATTERY_POWER_SENSOR,
     CONF_SOLVER_BATTERY_SOC_SENSOR,
+    CONF_SOLVER_CURTAILMENT_CONTROL_ENTITY,
+    CONF_SOLVER_CURTAILMENT_ENABLE_ENTITY,
+    CONF_SOLVER_CURTAILMENT_RATED_KW,
     CONF_SOLVER_DISPATCH_ARM_SWITCH,
     CONF_SOLVER_DISPATCH_MODE_SELECT,
     CONF_SOLVER_ENVELOPE_EXPORT_LIMIT_ENTITY,
@@ -173,6 +177,56 @@ _GRID_VISIBLE_PRICE_FIELDS = frozenset(
 from ..pricing_autodetect import apply_pricing_suggestions, pricing_suggestions
 
 _LOGGER = logging.getLogger(__name__)
+
+
+# Curtailment control stays in view on the Sources step: plugging one in is a
+# real decision (it is what lets the plan curtail at all), not a refinement.
+_SOURCES_VISIBLE_FIELDS = ("solver_curtailment_control_entity",)
+
+
+async def _curtailment_suggestions(hass: Any) -> str:
+    """The limit controls the site's solar inverter integrations expose, as
+    the Sources step's own text. The same integrations Find my panels uses
+    (the Energy dashboard's solar sources, else whichever report per-array
+    power); judged by unit and domain in `curtailment.suggest_controls`.
+    Nimbus suggests, the user picks: nothing is filled in."""
+    from homeassistant.helpers import entity_registry as er
+
+    from .solar_forecaster_steps import inverters_found, solar_platforms
+
+    try:
+        traced = await solar_platforms(hass)
+        platforms = traced or {i["platform"] for i in inverters_found(hass, traced)}
+        rows = []
+        for entry in er.async_get(hass).entities.values():
+            if entry.disabled_by or entry.platform not in platforms:
+                continue
+            state = hass.states.get(entry.entity_id)
+            attrs = state.attributes if state is not None else {}
+            rows.append(
+                {
+                    "entity_id": entry.entity_id,
+                    "platform": entry.platform,
+                    "unit": attrs.get("unit_of_measurement")
+                    or entry.unit_of_measurement,
+                    "name": attrs.get("friendly_name")
+                    or entry.name
+                    or entry.original_name,
+                }
+            )
+        found = curtailment.suggest_controls(rows, platforms)
+    except Exception:
+        _LOGGER.debug("Curtailment control suggestions failed", exc_info=True)
+        found = []
+    if not found:
+        return (
+            "Nimbus found no limit control on your solar inverter "
+            "integrations; pick any entity that limits your export."
+        )
+    return "Nimbus found these on your solar inverter integrations: " + "; ".join(
+        f"{c['name']} (`{c['entity_id']}`, {curtailment.KIND_LABELS[c['kind']]})"
+        for c in found
+    )
 
 
 def _at_least_solver_horizon(value: Any) -> int:
@@ -736,6 +790,44 @@ def _solver_sources_schema(
                     "suggested_value": defaults.get(CONF_SOLVER_BATTERY_POWER_SENSOR)
                 },
             ): _entity(),
+            # Curtailment control (curtailment.py, const.py): any
+            # integration's limit number or switch. Never pre-filled from a
+            # suggestion: plugging one in changes what the plan may do, so
+            # the household picks it. Blank = this site cannot curtail.
+            vol.Optional(
+                CONF_SOLVER_CURTAILMENT_CONTROL_ENTITY,
+                description={
+                    "suggested_value": defaults.get(
+                        CONF_SOLVER_CURTAILMENT_CONTROL_ENTITY
+                    )
+                },
+            ): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain=list(curtailment.CONTROL_DOMAINS))
+            ),
+            vol.Optional(
+                CONF_SOLVER_CURTAILMENT_ENABLE_ENTITY,
+                description={
+                    "suggested_value": defaults.get(
+                        CONF_SOLVER_CURTAILMENT_ENABLE_ENTITY
+                    )
+                },
+            ): selector.EntitySelector(
+                selector.EntitySelectorConfig(domain=list(curtailment.ENABLE_DOMAINS))
+            ),
+            vol.Optional(
+                CONF_SOLVER_CURTAILMENT_RATED_KW,
+                description={
+                    "suggested_value": defaults.get(CONF_SOLVER_CURTAILMENT_RATED_KW)
+                },
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=0,
+                    max=1000,
+                    step=0.1,
+                    unit_of_measurement="kW",
+                    mode=selector.NumberSelectorMode.BOX,
+                )
+            ),
             # Real bug fix (Mark Purcell, issue #299, 2026-08-31) -- see
             # this field's own comment in const.py for the full "SigEnergy
             # reports the opposite battery-power sign" story. Off (the
@@ -905,7 +997,7 @@ def _discover_nimbus_load_forecast_candidates(
                     SIGNAL_ROLE_GRID,
                 ):
                     single.append(state.entity_id)
-    except Exception:  # noqa: BLE001 -- see docstring: a discovery failure must degrade to "no restriction", never break the wizard
+    except Exception:
         return [], []
     return single, summable
 
@@ -973,7 +1065,7 @@ def _type_safe_entity_suggestions(hass: Any) -> dict[str, str]:
             suggestions[CONF_HUMIDITY_SENSOR] = candidates["humidity"][0]
         if len(candidates["battery"]) == 1:
             suggestions[CONF_SOLVER_BATTERY_SOC_SENSOR] = candidates["battery"][0]
-    except Exception:  # noqa: BLE001 -- see docstring: a discovery failure must degrade to "no suggestion", never break the wizard
+    except Exception:
         return {}
     return suggestions
 
@@ -1030,7 +1122,7 @@ async def _energy_dashboard_solver_source_suggestions(hass: Any) -> dict[str, st
         # per source), not as flow_from / flow_to lists; normalised so the
         # loop below reads both.
         sources = energy_sources(manager.data)
-    except Exception:  # noqa: BLE001 -- see docstring: no Energy Dashboard, an older HA, or any unexpected shape must mean "an unfilled form", never a broken wizard step
+    except Exception:
         return {}
 
     def _numeric_entity(entity_id: object) -> str | None:
@@ -1255,7 +1347,7 @@ async def _energy_dashboard_switchboard_suggestions(hass: Any) -> dict[str, str]
                     suggestions.setdefault(
                         CONF_SWITCHBOARD_BATTERY_CHARGE_DAILY_SENSOR, charge_candidate
                     )
-    except Exception:  # noqa: BLE001 -- see docstring: an Energy Dashboard read failure must never break the wizard, only skip the suggestion
+    except Exception:
         return {}
     return suggestions
 
@@ -1349,6 +1441,9 @@ _SOLVER_WIZARD_SCHEMA_KEYS = (
     CONF_SOLVER_SOLAR_POWER_SENSOR,
     CONF_SOLVER_BATTERY_POWER_SENSOR,
     CONF_SOLVER_BATTERY_POWER_POSITIVE_IS_CHARGE,
+    CONF_SOLVER_CURTAILMENT_CONTROL_ENTITY,
+    CONF_SOLVER_CURTAILMENT_ENABLE_ENTITY,
+    CONF_SOLVER_CURTAILMENT_RATED_KW,
     CONF_SOLVER_P2P_SETTLEMENT_HISTORY_SENSOR,
     CONF_SOLVER_PRICE_FORECAST_ARRAY_SENSOR,
     CONF_SOLVER_AEMO_FORECAST_SENSOR,
@@ -1637,7 +1732,7 @@ class NimbusHubOptionsFlow(
                             + "\n\nTo undo one, clear it in Solver settings.",
                         },
                     )
-                except Exception:  # noqa: BLE001, S110 -- a notification must never block the save it describes
+                except Exception:
                     pass
             return self.async_create_entry(title="", data=merged)
         listed = "\n".join(
@@ -1995,7 +2090,9 @@ class NimbusHubOptionsFlow(
         if user_input is not None:
             errors = missing_entity_errors(
                 self.hass,
-                _collapse_optionals_into_advanced(_solver_sources_schema({})),
+                _collapse_optionals_into_advanced(
+                    _solver_sources_schema({}), keep_visible=_SOURCES_VISIBLE_FIELDS
+                ),
                 user_input,
             )
         if user_input is not None and not errors:
@@ -2004,7 +2101,9 @@ class NimbusHubOptionsFlow(
             # would make it iterate top-level keys that are now nested and
             # clear nothing.
             self._absorb_step(
-                _collapse_optionals_into_advanced(_solver_sources_schema({})),
+                _collapse_optionals_into_advanced(
+                    _solver_sources_schema({}), keep_visible=_SOURCES_VISIBLE_FIELDS
+                ),
                 user_input,
             )
             assert self._solver_data is not None  # seeded by _absorb_step
@@ -2033,7 +2132,7 @@ class NimbusHubOptionsFlow(
                     "dismiss",
                     {"notification_id": "nimbus_setup_incomplete"},
                 )
-            except Exception:  # noqa: BLE001, S110 -- see comment above: dismissing a notification must never block a real save; nothing to log or react to beyond that
+            except Exception:
                 pass
             if self._pending_live_numbers():
                 await live_numbers.async_apply(
@@ -2068,6 +2167,10 @@ class NimbusHubOptionsFlow(
                     dict(self.config_entry.options),
                     single_candidates,
                     summable_candidates,
-                )
+                ),
+                keep_visible=_SOURCES_VISIBLE_FIELDS,
             ),
+            description_placeholders={
+                "curtailment_controls": await _curtailment_suggestions(self.hass)
+            },
         )
