@@ -8,7 +8,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
-- **Curtailed solar no longer reads as cloud.** While the inverters are held back (a full battery and a negative export price, say) the panels' output shows the limit, not the sky. On a tester's clear day that pulled the live correction to 0.42 and the rest of the day's forecast down with it. Where Settings has a curtailment sensor, the minutes it is on now count towards neither the live correction nor the solar forecaster's training (and so its scoreboard); today's "made so far" still counts what the panels made (Forgejo nimbus-issues #15).
+- **Curtailed solar no longer reads as cloud.** While the inverters are held back (a full battery and a negative export price, say) the panels' output shows the limit, not the sky. On a tester's clear day that pulled the live correction to 0.42 and the rest of the day's forecast down with it. Where Settings has a curtailment sensor, the minutes it is on now count towards neither the live correction nor the solar forecaster's training (and so its scoreboard); today's "made so far" still counts what the panels made (Forgejo nimbus-issues #15). The setting now also takes a numeric export or output limit in percent (curtailing while it is under 100), and is called "Curtailment signal". A signal that never turns off, or is on for over 90 % of daylight, is ignored as not live, and the solar forecast sensor's `curtailment` attribute says so. Only the recorder's last 10 days carry the signal, so older training days keep any curtailed output in them.
 
 ## [0.130.0] - 2026-12-05
 

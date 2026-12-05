@@ -308,6 +308,58 @@ def low_priority() -> None:
         pass
 
 
+CURTAILMENT_MAX_DAYLIGHT_SHARE = (
+    0.9  # on for more of daylight than this: not a live signal
+)
+
+
+def curtailing(state: str | None) -> bool:
+    """Whether one state of the install's curtailment entity means "held back now".
+
+    An on/off entity is curtailing while "on". A numeric one is read as an export or output
+    limit in percent: curtailing while under 100. Everything else ("off", "unavailable",
+    "unknown", a missing state) counts as not curtailing, so a sensor that drops out leaves
+    the output used as it is rather than thrown away."""
+    if state is None:
+        return False
+    if state == "on":
+        return True
+    try:
+        value = float(state)
+    except (TypeError, ValueError):
+        return False
+    return value < 100.0
+
+
+def curtailment_not_live(
+    points: list[tuple[float, bool]], grid, lat: float, lon: float
+) -> str | None:
+    """Why the curtailment entity is not a live signal over `grid`, or None when it is.
+
+    It is not live when it never turns off over the time it reports, or when it is on for more
+    than CURTAILMENT_MAX_DAYLIGHT_SHARE of the daylight 5-minute slots it covers (a stuck
+    switch, or an entity that is really a setting): either would leave nothing to learn from
+    or correct with. Only slots from its first reported change on are judged."""
+    if not points:
+        return None
+    if all(on for _, on in points):
+        return "it never turns off"
+    grid = np.asarray(grid, dtype=float)
+    grid = grid[grid + SLOT_S > min(p[0] for p in points)]
+    if not len(grid):
+        return None
+    from .physics import sun_position
+
+    zen, _ = sun_position(grid + SLOT_S / 2, lat, lon)
+    day = np.asarray(zen) < 90.0
+    if not day.any():
+        return None
+    share = float(curtailed_slots(points, grid)[day].mean())
+    if share > CURTAILMENT_MAX_DAYLIGHT_SHARE:
+        return f"it is on for {share:.0%} of daylight"
+    return None
+
+
 def curtailed_slots(points: list[tuple[float, bool]], grid) -> np.ndarray:
     """The 5-minute slots (labelled by their start) during any part of which the install's
     curtailment sensor was on. `points` are its state changes, (utc seconds, on)."""

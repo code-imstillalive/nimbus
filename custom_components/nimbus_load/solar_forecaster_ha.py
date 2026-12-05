@@ -287,6 +287,9 @@ class Status:
     trained_at: str | None = None
     score: dict[str, Any] = field(default_factory=dict)
     arrays: list[dict[str, Any]] = field(default_factory=list)
+    # the curtailment entity: "" when none is set, "used", or "ignored: <why>" when it is not
+    # a live signal (runner.curtailment_not_live)
+    curtailment: str = ""
 
 
 class SolarForecasterRuntime:
@@ -327,6 +330,8 @@ class SolarForecasterRuntime:
         # {name: {days ahead: [entity ids]}}: the card reads their live totals for the days table
         self.yardstick_entities: dict[str, dict[str, list[str]]] = {}
         self.status = Status(arrays=[self._array_view(a) for a in self.arrays])
+        # whether the curtailment entity is a live signal: None until judged
+        self._curtailment_live: bool | None = None
         self._unsubs: list = []
         self._busy = asyncio.Lock()
         self._task: asyncio.Task | None = None
@@ -1010,8 +1015,10 @@ class SolarForecasterRuntime:
                 minimal_response=False,
                 significant_changes_only=False,
             )
+            # runner.curtailing: "on", or a numeric limit under 100 %; "off", "unavailable"
+            # and "unknown" count as not curtailing (the output is then used as it is)
             return [
-                (s.last_changed.timestamp(), s.state == "on")
+                (s.last_changed.timestamp(), runner.curtailing(s.state))
                 for s in states.get(eid, [])
             ]
 
@@ -1020,6 +1027,32 @@ class SolarForecasterRuntime:
         except Exception as err:  # noqa: BLE001 -- without it, the output is used as it is
             _LOGGER.debug("Nimbus solar forecaster: curtailment not read (%s)", err)
             return []
+
+    async def _async_live_curtailment(
+        self, start: dt.datetime, end: dt.datetime, grid
+    ) -> list[tuple[float, bool]]:
+        """The curtailment changes over [start, end) when the entity is a live signal over
+        `grid`, else none. The verdict is kept (the live correction uses it) and shown on the
+        sensor as `curtailment`."""
+        if not self.entry.options.get(CONF_CURTAILMENT_SENSOR):
+            self._curtailment_live = False
+            self.status.curtailment = ""
+            return []
+        points = await self._async_curtailed(start, end)
+        why = await self.hass.async_add_executor_job(
+            runner.curtailment_not_live, points, grid, self.site.lat, self.site.lon
+        )
+        self._curtailment_live = why is None
+        if why is None:
+            self.status.curtailment = "used"
+            return points
+        self.status.curtailment = f"ignored: {why}, so it is not a live signal"
+        _LOGGER.info(
+            "Nimbus solar forecaster: curtailment entity %s ignored (%s)",
+            self.entry.options.get(CONF_CURTAILMENT_SENSOR),
+            why,
+        )
+        return []
 
     async def _async_train(self) -> None:
         async with self._busy:
@@ -1038,7 +1071,7 @@ class SolarForecasterRuntime:
                     a.tilt = a.azimuth = None
             try:
                 grid, measured = await self._async_measured(start, end)
-                curtailed = await self._async_curtailed(start, end)
+                curtailed = await self._async_live_curtailment(start, end, grid)
                 trained, site_new, arrays_new = await run_heavy(
                     self.hass,
                     runner.train_job,
@@ -1110,7 +1143,20 @@ class SolarForecasterRuntime:
                     recent = (t, total)
             # minutes the inverters were held back show the limit, not the sky: they don't
             # correct the forecast (today's output so far still counts them)
-            curtailed = await self._async_curtailed(now - dt.timedelta(minutes=40), now)
+            if (
+                self._curtailment_live is None
+            ):  # not judged yet: the recorder's last days
+                since = now - dt.timedelta(days=RAW_HISTORY_DAYS)
+                await self._async_live_curtailment(
+                    since,
+                    now,
+                    np.arange(since.timestamp(), now.timestamp(), runner.SLOT_S),
+                )
+            curtailed = (
+                await self._async_curtailed(now - dt.timedelta(minutes=40), now)
+                if self._curtailment_live
+                else []
+            )
             fc = await self.hass.async_add_executor_job(
                 functools.partial(
                     runner.forecast,
@@ -1247,6 +1293,8 @@ class SolarForecasterRuntime:
             "arrays": self.status.arrays,
             "weather_runs": self.status.weather_runs,
             "weather_failing_since": self.status.weather_failing_since,
+            # the curtailment entity: "" (none set), "used", or "ignored: <why>"
+            "curtailment": self.status.curtailment,
             "attribution": "; ".join(sp.attribution for sp in sources.SPECS.values()),
         }
 

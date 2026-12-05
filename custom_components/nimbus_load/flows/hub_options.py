@@ -267,15 +267,20 @@ def _forecaster_schema(defaults: dict[str, Any]) -> vol.Schema:
                     domain=["input_datetime", "datetime", "sensor"]
                 )
             ),
-            # Optional -- HAEO's own solar-curtailment status entity
-            # (switch.solar_curtailment on the real system this was built
-            # against). Domain is deliberately "switch", not "sensor" --
-            # this is a genuinely different entity type than every other
-            # field on this form.
+            # Optional -- a real, measured curtailment signal: an on/off
+            # entity that is on while the inverters are held back, or a
+            # numeric export/output limit in percent (curtailing while it is
+            # under 100). The solar forecaster ignores it, and says so, when
+            # it never turns off or is on for nearly all daylight
+            # (solar_forecaster.runner.curtailment_not_live).
             vol.Optional(
                 CONF_CURTAILMENT_SENSOR,
                 description={"suggested_value": defaults.get(CONF_CURTAILMENT_SENSOR)},
-            ): selector.EntitySelector(selector.EntitySelectorConfig(domain="switch")),
+            ): selector.EntitySelector(
+                selector.EntitySelectorConfig(
+                    domain=["switch", "binary_sensor", "input_boolean", "sensor"]
+                )
+            ),
             # Optional -- REAL MEASURED power sensors only (this
             # household's own Modbus/inverter readings), never an
             # optimizer's own plan/forecast entity. Point these at
