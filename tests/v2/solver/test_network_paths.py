@@ -367,7 +367,6 @@ def test_a_circuit_naming_an_unknown_load_is_refused_by_name():
     # can fund is delivered exactly, as before.
     hb, hn = np.full(36, 5 / 60), np.full(12, 0.5)
     sb_hours = np.concatenate([hb, hn])
-    sb_n = len(sb_hours)
     sell_block = np.round(0.14 + 0.05 * np.sin(np.linspace(0.0, 5.0, 36)), 4)
     sell_block[[1, 2, 5, 6]] = [0.085, 0.09, 0.08, 0.095]
     sb_sell = np.concatenate([sell_block, np.full(12, 0.10)])

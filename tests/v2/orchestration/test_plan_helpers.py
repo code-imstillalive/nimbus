@@ -808,6 +808,46 @@ def test_hysteresis_survives_a_failing_re_solve(
     # `dispatch_hold` is left as the plan set it until this is switched on.
     assert solver_plan.solver_shared.HOLD_CHECK_ACTS is False
 
+    # test_a_short_block_is_published: a tester, 5 Dec 2026. The plan sensor
+    # says how many kWh the first short block is short and from when, and
+    # each short row carries its own kW; nothing on a plan whose blocks are met.
+    from solver_publish import p2p_block_short
+
+    def _rows(n):
+        return [{"time": f"2026-12-05T21:{5 * i:02d}:00+10:00"} for i in range(n)]
+
+    met = SimpleNamespace(
+        p2p_block_short_kw=np.zeros(4),
+        p2p_block_short_mode=np.zeros(4, dtype=bool),
+        periods=SimpleNamespace(hours=np.full(4, 5 / 60)),
+    )
+    rows = _rows(4)
+    assert p2p_block_short(met, rows) == {
+        "p2p_block_short_kwh": 0.0,
+        "p2p_block_short_from": None,
+    }
+    assert all("p2p_block_short_kw" not in r for r in rows)
+    assert p2p_block_short(SimpleNamespace(), _rows(2))["p2p_block_short_kwh"] == 0.0
+    # Two blocks short: the first is the one reported (12 kW, then 6 of 12 kW
+    # for 5 minutes each, then nothing).
+    two = SimpleNamespace(
+        p2p_block_short_kw=np.array([0.0, 6.0, 12.0, 0.0, 12.0, 12.0]),
+        p2p_block_short_mode=np.array([True, True, True, False, True, True]),
+        periods=SimpleNamespace(hours=np.full(6, 5 / 60)),
+    )
+    rows = _rows(6)
+    said = p2p_block_short(two, rows)
+    assert said["p2p_block_short_kwh"] == pytest.approx(1.5)
+    assert said["p2p_block_short_from"] == rows[1]["time"]
+    assert [r.get("p2p_block_short_kw") for r in rows] == [
+        None,
+        6.0,
+        12.0,
+        None,
+        12.0,
+        12.0,
+    ]
+
 
 def _period0_holds_and_imports(plan) -> bool:
     """Period 0 holds the battery idle while the grid imports."""

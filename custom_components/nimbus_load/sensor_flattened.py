@@ -279,6 +279,19 @@ def enabled_by_default(spec: FlattenedAttrSpec) -> bool:
 #     component scalars below)
 
 FLATTENED_ATTRS: tuple[FlattenedAttrSpec, ...] = (
+    FlattenedAttrSpec(
+        # A tester, 5 Dec 2026: how many kWh the plan falls short of the
+        # P2P block under way (or the next one it cannot deliver in full).
+        # 0 when every block is met.
+        source_key="p2p_block_short_kwh",
+        name="Solver P2P Block Short",
+        entity_id_suffix="p2p_block_short_kwh",
+        entity_category=None,
+        device_class=None,
+        state_class=SensorStateClass.MEASUREMENT,
+        unit_of_measurement="kWh",
+        suggested_display_precision=2,
+    ),
     # --- Costs & savings (primary, monetary) --------------------------------
     FlattenedAttrSpec(
         source_key="total_cost",

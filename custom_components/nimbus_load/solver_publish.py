@@ -1991,6 +1991,36 @@ def _p2p_at(series, i):
     return round(float(series[i]), 4)
 
 
+def p2p_block_short(plan: Any, forecast: list[dict[str, Any]]) -> dict[str, Any]:
+    """The first P2P block the plan cannot deliver in full (network.py's
+    short-block pass): how many kWh short it is, and from when. Each row that
+    is short also gets `p2p_block_short_kw`. Zero and None when every block
+    is met, so a card or an automation can tell the user (a tester, 5 Dec
+    2026, who worked a short block out from the mode bar)."""
+    out: dict[str, Any] = {"p2p_block_short_kwh": 0.0, "p2p_block_short_from": None}
+    short = getattr(plan, "p2p_block_short_kw", None)
+    mode = getattr(plan, "p2p_block_short_mode", None)
+    if short is None or mode is None or not len(short) or not len(mode):
+        return out
+    hours = plan.periods.hours
+    first: int | None = None
+    for i, row in enumerate(forecast[: len(short)]):
+        if short[i] > 0.005:
+            row["p2p_block_short_kw"] = round(float(short[i]), 3)
+            if first is None:
+                first = i
+    if first is None:
+        return out
+    end = first
+    while end < len(mode) and mode[end]:
+        end += 1
+    out["p2p_block_short_kwh"] = round(
+        float(np.sum(np.asarray(short[first:end]) * np.asarray(hours[first:end]))), 2
+    )
+    out["p2p_block_short_from"] = forecast[first].get("time")
+    return out
+
+
 def publish_plan(
     *,
     cfg,
@@ -2577,6 +2607,7 @@ def publish_plan(
         forecast[0]["dispatch_hold"] = False
     if forecast:
         _steady_solar_charge(forecast[0], now)
+    p2p_short = p2p_block_short(plan, forecast)
 
     # Named cost-component breakdown (2026-08-25, nimbus issue #149) --
     # see compute_cost_breakdown()'s own docstring for the full reasoning.
@@ -2847,6 +2878,8 @@ def publish_plan(
             # this period (see absorb_surplus()).
             "absorb_surplus": absorb_now[0],
             "absorb_surplus_reason": absorb_now[1],
+            # A P2P block the battery cannot deliver in full (p2p_block_short()).
+            **p2p_short,
             "total_cost_with_fixed_costs": round(total_cost_with_fixed_costs, 4),
             "cost_breakdown": cost_breakdown,
             # nimbus #1704: the same, per local day.
