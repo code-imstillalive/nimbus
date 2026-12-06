@@ -225,6 +225,31 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.131.0",
+        "6 Dec 2026",
+        (
+            (
+                "The plan says the mode each period means for your site, and "
+                "Self-Consume is the default: the battery gets a forced command "
+                "only for a real sale or a real grid charge."
+            ),
+            (
+                "A P2P block the battery cannot deliver in full runs from its "
+                "start and then stops; it no longer pauses and resumes or buys "
+                "the house's power to feed the block. A new sensor says how far "
+                "short it is."
+            ),
+            (
+                "With P2P blocks, the plan no longer passes up a better evening "
+                "price to sell after midnight for less."
+            ),
+            (
+                "A Hold is checked for whether it pays (recorded for now), and a "
+                "change of mode is judged over how long it would last."
+            ),
+        ),
+    ),
+    (
         "0.130.0",
         "5 Dec 2026",
         (("A solar forecast, its likely range included, is never above a clear sky."),),
@@ -2172,6 +2197,11 @@ GLOSSARY: tuple[tuple[str, str, str], ...] = (
         "Earns sell price + bonus price on the matched volume.",
     ),
     (
+        "Short block",
+        "A P2P block the battery cannot deliver in full. The plan delivers it from its start at the full rate for as long as selling that energy is worth more than keeping it (for the house overnight, for the reserve), then stops for the rest of the block. It does not pause and resume, and it does not buy the house's power from the grid to feed the block. The Solver P2P Block Short sensor says how many kWh short the block is.",
+        "A 12 kW block to midnight with 20 kWh to spare runs at 12 kW for 1 h 40 min, then stops: 0 kW for the rest, and the sensor reads the kWh not delivered.",
+    ),
+    (
         "Charge By",
         "Be at least the target SoC by a time, and stay there for the final hour.",
         "80% by 07:00 → planned to reach 80% by 06:00 at the latest.",
@@ -2424,6 +2454,10 @@ SETTINGS: dict[str, tuple[str, str]] = {
     "solver_p2p_block_2_end_hour": ("Block 2 closes.", ""),
     "solver_p2p_block_3_start_hour": ("Block 3 opens.", ""),
     "solver_p2p_block_3_end_hour": ("Block 3 closes.", ""),
+    "nimbus_solver_p2p_block_short_kwh": (
+        "How many kWh the plan falls short of the P2P block under way, or the next one it cannot deliver in full (see Short block in the Glossary).",
+        "0 when every block is met; 14.8 = the block stops 14.8 kWh early.",
+    ),
     "nimbus_solver_p2p_match_fraction": (
         "Share of what you offer that peers recently bought.",
         "0-1; 0.8 of 12 kW → 9.6 kW matched.",

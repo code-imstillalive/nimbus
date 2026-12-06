@@ -139,6 +139,16 @@ def charging_ub_during_fixed_window(
     return max_charge_kw
 
 
+def falls_short_freely(t: int, grid: GridConfig) -> bool:
+    """Whether period t's commitment may fall short at no extra cost
+    (`GridConfig.fixed_export_optional`): network.py's short-block pass asks
+    this of a block the battery cannot fund, to learn how much of it is
+    worth delivering. False for every caller's own input."""
+    return grid.fixed_export_optional is not None and bool(
+        grid.fixed_export_optional[t]
+    )
+
+
 def grid_export_bounds(
     t: int, grid: GridConfig, export_limit_kw: float, override_p2p: bool = False
 ) -> tuple[float, float]:
@@ -167,6 +177,8 @@ def grid_export_bounds(
         pinned = float(grid.fixed_export_kw[t])
         if override_p2p:
             return pinned, export_limit_kw
+        if falls_short_freely(t, grid):
+            return 0.0, pinned
         # nimbus issue #956: an optional per-period ceiling turns the
         # exact pin into a band. Absent (None/NaN) -- which is every live
         # forward-planning solve -- this is byte-identical to lb == ub.
@@ -219,6 +231,7 @@ def grid_import_ub(
         and grid.fixed_export_kw is not None
         and not np.isnan(grid.fixed_export_kw[t])
         and grid.fixed_export_kw[t] > 0.0
+        and not falls_short_freely(t, grid)
     ):
         return 0.0
     return import_limit_kw
