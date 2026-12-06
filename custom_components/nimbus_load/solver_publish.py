@@ -1413,6 +1413,116 @@ def _steady_solar_charge(row: dict, now: datetime) -> None:
 ABSORB_SURPLUS_TOL_KW = 0.05
 
 
+# Mark Purcell's audit of the golden rules (Forgejo nimbus-issues #22, rule 12,
+# 6 Dec 2026): every plan row says why, in a code automations and diagnostics
+# can read. Until now the reasons were built only in the dispatch card's
+# JavaScript, and only for period 0. Codes, most specific first:
+ROW_REASONS = (
+    "p2p_block",  # exporting inside a committed P2P block
+    "sell_now",  # the plan sells from the battery: now pays more than later
+    "charge_to_sell_later",  # grid charge, a later sale pays more than it costs
+    "charge_for_later_need",  # grid charge no later sale pays for: a later need
+    "curtailing",  # solar held back (the export price or a limit)
+    "solar_charge",  # spare solar into the battery, nothing bought
+    "solar_export",  # spare solar sold, the battery not discharging
+    "battery_covers_house",  # the battery serves the house, nothing exported
+    "hold",  # the battery is kept for later while the grid covers the house
+    "grid_covers_house",  # the battery idle, the grid covers the house
+    "idle",  # nothing moves
+)
+_ROW_REASON_KW = solver_shared.DISPATCH_MODE_DEADBAND_KW
+
+
+def _sell_value(row: dict[str, Any]) -> float:
+    return float(row.get("export_price") or 0.0) + float(row.get("bonus_price") or 0.0)
+
+
+def plan_row_reasons(
+    forecast: list[dict[str, Any]], fixed_export_kw: Any = None
+) -> list[str]:
+    """Write a `reason` code (one of ROW_REASONS) onto every plan row, and
+    return them. `fixed_export_kw` is the grid's per-period P2P block pin
+    (NaN or None where there is none). Reads only what the row publishes, so
+    a code never disagrees with the numbers beside it."""
+    n = len(forecast)
+    # The best sale after each row, for "a later sale pays for it".
+    best_after = [float("-inf")] * n
+    best = float("-inf")
+    for i in range(n - 1, -1, -1):
+        best_after[i] = best
+        best = max(best, _sell_value(forecast[i]))
+    db = _ROW_REASON_KW
+    out: list[str] = []
+    for i, row in enumerate(forecast):
+        mode = row.get("dispatch_mode")
+        battery = float(row.get("battery_kw") or 0.0)
+        imp = float(row.get("grid_import_kw") or 0.0)
+        exp = float(row.get("grid_export_kw") or 0.0)
+        pin = None
+        if fixed_export_kw is not None and i < len(fixed_export_kw):
+            v = fixed_export_kw[i]
+            pin = None if v is None or math.isnan(float(v)) else float(v)
+        if mode == solver_shared.DISPATCH_MODE_EXPORT:
+            reason = "p2p_block" if pin is not None and pin > db else "sell_now"
+        elif mode == solver_shared.DISPATCH_MODE_IMPORT:
+            pays_later = best_after[i] > float(row.get("import_price") or 0.0)
+            reason = "charge_to_sell_later" if pays_later else "charge_for_later_need"
+        elif mode == solver_shared.DISPATCH_MODE_HOLD:
+            reason = "hold"
+        elif float(row.get("flow_pv_to_curtailment_kw") or 0.0) > db:
+            reason = "curtailing"
+        elif battery < -db and imp <= db:
+            reason = "solar_charge"
+        elif exp > db and battery <= db:
+            reason = "solar_export"
+        elif battery > db:
+            reason = "battery_covers_house"
+        elif imp > db:
+            reason = "grid_covers_house"
+        else:
+            reason = "idle"
+        row["reason"] = reason
+        out.append(reason)
+    return out
+
+
+def reason_text(forecast: list[dict[str, Any]], i: int = 0) -> str:
+    """Row `i`'s `reason` in plain words, with its own numbers (the period-0
+    sentence the dispatch card built in JavaScript, now from the code)."""
+    if not 0 <= i < len(forecast):
+        return ""
+    row = forecast[i]
+    reason = row.get("reason")
+    bat = abs(float(row.get("battery_kw") or 0.0))
+    imp = float(row.get("grid_import_kw") or 0.0)
+    exp = float(row.get("grid_export_kw") or 0.0)
+    ip = float(row.get("import_price") or 0.0) * 100
+    sell = _sell_value(row) * 100
+    later = [_sell_value(r) for r in forecast[i + 1 :]]
+    best = max(later) * 100 if later else None
+    texts = {
+        "p2p_block": f"P2P block: exporting {exp:.1f} kW at {sell:.1f}c/kWh.",
+        "sell_now": f"Selling: the battery discharges {bat:.1f} kW and {exp:.1f} kW "
+        f"is exported at {sell:.1f}c/kWh, worth more now than later.",
+        "charge_to_sell_later": f"Charging from the grid at {ip:.1f}c/kWh "
+        f"({imp:.1f} kW) to sell later for up to {best or 0.0:.1f}c/kWh.",
+        "charge_for_later_need": f"Charging from the grid at {ip:.1f}c/kWh "
+        f"({imp:.1f} kW) for a later need: no later sale pays for it.",
+        "curtailing": "Holding solar back: "
+        f"{float(row.get('flow_pv_to_curtailment_kw') or 0.0):.1f} kW not produced.",
+        "solar_charge": f"Charging {bat:.1f} kW from spare solar; nothing bought.",
+        "solar_export": f"Selling {exp:.1f} kW of spare solar at {sell:.1f}c/kWh; "
+        "the battery is not discharging.",
+        "battery_covers_house": f"The battery covers the house ({bat:.1f} kW).",
+        "hold": f"Keeping the battery for later; the grid covers the house "
+        f"({imp:.1f} kW at {ip:.1f}c/kWh).",
+        "grid_covers_house": f"The grid covers the house ({imp:.1f} kW at "
+        f"{ip:.1f}c/kWh); the battery is idle.",
+        "idle": "Nothing moves: the battery is idle and the grid is quiet.",
+    }
+    return texts.get(str(reason), "")
+
+
 def absorb_surplus(
     *,
     battery_kw: float,
@@ -2628,6 +2738,9 @@ def publish_plan(
         ) == solver_shared.DISPATCH_MODE_HOLD and not forecast[0].get("dispatch_hold"):
             forecast[0]["dispatch_mode"] = solver_shared.DISPATCH_MODE_SELF_CONSUME
     p2p_short = p2p_block_short(plan, forecast)
+    # Mark Purcell's audit, rule 12: every row says why (plan_row_reasons()),
+    # after the period-0 adjustments above so period 0's code matches its mode.
+    plan_row_reasons(forecast, getattr(grid, "fixed_export_kw", None))
 
     # Named cost-component breakdown (2026-08-25, nimbus issue #149) --
     # see compute_cost_breakdown()'s own docstring for the full reasoning.
@@ -2900,6 +3013,10 @@ def publish_plan(
             "absorb_surplus_reason": absorb_now[1],
             # A P2P block the battery cannot deliver in full (p2p_block_short()).
             **p2p_short,
+            # Why period 0 does what it does: the code (see ROW_REASONS) and
+            # the same in words; every forecast row carries its own `reason`.
+            "reason_now_code": forecast[0].get("reason") if forecast else None,
+            "reason_now": reason_text(forecast, 0),
             "total_cost_with_fixed_costs": round(total_cost_with_fixed_costs, 4),
             "cost_breakdown": cost_breakdown,
             # nimbus #1704: the same, per local day.
