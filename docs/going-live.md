@@ -40,6 +40,15 @@ something looks wrong.
   and discharge power, and minimum charge. The plan is only as good as these.
 - **About an hour** for the first supervised trial, at a time you can watch the
   battery and the grid meter.
+- **If your inverters are ever held back** (an export limit, or a full battery
+  at a negative price), two settings on the Forecaster's Settings step tell
+  Nimbus, and they are read by different forecasters:
+  - **Measured curtailment signal**, for the solar forecaster: an on/off entity
+    that is on while the inverters are held back now, or a numeric export or
+    output limit in percent. Those minutes then don't read as cloud.
+  - **Curtailment switch**, for the load forecaster: on while the inverter is
+    curtailing, optionally with a forward `forecast`. It only matters for a
+    load run to soak up otherwise-curtailed solar, such as a pool heater.
 
 ## The words used on this page
 

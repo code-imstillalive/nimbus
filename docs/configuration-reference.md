@@ -31,6 +31,7 @@ filled in.
 | Planned departure | When the next trip starts (an input_datetime, a datetime or a timestamp sensor). The forecast is the away one from then on. |
 | Planned return | When you are back. Away until then and home from then, so the forecast climbs before you arrive. Set it on its own while already away. |
 | Curtailment switch | A switch/binary_sensor that's ON when your inverter is actively curtailing solar. Only relevant for a load run specifically to soak up otherwise-wasted solar (e.g. a pool heater). |
+| Measured curtailment signal | For the solar forecaster: a switch/binary_sensor that's ON while your inverters are held back now, or a numeric export/output limit in percent (curtailing while under 100). Curtailed minutes are left out of its training and live correction, so they don't read as cloud. A signal that never turns off, or is on for over 90 % of daylight, is ignored as not live (shown in the solar forecast sensor's `curtailment` attribute). Separate from the curtailment switch, which the load forecaster reads with its forward `forecast`. |
 | Battery power sensor | A real, measured battery power sensor (shared "Power Signal" role) — never an optimizer's own plan/forecast entity. |
 | Grid power sensor | Real, measured grid import/export power — same caution as above. |
 | Solar power sensor | Real, measured solar production power — same caution as above. |

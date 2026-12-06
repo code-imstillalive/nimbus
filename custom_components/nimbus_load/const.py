@@ -662,6 +662,12 @@ CONF_HUMIDITY_SENSOR: Final = "humidity_sensor"
 # loads (e.g. a pool heater run only to soak up otherwise-curtailed solar,
 # never for its own schedule or the weather).
 CONF_CURTAILMENT_SENSOR: Final = "curtailment_sensor"
+# Hub-level, the solar forecaster's own (Mark Purcell, Forgejo #2753 review, 5 Dec 2026): a
+# MEASURED "held back now" signal -- an on/off entity that is on while the inverters are
+# curtailed, or a numeric export/output limit in percent (curtailing under 100). Separate from
+# CONF_CURTAILMENT_SENSOR on purpose: the load forecaster wants an entity with a forward
+# `forecast`, and a limit sensor has none, so one setting can't serve both.
+CONF_SOLAR_CURTAILMENT_SENSOR: Final = "solar_curtailment_sensor"
 
 # Shared, hub-level -- REAL MEASURED power sensors only (this household's
 # own Modbus meter/inverter readings), added 2026-08-15 so a load's model
