@@ -8,6 +8,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **The first minutes of a forecast use the model that's best one step ahead.** Each forecast picks between two learned models by how well each does over 4 hours fed on its own output. The first few steps are not fed on their own output: their inputs are still real readings, and there the other model can be better. On a solar power signal, k-NN won the 4-hour score while GBRT was better one step ahead, and on a clear morning ramp k-NN's first steps stayed near 0.3 kW against 3-4 kW measured; the plan was built on that low number (Forgejo nimbus-issues #23). Now the steps whose inputs are still real readings use the one-step winner, and the rest use the 4-hour winner, as before. Replayed on a live install's recorded history: over 06:00-08:00 the forecast's now-value missed by 0.50 kW on a clear morning instead of 1.88, and 0.89 on a cloudy one instead of 1.58. Where the two winners are the same model nothing changes. A forecast whose two winners differ trains one more model each day.
+
 ## [0.131.0] - 2026-12-06
 
 **Self-Consume is the plan's default mode; a P2P block is valued and delivered more sensibly; a Hold is checked for whether it pays.**

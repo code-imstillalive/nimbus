@@ -2078,6 +2078,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "trained_at": None,
                 "training_points": 0,
                 "model_type": None,
+                "near_model_type": None,
                 "validation_mae": {},
                 "validation_mase": {},
                 "mase_scale_points": 0,
@@ -2292,6 +2293,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # added the same way should follow this same defensive pattern from day one,
             # not direct attribute access, until proven safe against every deployed .pkl.
             "model_type": getattr(self._trained, "model_type", None),
+            "near_model_type": getattr(self._trained, "near_model_type", None),
             "validation_mae": self._trained.validation_mae,
             "validation_mase": self._trained.validation_mase,
             # nimbus issue #351: the metric that actually decides
