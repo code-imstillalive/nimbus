@@ -2741,6 +2741,23 @@
         "plan_cost": 27.0286
        }
       },
+      "curtailment_battery": null,
+      "curtailment_cost": 0.0,
+      "curtailment_reason": null,
+      "curtailment_record": {
+       "2026-09-06": {
+        "day_ahead_kwh": null,
+        "expected_kwh": 0.0,
+        "measured_kwh": null,
+        "measured_minutes": null
+       },
+       "2026-09-07": {
+        "day_ahead_kwh": 0.0,
+        "expected_kwh": null,
+        "measured_kwh": null,
+        "measured_minutes": null
+       }
+      },
       "degradation_cost_per_kwh": 0.0,
       "device_class": "power",
       "direction_exclusivity": "not_needed",
@@ -2751,6 +2768,8 @@
       "envelope_export_limit_kw": 15.0,
       "envelope_import_limit_kw": 15.0,
       "equivalent_full_cycles": 0.174,
+      "expected_curtailment_kwh_today": 0.0,
+      "expected_curtailment_kwh_tomorrow": 0.0,
       "export_floor_penalty": 0.0,
       "export_price_provider_until": "2026-09-10T19:30:00+10:00",
       "export_price_risk_aversion": 0.0,
@@ -15508,6 +15527,7 @@
       "n_clamped_periods": 0,
       "n_periods": 202,
       "next_block_start": null,
+      "next_curtailment_from": null,
       "p2p_block_short_from": null,
       "p2p_block_short_kwh": 0.0,
       "p2p_match_fraction": 0.0,
@@ -15517,6 +15537,7 @@
       "period0_hold_check_delta": null,
       "period0_hysteresis": "no_previous",
       "period0_hysteresis_delta": null,
+      "planned_curtailment_kw": 0.0,
       "price_blend_algorithm": "primary_preferring_fallback_to_secondary_mean",
       "price_consolidation": {
        "error_history": {
@@ -19098,6 +19119,23 @@
         "plan_cost": 34.9013
        }
       },
+      "curtailment_battery": null,
+      "curtailment_cost": 0.0,
+      "curtailment_reason": null,
+      "curtailment_record": {
+       "2026-09-06": {
+        "day_ahead_kwh": null,
+        "expected_kwh": 0.0,
+        "measured_kwh": null,
+        "measured_minutes": null
+       },
+       "2026-09-07": {
+        "day_ahead_kwh": 0.0,
+        "expected_kwh": null,
+        "measured_kwh": null,
+        "measured_minutes": null
+       }
+      },
       "degradation_cost_per_kwh": 0.0,
       "device_class": "power",
       "direction_exclusivity": "not_needed",
@@ -19108,6 +19146,8 @@
       "envelope_export_limit_kw": 15.0,
       "envelope_import_limit_kw": 15.0,
       "equivalent_full_cycles": 0.174,
+      "expected_curtailment_kwh_today": 0.0,
+      "expected_curtailment_kwh_tomorrow": 0.0,
       "export_floor_penalty": 0.0,
       "export_price_provider_until": "2026-09-10T20:00:00+10:00",
       "export_price_risk_aversion": 0.0,
@@ -31865,6 +31905,7 @@
       "n_clamped_periods": 0,
       "n_periods": 202,
       "next_block_start": null,
+      "next_curtailment_from": null,
       "p2p_block_short_from": null,
       "p2p_block_short_kwh": 0.0,
       "p2p_match_fraction": 0.0,
@@ -31874,6 +31915,7 @@
       "period0_hold_check_delta": null,
       "period0_hysteresis": "same_mode",
       "period0_hysteresis_delta": null,
+      "planned_curtailment_kw": 0.0,
       "price_blend_algorithm": "primary_preferring_fallback_to_secondary_mean",
       "price_consolidation": {
        "error_history": {
@@ -32688,6 +32730,21 @@
   }
  ],
  "files": {
+  "curtailment_record.json": {
+   "at": "2026-09-06T20:05:00+10:00",
+   "days": {
+    "2026-09-06": {
+     "expected_kwh": 0.0,
+     "so_far_kwh": 0.0
+    },
+    "2026-09-07": {
+     "day_ahead_kwh": 0.0
+    }
+   },
+   "expected_kw": 0.0,
+   "measured_curtailing": null,
+   "measured_held_kw": null
+  },
   "plan_state.json": {
    "battery_charge_kw": [
     0.0,

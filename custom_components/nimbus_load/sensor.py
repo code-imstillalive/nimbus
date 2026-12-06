@@ -121,6 +121,7 @@ from .const import (
     CONF_PV_STRING_POWER_SOURCE,
     CONF_SIGNAL_ROLE,
     CONF_SITE_POSTCODE,
+    CONF_SOLAR_CURTAILMENT_SENSOR,
     CONF_SOLVE_ON_PRICE_CHANGE,
     CONF_SOLVE_ON_PRICE_CHANGE_DEBOUNCE_S,
     CONF_SOLVER_AEMO_FORECAST_SENSOR,
@@ -392,6 +393,10 @@ _SOLVER_ALL_KEYS = _SOLVER_REQUIRED_KEYS + (
     # Panel card adopts (nimbus-dispatch-card-v4.js, _adoptSolverSensors).
     CONF_SOLVER_DISPATCH_ARM_SWITCH,
     CONF_SOLVER_DISPATCH_MODE_SELECT,
+    # The solar forecaster's measured curtailment signal, read by the solve
+    # for the planned-against-measured curtailment record only
+    # (solver_inputs/curtailment.py); never an input to the plan.
+    CONF_SOLAR_CURTAILMENT_SENSOR,
     CONF_SOLVER_WHOLE_HOUSE_CROSS_CHECK_SENSOR,
     CONF_SOLVER_SOLAR_POWER_SENSOR,
     CONF_SOLVER_WEATHER_FORECAST_SENSOR,
@@ -3709,6 +3714,10 @@ class _NimbusSolverPushSensor(SensorEntity, RestoreEntity):
             # from the live state; the single-figure shadow prices beside it
             # stay recorded.
             "binding_constraints_now",
+            # The last days of the curtailment record
+            # (solver_inputs/curtailment.py): kept in its own file, shown
+            # from the live state.
+            "curtailment_record",
         }
     )
 

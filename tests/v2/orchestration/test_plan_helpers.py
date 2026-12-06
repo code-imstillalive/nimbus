@@ -939,6 +939,225 @@ def test_hysteresis_survives_a_failing_re_solve(
         12.0,
     ]
 
+    # test_planned_curtailment_is_published_with_why_and_kept_against_the_site
+    # (Mark Purcell, 6 Dec 2026: before anything is written to an inverter the
+    # plan shows where it expects solar to be held back and why, and the
+    # prediction is kept beside what the site measured).
+    import tempfile
+
+    from solver_inputs import curtailment
+    from solver_inputs import solar as solar_inputs
+
+    tz = solver_plan.solver_shared.LOCAL_TZ
+    t0 = datetime(2026, 12, 6, 23, 30, tzinfo=tz)
+    times = [t0 + timedelta(minutes=15 * i) for i in range(6)]
+    c_rows = [{"time": t.isoformat()} for t in times]
+    c_plan = SimpleNamespace(
+        effective_solar_kw=np.array([3.0, 4.0, 4.0, 2.0, 0.0, 6.0]),
+        solar_used_kw=np.array([3.0, 2.0, 4.0, 0.0, 0.0, 2.0]),
+        solar_curtailment_reason=(
+            None,
+            "export_price",
+            None,
+            "export_limit",
+            None,
+            "x",
+        ),
+        solar_curtailment_battery=(None, "full", None, "has_room", None, "full"),
+        solar_curtailment_cost=0.0123456,
+    )
+    said = curtailment.planned(c_plan, c_rows, times, [0.25] * 6)
+    # Nothing held back now; 2 kW for the last quarter-hour of today (0.5 kWh)
+    # and 2 + 4 kW over two quarter-hours of tomorrow (1.5 kWh).
+    assert said == {
+        "planned_curtailment_kw": 0.0,
+        "curtailment_reason": None,
+        "curtailment_battery": None,
+        "expected_curtailment_kwh_rest_of_today": 0.5,
+        "expected_curtailment_kwh_tomorrow": 1.5,
+        "next_curtailment_from": c_rows[1]["time"],
+        "curtailment_cost": 0.0123,
+    }
+    assert [r.get("curtailment_reason") for r in c_rows] == [
+        None,
+        "export_price",
+        None,
+        "export_limit",
+        None,
+        "x",
+    ]
+    assert c_rows[3]["curtailment_battery"] == "has_room"
+    assert "curtailment_reason" not in c_rows[0]
+    # Curtailing in the present period: the plan says how much and why.
+    now_plan = SimpleNamespace(
+        effective_solar_kw=np.array([5.0, 5.0]),
+        solar_used_kw=np.array([3.7, 5.0]),
+        solar_curtailment_reason=("export_limit", None),
+        solar_curtailment_battery=("charging_at_limit", None),
+    )
+    now_said = curtailment.planned(now_plan, [{}, {}], times[:2], [0.25, 0.25])
+    assert now_said["planned_curtailment_kw"] == pytest.approx(1.3)
+    assert now_said["curtailment_reason"] == "export_limit"
+    assert now_said["curtailment_battery"] == "charging_at_limit"
+    # A plan from before this (no such fields) publishes zeros, same keys.
+    assert curtailment.planned(SimpleNamespace(), [{}], times[:1], [0.25]).keys() == (
+        said.keys()
+    )
+    assert curtailment.unknown_fields().keys() == (
+        said.keys() - {"expected_curtailment_kwh_rest_of_today"}
+    ) | {"expected_curtailment_kwh_today", "curtailment_record"}
+    # The next period's figure is what is added up as the day goes: the
+    # present period's solar is the live reading, already held back on a site
+    # that curtails.
+    assert curtailment.expected_next_kw(c_plan) == pytest.approx(2.0)
+    assert curtailment.expected_next_kw(now_plan) == 0.0
+
+    # The record, solve by solve. 11:00: the plan expects 2 kW about now and
+    # 6 kWh more today; no measured signal on this install.
+    at = datetime(2026, 12, 6, 11, 0, tzinfo=tz)
+    rec = curtailment.update_record(
+        None,
+        now=at,
+        expected_kw=2.0,
+        rest_of_today_kwh=6.0,
+        tomorrow_kwh=4.0,
+        measured_curtailing=None,
+        measured_held_kw=None,
+    )
+    assert rec["days"]["2026-12-06"] == {"so_far_kwh": 0.0, "expected_kwh": 6.0}
+    assert rec["days"]["2026-12-07"] == {"day_ahead_kwh": 4.0}
+    # 11:06: six minutes at 2 kW have gone (0.2 kWh), 5.5 kWh still ahead; the
+    # signal is now set and on, with 1.5 kW estimated held back.
+    rec = curtailment.update_record(
+        rec,
+        now=at + timedelta(minutes=6),
+        expected_kw=3.0,
+        rest_of_today_kwh=5.5,
+        tomorrow_kwh=4.5,
+        measured_curtailing=True,
+        measured_held_kw=1.5,
+    )
+    day = rec["days"]["2026-12-06"]
+    assert day["so_far_kwh"] == pytest.approx(0.2)
+    assert day["expected_kwh"] == pytest.approx(5.7)
+    assert (day["measured_minutes"], day["measured_kwh"]) == (0.0, 0.0)
+    assert rec["days"]["2026-12-07"] == {"day_ahead_kwh": 4.5}
+    # 11:16: ten minutes at 3 kW (0.5 kWh), all of them measured as curtailed
+    # at 1.5 kW (0.25 kWh); the signal has gone off.
+    rec = curtailment.update_record(
+        rec,
+        now=at + timedelta(minutes=16),
+        expected_kw=0.0,
+        rest_of_today_kwh=1.0,
+        tomorrow_kwh=None,
+        measured_curtailing=False,
+        measured_held_kw=0.0,
+    )
+    day = rec["days"]["2026-12-06"]
+    assert day["so_far_kwh"] == pytest.approx(0.7)
+    assert day["expected_kwh"] == pytest.approx(1.7)
+    assert day["measured_minutes"] == pytest.approx(10.0)
+    assert day["measured_kwh"] == pytest.approx(0.25)
+    # A plan that stops short of tomorrow leaves tomorrow's figure as it was.
+    assert rec["days"]["2026-12-07"] == {"day_ahead_kwh": 4.5}
+    # A gap (a restart, an outage) adds nothing: what happened is not known.
+    late = curtailment.update_record(
+        {**rec, "expected_kw": 9.0, "measured_curtailing": True},
+        now=at + timedelta(hours=2),
+        expected_kw=0.0,
+        rest_of_today_kwh=0.0,
+        tomorrow_kwh=None,
+        measured_curtailing=False,
+        measured_held_kw=0.0,
+    )
+    assert late["days"]["2026-12-06"]["so_far_kwh"] == pytest.approx(0.7)
+    assert late["days"]["2026-12-06"]["measured_minutes"] == pytest.approx(10.0)
+    # Published: rounded, newest last, None where nothing was measured; the
+    # record keeps RECORD_DAYS days and survives the file.
+    assert curtailment.published_record(rec) == {
+        "2026-12-06": {
+            "expected_kwh": 1.7,
+            "day_ahead_kwh": None,
+            "measured_minutes": 10.0,
+            "measured_kwh": 0.25,
+        },
+        "2026-12-07": {
+            "expected_kwh": None,
+            "day_ahead_kwh": 4.5,
+            "measured_minutes": None,
+            "measured_kwh": None,
+        },
+    }
+    many = {
+        "days": {f"2026-{m:02d}-{d:02d}": {} for m in (9, 10, 11) for d in range(1, 29)}
+    }
+    kept = curtailment.update_record(
+        many,
+        now=at,
+        expected_kw=0.0,
+        rest_of_today_kwh=0.0,
+        tomorrow_kwh=None,
+        measured_curtailing=None,
+        measured_held_kw=None,
+    )
+    assert len(kept["days"]) == curtailment.RECORD_DAYS
+    assert "2026-12-06" in kept["days"] and "2026-09-01" not in kept["days"]
+    assert len(curtailment.published_record(kept)) == curtailment.PUBLISHED_DAYS
+
+    # The whole of it, as publish_plan() calls it: rows marked, the record
+    # read, brought up to date and written, today's figure from the record.
+    states = {"binary_sensor.limit": "on"}
+    with tempfile.TemporaryDirectory() as tmp:
+        sw = SimpleNamespace(
+            CURTAILMENT_RECORD_PATH=f"{tmp}/record.json",
+            entity_exists=lambda e: e in states,
+            ha_get=lambda e: {"state": states[e]},
+        )
+        solar_inputs.NOW_KW.update(forecast_kw=6.0, live_kw=4.5)
+        cfg = {"solar_curtailment_sensor": "binary_sensor.limit"}
+        c_rows = [{"time": t.isoformat()} for t in times]
+        hours = [0.25] * 6
+        first = curtailment.publish_fields(sw, cfg, c_plan, c_rows, times, hours, t0)
+        assert first["expected_curtailment_kwh_today"] == 0.5
+        assert "expected_curtailment_kwh_rest_of_today" not in first
+        assert c_rows[1]["curtailment_reason"] == "export_price"
+        # This plan ends inside tomorrow, so it gives no figure for tomorrow.
+        assert first["curtailment_record"] == {
+            "2026-12-06": {
+                "expected_kwh": 0.5,
+                "day_ahead_kwh": None,
+                "measured_minutes": 0.0,
+                "measured_kwh": 0.0,
+            }
+        }
+        again = curtailment.publish_fields(
+            sw, cfg, c_plan, c_rows, times, hours, t0 + timedelta(minutes=6)
+        )
+        today = again["curtailment_record"]["2026-12-06"]
+        # Six minutes at the next period's 2 kW, measured on at 6.0 - 4.5 kW.
+        assert today["expected_kwh"] == pytest.approx(0.2 + 0.5)
+        assert today["measured_minutes"] == 6.0
+        assert today["measured_kwh"] == pytest.approx(0.15)
+        # No signal set, or one that cannot be read: nothing is measured.
+        for bad_cfg in ({}, {"solar_curtailment_sensor": "binary_sensor.gone"}):
+            assert curtailment._measured(sw, bad_cfg) == (None, None)
+        # No live solar reading: the minutes are kept, the kWh are not guessed.
+        solar_inputs.NOW_KW.update(forecast_kw=6.0, live_kw=None)
+        assert curtailment._measured(sw, cfg) == (True, None)
+        # An unwritable or broken file never stops the solve.
+        sw.CURTAILMENT_RECORD_PATH = f"{tmp}/missing/record.json"
+        assert (
+            curtailment.publish_fields(sw, cfg, c_plan, c_rows, times, hours, t0)[
+                "expected_curtailment_kwh_today"
+            ]
+            == 0.5
+        )
+    solar_inputs.NOW_KW.update(forecast_kw=None, live_kw=None)
+    # The signal reads as the solar forecaster reads it.
+    for state, on in (("on", True), ("off", False), ("40", True), ("100", False)):
+        assert curtailment.is_curtailing(state) is on
+    assert not any(map(curtailment.is_curtailing, (None, "unavailable", "unknown")))
+
 
 def _period0_holds_and_imports(plan) -> bool:
     """Period 0 holds the battery idle while the grid imports."""

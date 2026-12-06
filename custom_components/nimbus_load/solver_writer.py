@@ -1620,6 +1620,14 @@ PRICE_ERROR_HISTORY_PATH = os.environ.get(
     "/opt/nimbus_solver_price_error_history.json",
 )
 _PRICE_ERROR_HISTORY_CACHE: price_error_history.PriceErrorHistory | None = None
+
+# Per local day, the kWh the plan expected to hold back beside what the site
+# measured (solver_inputs/curtailment.py). Same env-var convention;
+# solver_runtime points it at HA's config directory.
+CURTAILMENT_RECORD_PATH = os.environ.get(
+    "NIMBUS_SOLVER_CURTAILMENT_RECORD_PATH",
+    "/opt/nimbus_solver_curtailment_record.json",
+)
 _PRICE_ERROR_HISTORY_SAVED_AT: datetime | None = None
 
 
