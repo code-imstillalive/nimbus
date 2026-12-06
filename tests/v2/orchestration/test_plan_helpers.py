@@ -280,6 +280,92 @@ def test_hysteresis_survives_a_failing_re_solve(
     )
     assert seen == [pytest.approx(prev_kw)]
 
+    # test_the_keep_rule_compares_modes_not_kw
+    # Mark Purcell, 6 Dec 2026: "A self-consumption plan followed by another
+    # self-consumption plan is no switch at all, whichever way solar moves."
+    # That morning (07:27-07:41): house 3.63 kW, live solar 3.79 kW, the
+    # previous plan (made on a 0.35 kW solar forecast) discharging 2.285 kW
+    # to cover the house. On kW the two plans differed in direction, the
+    # previous discharge was pinned, cost $0.0006 more, and was kept.
+    n = len(charging.battery_charge_kw)
+    first = np.zeros(n)
+    first[0] = 1.0
+    covering_the_house = dataclasses.replace(
+        discharging,
+        battery_discharge_kw=2.285 * first,
+        battery_charge_kw=np.zeros(n),
+        grid_import_kw=np.zeros(n),
+        grid_export_kw=np.zeros(n),
+    )
+    charging_from_solar = dataclasses.replace(
+        charging,
+        battery_charge_kw=0.16 * first,
+        battery_discharge_kw=np.zeros(n),
+        grid_import_kw=np.zeros(n),
+        grid_export_kw=np.zeros(n),
+    )
+    assert solver_plan._plan_mode(covering_the_house) == "self_consume"
+    assert solver_plan._plan_mode(charging_from_solar) == "self_consume"
+    seen = []
+
+    def resolve_cheap(kw, *periods):
+        seen.append(kw)
+        return dataclasses.replace(
+            covering_the_house,
+            total_cost=float(charging_from_solar.total_cost) + 0.0006,
+        )
+
+    out = solver_plan.period0_direction_hysteresis(
+        charging_from_solar, covering_the_house, resolve_cheap, 0.01
+    )
+    assert out.period0_hysteresis == "same_mode"
+    assert solver_plan._period0_net_kw(out) == pytest.approx(-0.16)
+    assert seen == []  # no switch, so nothing is pinned or re-solved
+    # A battery that really sells to the grid is another mode: going from it
+    # to self-consume is a switch, and the keep rule judges it as before.
+    selling = dataclasses.replace(
+        covering_the_house,
+        battery_discharge_kw=4.0 * first,
+        grid_export_kw=2.0 * first,
+    )
+    assert solver_plan._plan_mode(selling) == "export"
+    out = solver_plan.period0_direction_hysteresis(
+        charging_from_solar, selling, resolve_cheap, 0.01
+    )
+    assert out.period0_hysteresis == "kept"
+    assert seen == [pytest.approx(4.0)]
+    # A grid charge is `import`.
+    assert solver_plan._plan_mode(charging) == "import"
+    # With the home battery's own limits, a full battery left idle while its
+    # surplus solar is exported is self-consumption, not a hold; with room it
+    # is a hold. And the plan carries every period's mode.
+    home = BatteryConfig(
+        name="home",
+        capacity_kwh=10.0,
+        initial_soc_kwh=9.5,
+        min_soc_kwh=1.0,
+        max_soc_kwh=9.5,
+        max_charge_kw=4.0,
+        max_discharge_kw=4.0,
+        charge_efficiency=0.95,
+        discharge_efficiency=0.95,
+        charge_cost=0.006,
+        discharge_cost=0.006,
+        salvage_value=0.25,
+    )
+    exporting_solar = dataclasses.replace(
+        charging,
+        battery_charge_kw=np.zeros(n),
+        battery_discharge_kw=np.zeros(n),
+        grid_import_kw=np.zeros(n),
+        grid_export_kw=3.0 * first,
+    )
+    assert solver_plan._plan_mode(exporting_solar, 0, home) == "self_consume"
+    with_room = dataclasses.replace(home, initial_soc_kwh=5.0)
+    assert solver_plan._plan_mode(exporting_solar, 0, with_room) == "hold"
+    modes = solver_plan.site_modes(exporting_solar, home)
+    assert len(modes) == n and modes[0] == "self_consume"
+
     # test_the_crossing_instrument_measures_a_feasible_pin
     pinned = _pinned(discharging, cost_delta=0.25)
     rec = solver_plan.period0_crossing_delta(
@@ -604,12 +690,17 @@ def test_hysteresis_survives_a_failing_re_solve(
 
     # discharging and idle, as on 18 Oct at the reserve floor (a plan that
     # charges from the grid takes its own rule, `grid_charge`, outside the cap)
+    # idle with the grid carrying the house: a Hold, against the battery
+    # carrying it (Self-Consume). The switch is between modes.
     idle_plan = dataclasses.replace(
         discharging,
         battery_discharge_kw=np.zeros(len(discharging.battery_discharge_kw)),
         battery_charge_kw=np.zeros(len(discharging.battery_charge_kw)),
+        grid_import_kw=np.asarray(discharging.grid_import_kw, dtype=float)
+        + np.asarray(discharging.battery_discharge_kw, dtype=float),
     )
-    assert solver_plan._deadband_class(solver_plan._period0_net_kw(idle_plan)) == 0
+    assert solver_plan._plan_mode(idle_plan) == "hold"
+    assert solver_plan._plan_mode(discharging) == "self_consume"
     published, switched_at = discharging, []
     for minute in range(91):
         out = flip(idle_plan if minute % 2 == 0 else discharging, published)
@@ -618,7 +709,7 @@ def test_hysteresis_survives_a_failing_re_solve(
         assert out.period0_hysteresis in (
             "switched",
             "kept_switch_cap",
-            "same_direction",
+            "same_mode",
         )
         published = out
     assert switched_at, "the plan never switched at all"

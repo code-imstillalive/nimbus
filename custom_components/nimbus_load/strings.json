@@ -1573,6 +1573,9 @@
       "current_dispatch_hold": {
         "name": "Solver Current Dispatch Hold"
       },
+      "current_dispatch_mode": {
+        "name": "Solver Current Dispatch Mode"
+      },
       "current_dispatch_solar_charge": {
         "name": "Solver Current Dispatch Solar Charge"
       },
