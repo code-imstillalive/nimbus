@@ -471,6 +471,140 @@ def test_a_circuit_naming_an_unknown_load_is_refused_by_name():
     assert np.all(np.diff(lat) <= 1e-6)
     assert _kwh(lat, sb_hours[1:]) < _kwh(fresh.grid_export_kw[:35], sb_hours[1:])
 
+    # test_curtailment_costs_the_plan_and_it_acts_early_where_that_pays
+    # (Mark Purcell, 6 Dec 2026: solar held back is energy lost, so the plan
+    # should spend effort avoiding it where that is cheaper). A curtailed kWh
+    # costs 2 c, capped just under the size of a negative export price.
+    _solver_lp._lex_calibration_failed_until = 0.0
+    rates = network.solar_curtailment_rates(np.array([0.06, 0.0, -0.005, -0.03, -0.08]))
+    np.testing.assert_allclose(rates, [0.02, 0.02, 0.0045, 0.02, 0.02], atol=1e-12)
+    # Never as much as exporting would cost: at any negative price the plan
+    # still curtails and does not export at a loss to avoid it.
+    assert np.all(rates[2:] < np.array([0.005, 0.03, 0.08]))
+
+    cd_hrs = np.arange(24) + 6  # hourly from 06:00
+    cd_solar = np.clip(10.5 * np.sin((cd_hrs - 6) / 12 * np.pi), 0, None)
+    cd_solar[cd_hrs >= 18] = 0
+    cd_load = np.where((cd_hrs >= 17) & (cd_hrs < 23), 3.0, 1.0).astype(float)
+    cd_imp = np.where((cd_hrs >= 17) & (cd_hrs < 21), 0.45, 0.30)
+
+    def _curtail_day(exp, export_limit, pool=False):
+        return build_plan(
+            periods=PeriodGrid(np.ones(24)),
+            grid=GridConfig(
+                import_price=cd_imp,
+                export_price=exp,
+                import_limit_kw=20.0,
+                export_limit_kw=export_limit,
+            ),
+            batteries=[
+                BatteryConfig(
+                    name="home",
+                    capacity_kwh=13.5,
+                    initial_soc_kwh=4.0,
+                    min_soc_kwh=1.0,
+                    max_soc_kwh=13.5,
+                    max_charge_kw=5.0,
+                    max_discharge_kw=5.0,
+                    charge_efficiency=0.95,
+                    discharge_efficiency=0.95,
+                    charge_cost=0.005,
+                    discharge_cost=0.005,
+                    salvage_value=0.10,
+                )
+            ],
+            solar=SolarConfig(forecast_kw=cd_solar),
+            loads=[LoadConfig(name="house", forecast_kw=cd_load)],
+            adequacy_loads=[
+                AdequacyLoadConfig(
+                    name="pool",
+                    max_power_kw=2.0,
+                    target_kwh=8.0,
+                    earliest_period=0,
+                    deadline_period=11,
+                    shortfall_price=50.0,
+                )
+            ]
+            if pool
+            else None,
+        )
+
+    def _cd_kwh(kw):
+        return float(np.sum(kw))  # hourly periods
+
+    def _grid_money(plan, exp):
+        return float(np.sum(cd_imp * plan.grid_import_kw - exp * plan.grid_export_kw))
+
+    # A day the forecast predicts curtailment: 80 kWh of solar, a 13.5 kWh
+    # battery at 30 %, export worth 3 c early, 1 c at 09:00, negative from
+    # 10:00 to 15:00 (-3 c, -8 c at 12:00-14:00). Free, the plan sold 1 kWh
+    # before 10:00, put 9.7 kWh (11.1 with no export limit) into the battery
+    # in the negative hours and curtailed 35.7 kWh (32.9).
+    predicted = np.full(24, 0.06)
+    predicted[(cd_hrs >= 6) & (cd_hrs < 9)] = 0.03
+    predicted[(cd_hrs >= 9) & (cd_hrs < 10)] = 0.01
+    predicted[(cd_hrs >= 10) & (cd_hrs < 15)] = -0.03
+    predicted[(cd_hrs >= 12) & (cd_hrs < 14)] = -0.08
+    predicted[(cd_hrs >= 15) & (cd_hrs < 17)] = 0.02
+    predicted[(cd_hrs >= 17) & (cd_hrs < 21)] = 0.12
+    negative = predicted < 0
+    for limit, free_curtailed, free_money in (
+        (5.0, 35.71, 2.708),
+        (20.0, 32.86, 2.665),
+    ):
+        day = _curtail_day(predicted, limit)
+        assert day.status == "optimal"
+        # It sells early for pennies to make room...
+        assert _cd_kwh(day.battery_discharge_kw[cd_hrs < 10]) == pytest.approx(
+            2.85, abs=0.02
+        )
+        # ...keeps the battery's charging for the hours that would otherwise
+        # be curtailed...
+        assert _cd_kwh(day.battery_charge_kw[negative]) > 11.5
+        # ...and curtails less, for no more grid money.
+        assert _cd_kwh(day.solar_curtailed_kw) < free_curtailed - 2.0
+        assert _grid_money(day, predicted) <= free_money + 1e-3
+        # It never exports at a loss to avoid curtailing.
+        assert _cd_kwh(day.grid_export_kw[negative]) == pytest.approx(0.0, abs=1e-6)
+        # What the curtailment cost the plan, on its own: 2 c a kWh here.
+        assert day.solar_curtailment_cost == pytest.approx(
+            0.02 * _cd_kwh(day.solar_curtailed_kw), rel=1e-6
+        )
+    # No control is plugged in anywhere yet, so every site plans like this
+    # one: what the 5 kW export limit forces is still shown as curtailment
+    # (never as export above the limit), after the early actions.
+    limited = _curtail_day(predicted, 5.0)
+    assert np.all(limited.grid_export_kw <= 5.0 + 1e-6)
+    at_limit = (limited.grid_export_kw >= 5.0 - 1e-6) & (predicted > 0)
+    assert _cd_kwh(limited.solar_curtailed_kw[at_limit]) == pytest.approx(
+        1.42, abs=0.02
+    )
+    # With why, read off the plan: 10:00-11:00 the price is negative and the
+    # battery is charging flat out; 12:00-14:00 it is full; at 15:00 the price
+    # is positive again and the export limit is what holds the rest back.
+    assert limited.solar_curtailment_reason[:10] == (
+        (None,) * 4 + ("export_price",) * 5 + ("export_limit",)
+    )
+    assert limited.solar_curtailment_battery[:10] == (
+        (None,) * 4 + ("charging_at_limit",) * 2 + ("full",) * 4
+    )
+    assert not any(limited.solar_curtailment_reason[10:])
+
+    # A flexible load whose cheap default is to run early: a pool (8 kWh,
+    # 2 kW, any time 06:00-18:00) on a day export is worth nothing until
+    # 11:00 and negative from 11:00 to 15:00. Free, it ran 08:00-12:00 and
+    # the plan curtailed 38.1 kWh; priced, it runs in the hours that would be
+    # curtailed and the morning's solar is exported instead.
+    flexible = np.full(24, 0.0)
+    flexible[(cd_hrs >= 11) & (cd_hrs < 15)] = -0.05
+    flexible[(cd_hrs >= 17) & (cd_hrs < 21)] = 0.12
+    moved = _curtail_day(flexible, 20.0, pool=True)
+    assert moved.status == "optimal"
+    pool_kw = moved.adequacy_loads[0].power_kw
+    assert _cd_kwh(pool_kw[flexible < 0]) == pytest.approx(8.0, abs=1e-3)
+    assert _cd_kwh(moved.solar_curtailed_kw) < 38.13 - 20.0
+    assert _grid_money(moved, flexible) <= 3.122 + 1e-3
+
 
 def _tank_plan(n=24, **coupling):
     th = {

@@ -1047,6 +1047,18 @@ class Plan:
     # published plan cost leaves it out and publishes it on its own. 0.0 with
     # the floor off, and never charged on a committed (P2P) export.
     export_floor_penalty_cost: float = 0.0
+    # What the plan's curtailment cost it, in $ (`solar_curtailment_rates`:
+    # solar held back is energy lost, so it is not free). Part of total_cost;
+    # the published plan cost leaves it out, like the export floor's penalty,
+    # because it is a preference the plan pays and not money. The kW held back
+    # per period is `solar_curtailed_kw`. 0.0 on a Plan built before this.
+    solar_curtailment_cost: float = 0.0
+    # Per period, why the plan holds solar back (`solar_curtailment_reasons`):
+    # the grid side (export_limit, export_price, export_floor, other) and the
+    # battery side (full, charging_at_limit, has_room); None where it curtails
+    # nothing. Empty on a Plan built before this.
+    solar_curtailment_reason: tuple[str | None, ...] = ()
+    solar_curtailment_battery: tuple[str | None, ...] = ()
     # nimbus issue #1480: the dollar total of the #731 round-trip-loss
     # tie-breaker (`charge_loss_cost`/`discharge_loss_cost`, capped at
     # MIN_CHARGE_DISCHARGE_COST_SPREAD per kWh) actually carried by this
@@ -1336,6 +1348,105 @@ def _risk_adjusted(
 # the battery has room; above zero, so with a full battery exporting still
 # beats curtailing (which earns nothing).
 EXPORT_FLOOR_RESIDUAL_VALUE = 0.001
+
+# Solar held back is energy lost, so curtailing is not free in the plan (Mark
+# Purcell, 6 Dec 2026). A curtailed kWh costs this much, $/kWh: above the
+# battery's own cycle costs, so the plan holds charging for the hours that
+# would otherwise be curtailed, runs flexible loads there and sells a little
+# earlier to make room...
+SOLAR_CURTAILMENT_COST = 0.02
+# ...but never as much as exporting it would cost. In a period with a negative
+# export price the cost stays this far under the price's size, so the plan
+# still curtails there and does not export at a loss to avoid it.
+SOLAR_CURTAILMENT_UNDER_EXPORT = 0.0005
+
+
+def solar_curtailment_rates(
+    effective_export_price: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Per-period $/kWh a curtailed kWh costs the plan: `SOLAR_CURTAILMENT_COST`,
+    capped just under the size of that period's negative export price.
+
+    Measured on a day the forecast predicts curtailment (80 kWh of solar, a
+    13.5 kWh battery, a 5 kW export limit, negative prices 10:00-15:00, a pool
+    free to run all day): free, the plan charged early and curtailed 27.7 kWh;
+    from about 1 c it held the charging for the negative hours, sold 2.9 kWh
+    early and curtailed 5.5 to 6.9 kWh less, for the same grid money; at 10 c,
+    above the negative price, it exported 20.8 kWh at a loss to avoid
+    curtailing. 0.2 c, under the battery's cycle costs, moved nothing.
+
+    Never a large flat penalty. Measured with one ($20/kWh) under a binding
+    export limit: the plan cycled the battery to burn the surplus in
+    round-trip losses, because any loss was cheaper than the penalty."""
+    price = np.asarray(effective_export_price, dtype=np.float64)
+    under_export = np.maximum(-price - SOLAR_CURTAILMENT_UNDER_EXPORT, 0.0)
+    return np.where(
+        price < 0.0,
+        np.minimum(SOLAR_CURTAILMENT_COST, under_export),
+        SOLAR_CURTAILMENT_COST,
+    ).astype(np.float64)
+
+
+# Why a period's solar is held back, read off the solved plan (what was at its
+# limit), never worked out afterwards from prices alone. The grid side: the
+# export was at its limit, or exporting did not pay (a negative price, or one
+# under the export floor)...
+CURTAILED_EXPORT_LIMIT = "export_limit"
+CURTAILED_EXPORT_PRICE = "export_price"
+CURTAILED_EXPORT_FLOOR = "export_floor"
+CURTAILED_OTHER = "other"
+# ...and the battery side: every battery was full, or one with room was
+# charging at its limit, or the plan left room unused.
+CURTAILED_BATTERY_FULL = "full"
+CURTAILED_BATTERY_CHARGE_LIMIT = "charging_at_limit"
+CURTAILED_BATTERY_HAS_ROOM = "has_room"
+# Under this, a period is not curtailing (kW).
+CURTAILED_MIN_KW = 0.005
+
+
+def solar_curtailment_reasons(
+    *,
+    curtailed_kw: NDArray[np.float64],
+    export_kw: NDArray[np.float64],
+    export_limit_kw: NDArray[np.float64],
+    export_price: NDArray[np.float64],
+    export_floor_price: float | None,
+    batteries: list[tuple[NDArray[np.float64], NDArray[np.float64], float, float]],
+) -> tuple[tuple[str | None, ...], tuple[str | None, ...]]:
+    """Per period, why solar is held back: (the grid side, the battery side),
+    each None where the plan curtails nothing.
+
+    `batteries` is one (charge_kw, soc_kwh after the period, max_charge_kw,
+    max_soc_kwh) per battery the plan may charge."""
+    tol = 1e-4
+    grid_side: list[str | None] = []
+    battery_side: list[str | None] = []
+    for t in range(len(curtailed_kw)):
+        if float(curtailed_kw[t]) <= CURTAILED_MIN_KW:
+            grid_side.append(None)
+            battery_side.append(None)
+            continue
+        price = float(export_price[t])
+        if float(export_kw[t]) >= float(export_limit_kw[t]) - tol:
+            grid_side.append(CURTAILED_EXPORT_LIMIT)
+        elif price < 0.0:
+            grid_side.append(CURTAILED_EXPORT_PRICE)
+        elif export_floor_price and price < float(export_floor_price):
+            grid_side.append(CURTAILED_EXPORT_FLOOR)
+        else:
+            grid_side.append(CURTAILED_OTHER)
+        with_room = [
+            (charge, cap)
+            for charge, soc, cap, full in batteries
+            if float(soc[t]) < full - 1e-3
+        ]
+        if not with_room:
+            battery_side.append(CURTAILED_BATTERY_FULL)
+        elif any(float(charge[t]) >= cap - tol for charge, cap in with_room):
+            battery_side.append(CURTAILED_BATTERY_CHARGE_LIMIT)
+        else:
+            battery_side.append(CURTAILED_BATTERY_HAS_ROOM)
+    return tuple(grid_side), tuple(battery_side)
 
 
 def export_floor_penalty_rates(
@@ -2944,6 +3055,27 @@ def _build_plan_once(
         export_floor_exempt0 = bool(n and committed[0])
         export_floor_penalty = np.where(committed, 0.0, export_floor_penalty)
         sell_margin_exempt[: len(committed)] = committed
+
+    # Curtailment is not free (`solar_curtailment_rates`): every kW of solar
+    # the plan leaves unused is its own priced variable, with
+    # `solar_used + curtailed == effective solar`. Only periods with solar
+    # carry one.
+    solar_curtailed_vars: dict[int, str] = {}
+    curtailment_rates = solar_curtailment_rates(effective_export_price)
+    for t in range(n):
+        if float(effective_solar_kw[t]) <= 0.0:
+            continue
+        held = p.add_variable(
+            f"solar_curtailed_{t}",
+            lb=0.0,
+            cost=float(curtailment_rates[t]) * float(hours[t]),
+        )
+        p.add_eq_constraint(
+            {solar_used[t]: 1.0, held: 1.0},
+            float(effective_solar_kw[t]),
+            name=f"solar_curtailed_t{t}",
+        )
+        solar_curtailed_vars[t] = held
 
     # Mechanism 3 continued: sheddable loads' own effective (pessimistic-
     # leaning) demand -- both the shed ceiling and the balance-equation
@@ -5208,6 +5340,10 @@ def _build_plan_once(
                 costs[grid_import_excess[t]] = (float(imp[t]) + excess_rate) * float(
                     hours[t]
                 )
+            if 0 in solar_curtailed_vars:
+                costs[solar_curtailed_vars[0]] = (
+                    float(solar_curtailment_rates(exp[:1])[0]) * hours0
+                )
             short_rate = (
                 excess_rate
                 + float(np.max(np.abs(imp)))
@@ -5520,6 +5656,12 @@ def _build_plan_once(
     export_floor_penalty_cost = float(
         np.sum(export_floor_penalty * _get(grid_export) * hours)
     )
+    solar_curtailment_cost = float(
+        sum(
+            float(curtailment_rates[t]) * p.value_of(result, var) * float(hours[t])
+            for t, var in solar_curtailed_vars.items()
+        )
+    )
     battery_charge_earliness_cost = float(
         sum(
             np.sum(_get(charge_vars[name]) * costs)
@@ -5545,6 +5687,27 @@ def _build_plan_once(
     p2p_block_short_arr = np.zeros(n, dtype=np.float64)
     for t, short in block_short.items():
         p2p_block_short_arr[t] = max(0.0, p.value_of(result, short))
+    solar_held_back = np.zeros(n, dtype=np.float64)
+    for t, var in solar_curtailed_vars.items():
+        solar_held_back[t] = max(0.0, p.value_of(result, var))
+    by_name = {bp.name: bp for bp in plan_batteries}
+    curtailment_reason, curtailment_battery = solar_curtailment_reasons(
+        curtailed_kw=solar_held_back,
+        export_kw=_get(grid_export),
+        export_limit_kw=export_limit_arr,
+        export_price=np.asarray(effective_export_price, dtype=np.float64),
+        export_floor_price=grid.export_floor_price,
+        batteries=[
+            (
+                by_name[b.name].charge_kw,
+                by_name[b.name].soc_kwh,
+                float(b.max_charge_kw),
+                float(b.max_soc_kwh),
+            )
+            for b in batteries
+            if b.available and b.max_charge_kw > 0.0 and b.name in by_name
+        ],
+    )
     return Plan(
         status="optimal",
         # nimbus issue #1179: carried on success as well as failure, so the
@@ -5593,6 +5756,9 @@ def _build_plan_once(
         grid_import_excess_kw=grid_import_excess_arr,
         grid_import_excess_penalty_cost=grid_import_excess_penalty_cost,
         export_floor_penalty_cost=export_floor_penalty_cost,
+        solar_curtailment_cost=solar_curtailment_cost,
+        solar_curtailment_reason=curtailment_reason,
+        solar_curtailment_battery=curtailment_battery,
         battery_loss_tiebreak_cost=battery_loss_tiebreak_cost,
         battery_charge_earliness_cost=battery_charge_earliness_cost,
         effective_solar_kw=np.asarray(effective_solar_kw, dtype=np.float64),
