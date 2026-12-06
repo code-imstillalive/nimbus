@@ -1393,6 +1393,11 @@ DISPATCH_MODE_DEADBAND_KW = 0.05
 # it, are still self-consumption. A difference up to this share of the
 # period's larger flow counts as a match.
 DISPATCH_MODE_MATCH_SHARE = 0.10
+#: ...and never more than this (Mark Purcell's review, 6 Dec 2026): a share of
+#: the flow grows with it, 4 kW on a 40 kW grid charge. The largest sliver the
+#: two testers reported was about 1 kW (of a 17 kW charge, #2631), so the cap
+#: sits just above that.
+DISPATCH_MODE_MATCH_MAX_KW = 1.5
 
 
 def battery_caps_kw(
@@ -1441,10 +1446,19 @@ def dispatch_mode(
     2. `hold`: what an idle battery gives. Solar less the house goes to or
        from the grid: spare solar exported instead of charged to keep
        headroom, the house imported to keep the battery for later.
-    3. `export`: more export (or less import) than self-consumption gives:
-       the battery sells into a price spike or a P2P block.
-    4. `import`: more import (or less export) than self-consumption gives:
-       the battery charges from the grid.
+    3. `export`: the battery discharges beyond what self-consumption would
+       (more than the house needs, or while there is spare solar to charge
+       from): it sells into a price spike or a P2P block.
+    4. `import`: the battery charges beyond what self-consumption would
+       (more than the spare solar, or while the house needs it): it charges
+       from the grid.
+
+    A plan between idle and self-consumption is `self_consume` too (Mark
+    Purcell's review, 6 Dec 2026: "force only an export in peak or a charge
+    off peak"): the battery covering part of the house, or charging from
+    spare solar at a slower rate, is neither an export nor a grid charge. So
+    `export` always means the battery discharges and `import` that it
+    charges, and those two are the only forced commands.
 
     Reference household, 6 Dec 2026: the plan's next minute, on a solar
     forecast of 0.35 kW, covered the house from the battery. That is
@@ -1453,11 +1467,16 @@ def dispatch_mode(
     db = DISPATCH_MODE_DEADBAND_KW
     net_demand = grid_net_kw + battery_kw
     passive = min(max(net_demand, -max(0.0, charge_cap_kw)), max(0.0, discharge_cap_kw))
-    match = max(db, DISPATCH_MODE_MATCH_SHARE * max(abs(battery_kw), abs(grid_net_kw)))
+    match = min(
+        DISPATCH_MODE_MATCH_MAX_KW,
+        max(db, DISPATCH_MODE_MATCH_SHARE * max(abs(battery_kw), abs(grid_net_kw))),
+    )
     if abs(battery_kw - passive) <= match:
         return DISPATCH_MODE_SELF_CONSUME
     if abs(battery_kw) <= db:
         return DISPATCH_MODE_HOLD
+    if 0.0 < battery_kw < passive or passive < battery_kw < 0.0:
+        return DISPATCH_MODE_SELF_CONSUME
     return DISPATCH_MODE_EXPORT if battery_kw > passive else DISPATCH_MODE_IMPORT
 
 

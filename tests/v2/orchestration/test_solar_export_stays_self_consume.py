@@ -85,14 +85,39 @@ def test_no_export_or_no_discharge_is_not():
     assert mode(0.0, load=1.0, solar=6.0) == "hold"  # headroom kept for later
     assert mode(0.0, load=2.0) == "hold"  # the battery kept for later (#1654)
 
-    # export: more export (or less import) than self-consumption gives.
+    # Between idle and self-consumption is self-consumption too (Mark
+    # Purcell's review, 6 Dec 2026: "force only an export in peak or a charge
+    # off peak"): a set, slower charge from spare solar, and the battery
+    # covering only a part of the house, are neither.
+    assert mode(-2.0, load=1.0, solar=6.0) == "self_consume"
+    assert mode(1.0, load=3.0) == "self_consume"
+
+    # export: the battery discharges beyond what self-consumption would.
     assert mode(4.5, load=1.0) == "export"  # a P2P block, a price spike
     assert mode(4.0, load=1.0, solar=2.0) == "export"
-    assert mode(-2.0, load=1.0, solar=6.0) == "export"  # a set, slower charge
-    # import: more import (or less export) than self-consumption gives.
+    assert mode(2.0, load=1.0, solar=4.0) == "export"  # with solar to charge from
+    # import: it charges beyond what self-consumption would.
     assert mode(-5.0, load=1.0) == "import"  # charging from the grid
     assert mode(-5.0, load=1.0, solar=2.0) == "import"
-    assert mode(1.0, load=3.0) == "import"  # the battery covers only a part
+    assert mode(-2.0, load=3.0) == "import"  # while the house needs it
+
+    # So export always discharges and import always charges.
+    # The match never grows past 1.5 kW (the same review): 3 kW of grid in a
+    # 33 kW charge is a grid charge, not a sliver; 0.4 kW in it still is one,
+    # and so is the tester's own case, about 1 kW of a 17 kW charge (#2631).
+    def big(battery, grid):
+        return solver_shared.dispatch_mode(
+            battery_kw=battery,
+            grid_net_kw=grid,
+            charge_cap_kw=40.0,
+            discharge_cap_kw=40.0,
+        )
+
+    assert big(-33.0, 3.0) == "import"
+    assert big(-30.4, 0.4) == "self_consume"
+    assert big(-17.0, 1.0) == "self_consume"
+    assert big(36.0, -33.0) == "export"  # 3 kW house, 33 kW sold
+    assert big(-36.5, 38.0) == "import"  # a 38 kW grid charge
 
     # What the battery can do by itself: its power, its room, its energy.
     caps = {

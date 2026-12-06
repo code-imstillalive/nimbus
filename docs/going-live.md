@@ -81,7 +81,7 @@ something looks wrong.
 | … attribute `generated_at` | When this plan was made. A plan that stops updating must not be followed. |
 | … attribute `absorb_surplus` (`absorb_surplus_reason`) | True when there is spare solar the plan did not count on, and exporting it pays less than your *Don't sell below* price: put the inverter in self-consumption so the spare goes into the battery. See [Configuration reference](configuration-reference.md). |
 | … attribute `price_spike_active` | A price spike is on. Never delay acting on it. |
-| `sensor.nimbus_solver_current_dispatch_mode` | The mode the plan means for your site now: `self_consume` (the default: what your inverter does by itself), `hold` (the battery idle), `export` or `import` (the plan wants more export, or more import, than the inverter would give by itself). Each row of the plan's `forecast` carries the same as `dispatch_mode`. |
+| `sensor.nimbus_solver_current_dispatch_mode` | The mode the plan means for your site now: `self_consume` (the default: what your inverter does by itself), `hold` (the battery idle), `export` (the battery sells: it discharges beyond what the house needs) or `import` (the battery charges from the grid). Those two are the only modes that send the battery a forced command. Each row of the plan's `forecast` carries the same as `dispatch_mode`. |
 | `sensor.nimbus_solver_current_dispatch_hold` | True when the plan keeps the battery idle **while the grid supplies the house** (self-consumption would drain the battery instead). |
 | `sensor.nimbus_solver_current_dispatch_solar_charge` | True when the plan charges the battery **from solar alone** and sells nothing: self-consumption does what the plan wants, and on a duller morning than forecast it charges from the sun there is instead of the grid. Within 5 minutes of a solar charge, a hold that is short by at most 2 kW stays a solar charge, so the inverter doesn't switch modes every minute while solar is about equal to the load. |
 | `sensor.nimbus_solver_current_dispatch_direction` | The plan's direction now, in words: handy for dashboards. |
@@ -497,15 +497,18 @@ Assistant starts, and when the arm switch changes.
    - `hold`, what an idle battery gives (and you gave the hold signal and a
      Hold action): **Hold**. Spare solar exported to keep room for later, or
      the house imported to keep the battery for later;
-   - `export`, more export (or less import) than those give, for example the
-     battery selling into a P2P block or a price spike;
-   - `import`, more import (or less export) than those give, for example the
-     battery charging from the grid at a low price.
+   - `export`, the battery discharging beyond what self-consumption would,
+     for example selling into a P2P block or a price spike: **Discharge** at
+     the plan's kW;
+   - `import`, the battery charging beyond what self-consumption would, for
+     example from the grid at a low price: **Charge** at the plan's kW.
 
-   For `export` and `import` the battery is sent the plan's kW in its planned
-   direction: **Discharge** when the plan discharges, **Charge** when it
-   charges. The row's own `battery_kw`, `solar_kw`, `load_kw` and
-   `grid_import_kw` / `grid_export_kw` show what makes the flow up.
+   A plan between an idle battery and self-consumption is `self_consume`
+   too: the battery covering only part of the house, or charging from spare
+   solar at a slower rate than it could. So Discharge and Charge are only
+   ever sent for a real sale or a real grid charge. The row's own
+   `battery_kw`, `solar_kw`, `load_kw` and `grid_import_kw` /
+   `grid_export_kw` show what makes the flow up.
 
    Spare solar to soak up (`absorb_surplus`) is also Self-Consume. On a plan
    from a Nimbus version that did not publish the mode yet, the blueprint

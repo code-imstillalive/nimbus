@@ -2092,7 +2092,7 @@ GLOSSARY: tuple[tuple[str, str, str], ...] = (
     ),
     (
         "Site mode",
-        "What each period of the plan means for your site. Self-consume is the default: the inverter covers the house from the battery and charges it from spare solar by itself. Hold keeps the battery idle. Export and import mean the plan wants more export, or more import, than the inverter would give by itself.",
+        "What each period of the plan means for your site. Self-consume is the default: the inverter covers the house from the battery and charges it from spare solar by itself. Hold keeps the battery idle. Export means the battery sells (it discharges beyond what the house needs) and import that it charges from the grid; those two are the only modes that send the battery a forced command. A battery covering part of the house, or charging from spare solar more slowly than it could, is self-consume too.",
         "The battery covering a 2 kW house overnight: self_consume. A full battery with spare solar going out: self_consume. A 12 kW P2P block: export. A cheap-hours grid charge: import.",
     ),
     (

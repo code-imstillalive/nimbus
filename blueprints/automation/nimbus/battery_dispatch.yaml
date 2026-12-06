@@ -9,8 +9,7 @@ blueprint:
 
     The plan says which mode each period means for your site, and
     Self-Consume is its default: the battery is sent a Charge or Discharge
-    command only while the plan wants more import or export than your
-    inverter would give by itself (a grid charge, a sale to the grid).
+    command only for a real grid charge or a real sale to the grid.
     Covering the house and charging from the sun are left to the inverter.
 
 
@@ -544,11 +543,10 @@ variables:
     {{ f is iterable and f is not string and f | length > i
        and f[i] is mapping and f[i].get('dispatch_solar_export') == true }}
   # Mark Purcell, 6 Dec 2026: the plan says the site's mode for each period,
-  # and Self-Consume is its default. `export` and `import` mean the plan wants
-  # more export, or more import, than the inverter would give by itself: the
-  # battery is then sent the plan's kW in its planned direction (Discharge for
-  # a sale or a part-covered house, Charge for a grid charge or a set, slower
-  # solar charge). `hold` is this inverter's Hold. '' on a plan from before
+  # and Self-Consume is its default. `export` means the battery sells (it
+  # discharges beyond what the house needs) and `import` that it charges from
+  # the grid: Discharge and Charge at the plan's kW, the only forced commands
+  # (his review, the same day). `hold` is this inverter's Hold. '' on a plan from before
   # the plan published it; the older reading of the plan's kW below then
   # stands.
   plan_mode: >-
