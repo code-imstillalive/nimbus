@@ -258,6 +258,43 @@ def test_a_forecast_swapped_with_its_own_band_cannot_build(
             np.sum(np.asarray(spike_plan.grid_export_kw)[4:10]) * 0.5
         ) == pytest.approx(15.0, abs=0.1)
 
+    # test_the_evening_need_counts_the_house_at_its_upper_band (review, 6 Dec 2026): a
+    # block is a commitment, so the cap counts the house at the load forecast's upper
+    # band where there is one, never below the central forecast. 17:00-20:00 at 5 kW
+    # plus the house: 0.5 kW central gives 17.82 kWh at the opening, 0.6 kW upper 18.14.
+    # A block whose end is not after its start (22:00-02:00) is not configured, so a
+    # block's evening never runs past midnight.
+    block_cfg = {
+        "solver_p2p_block_1_rate_kw": 5.0,
+        "solver_p2p_block_1_start_hour": 17.0,
+        "solver_p2p_block_1_end_hour": 20.0,
+    }
+    block_times = [spike_now + timedelta(minutes=30 * i) for i in range(n)]
+    block_cps = solver_plan.terminal_value_checkpoints(block_cfg, block_times)
+    central = solver_plan.block_need_caps_kwh(
+        block_cfg, block_times, block_cps, [0.5] * n, [0.5] * n, 0.926
+    )
+    upper = solver_plan.block_need_caps_kwh(
+        block_cfg, block_times, block_cps, [0.5] * n, [0.5] * n, 0.926, [0.6] * n
+    )
+    assert central == {3: pytest.approx(17.82, abs=0.01)}
+    assert upper == {3: pytest.approx(18.14, abs=0.01)}
+    assert (
+        solver_plan.block_need_caps_kwh(
+            block_cfg, block_times, block_cps, [0.5] * n, [0.5] * n, 0.926, [0.3] * n
+        )
+        == central
+    )  # never below the central forecast
+    past_midnight = {
+        **block_cfg,
+        "solver_p2p_block_2_rate_kw": 4.0,
+        "solver_p2p_block_2_start_hour": 22.0,
+        "solver_p2p_block_2_end_hour": 2.0,
+    }
+    assert solver_plan.solver_shared._configured_p2p_blocks(past_midnight) == [
+        (5.0, 1020, 1200)
+    ]
+
     # test_a_previous_first_period_the_reserve_forbids_is_named_and_changes_nothing: Half a kWh above the floor, cheap import now: the solve charges. The
     caplog.clear()
     with monkeypatch.context() as mp:

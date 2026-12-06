@@ -228,6 +228,7 @@ def block_need_caps_kwh(
     period_hours: list[float],
     load_kw: list[float],
     discharge_efficiency: float,
+    load_upper_kw: list[float] | None = None,
 ) -> dict[int, float] | None:
     """What each block-opening checkpoint may credit: the kWh that evening
     needs from the battery, the blocks' energy and the house until the
@@ -236,6 +237,14 @@ def block_need_caps_kwh(
     held back energy a small spike a few cents above the evening would
     have paid for, though the block could never use it). The horizon's last
     period is not capped. None without blocks.
+
+    The house part uses the load forecast's upper band where there is one
+    (`load_upper_kw`), never below the central forecast: a block is a
+    commitment, so the cap must not leave the battery short of it on an
+    evening the house uses more than forecast (6 Dec 2026, review).
+    Evening solar is not counted, which overstates the need slightly: the
+    safe side. A block always ends by midnight, since a block whose end is
+    not after its start is not configured (`_configured_p2p_blocks`).
     """
     blocks = solver_shared._configured_p2p_blocks(cfg)
     if not blocks:
@@ -262,7 +271,10 @@ def block_need_caps_kwh(
                 break
             minute = (start - day).total_seconds() / 60
             rate = sum(r for r, s, e in blocks if s <= minute < e)
-            need += (rate + max(float(load_kw[t]), 0.0)) * float(period_hours[t])
+            house = float(load_kw[t])
+            if load_upper_kw is not None and t < len(load_upper_kw):
+                house = max(house, float(load_upper_kw[t]))
+            need += (rate + max(house, 0.0)) * float(period_hours[t])
         caps[idx] = need / eff
     return caps
 
@@ -2222,6 +2234,7 @@ def assemble_and_solve_plan(
             period_hours_arr,
             load_kw,
             soc_envelope.charge_discharge_efficiency,
+            load_upper_kw,
         ),
         # Real economic cycle-wear cost (Track B2, 2026-08-22). 0.0
         # (unconfigured, the default) is a genuine no-op -- see
