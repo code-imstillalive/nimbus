@@ -21,7 +21,9 @@ from _ha_stubs import install_ha_stubs
 install_ha_stubs()
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from custom_components.nimbus_load import solver_publish
+import pytest
+
+from custom_components.nimbus_load import solver_publish, solver_shared
 
 
 def _flag(home_kw: float, grid_export_kw: float) -> bool:
@@ -42,3 +44,99 @@ def test_no_export_or_no_discharge_is_not():
     assert _flag(0.4, 0.3) is False  # covering the house, not selling
     assert _flag(0.0, 8.0) is False  # idle battery: not a discharge
     assert _flag(-3.0, 8.0) is False  # charging
+
+    # test_self_consume_is_the_default_site_mode
+    # Mark Purcell, 6 Dec 2026: "Don't make it an edge case, make it a core
+    # default." The planned grid flow is compared with what self-consumption,
+    # then an idle battery, would give at the same solar and house load; only
+    # a plan that wants more export or more import than those is forced.
+    def mode(battery, *, load, solar=0.0, room=True, energy=True):
+        """One period's mode: the battery's planned kW (+ discharge) against
+        a house and a sun, with a battery that has room / energy or not."""
+        return solver_shared.dispatch_mode(
+            battery_kw=battery,
+            grid_net_kw=load - solar - battery,
+            charge_cap_kw=5.0 if room else 0.0,
+            discharge_cap_kw=5.0 if energy else 0.0,
+        )
+
+    # 6 Dec 2026, 07:27: the plan's next minute, on a 0.36 kW solar forecast,
+    # covers a 1.39 kW house from the battery. Self-consume, so with a real
+    # 3 to 9 kW of sun the inverter charges instead of discharging.
+    assert mode(1.03, load=1.39, solar=0.36) == "self_consume"
+    # The battery carries the house overnight, or charges from the sun.
+    assert mode(2.0, load=2.0) == "self_consume"
+    assert mode(-4.0, load=1.0, solar=5.0) == "self_consume"
+    # A full battery exporting surplus solar, and an empty one importing for
+    # the house, are what self-consumption gives on its own: it wins the tie
+    # with hold.
+    assert mode(0.0, load=1.0, solar=6.0, room=False) == "self_consume"
+    assert mode(0.0, load=2.0, energy=False) == "self_consume"
+    # At its power limit, the rest crosses the meter: still self-consumption.
+    assert mode(-5.0, load=1.0, solar=9.0) == "self_consume"
+    assert mode(5.0, load=8.0) == "self_consume"
+    # Small differences fall to self_consume: a sliver from the battery in a
+    # solar export, a sliver of grid in a solar charge (26 Nov 2026).
+    assert mode(0.4, load=1.0, solar=8.6, room=False) == "self_consume"
+    assert mode(-5.0, load=1.0, solar=5.5) == "self_consume"
+    assert mode(0.0, load=2.0, solar=2.0) == "self_consume"
+
+    # hold: an idle battery, so solar less the house goes to or from the grid.
+    assert mode(0.0, load=1.0, solar=6.0) == "hold"  # headroom kept for later
+    assert mode(0.0, load=2.0) == "hold"  # the battery kept for later (#1654)
+
+    # Between idle and self-consumption is self-consumption too (Mark
+    # Purcell's review, 6 Dec 2026: "force only an export in peak or a charge
+    # off peak"): a set, slower charge from spare solar, and the battery
+    # covering only a part of the house, are neither.
+    assert mode(-2.0, load=1.0, solar=6.0) == "self_consume"
+    assert mode(1.0, load=3.0) == "self_consume"
+
+    # export: the battery discharges beyond what self-consumption would.
+    assert mode(4.5, load=1.0) == "export"  # a P2P block, a price spike
+    assert mode(4.0, load=1.0, solar=2.0) == "export"
+    assert mode(2.0, load=1.0, solar=4.0) == "export"  # with solar to charge from
+    # import: it charges beyond what self-consumption would.
+    assert mode(-5.0, load=1.0) == "import"  # charging from the grid
+    assert mode(-5.0, load=1.0, solar=2.0) == "import"
+    assert mode(-2.0, load=3.0) == "import"  # while the house needs it
+
+    # So export always discharges and import always charges.
+    # The match never grows past 1.5 kW (the same review): 3 kW of grid in a
+    # 33 kW charge is a grid charge, not a sliver; 0.4 kW in it still is one,
+    # and so is the tester's own case, about 1 kW of a 17 kW charge (#2631).
+    def big(battery, grid):
+        return solver_shared.dispatch_mode(
+            battery_kw=battery,
+            grid_net_kw=grid,
+            charge_cap_kw=40.0,
+            discharge_cap_kw=40.0,
+        )
+
+    assert big(-33.0, 3.0) == "import"
+    assert big(-30.4, 0.4) == "self_consume"
+    assert big(-17.0, 1.0) == "self_consume"
+    assert big(36.0, -33.0) == "export"  # 3 kW house, 33 kW sold
+    assert big(-36.5, 38.0) == "import"  # a 38 kW grid charge
+
+    # What the battery can do by itself: its power, its room, its energy.
+    caps = {
+        "min_soc_kwh": 1.0,
+        "max_soc_kwh": 10.0,
+        "max_charge_kw": 5.0,
+        "max_discharge_kw": 5.0,
+        "charge_efficiency": 0.95,
+        "discharge_efficiency": 0.95,
+    }
+    assert solver_shared.battery_caps_kw(soc_start_kwh=10.0, hours=0.5, **caps) == (
+        0.0,
+        5.0,
+    )
+    assert solver_shared.battery_caps_kw(soc_start_kwh=1.0, hours=0.5, **caps) == (
+        5.0,
+        0.0,
+    )
+    charge, discharge = solver_shared.battery_caps_kw(
+        soc_start_kwh=9.5, hours=1.0, **caps
+    )
+    assert charge == pytest.approx(0.5 / 0.95) and discharge == 5.0

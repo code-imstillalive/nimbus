@@ -310,6 +310,47 @@ def test_disarming_runs_the_fallback_whatever_the_plan_says():
     assert ctx["target_mode"] == "DIS"
     assert ran[0] == "discharge_actions"
 
+    # test_the_follower_takes_the_mode_from_the_plan
+    # Mark Purcell, 6 Dec 2026: the plan says each period's site mode
+    # (export / import / hold / self_consume, the default); the follower maps
+    # each to this inverter's own command.
+    def moded(mode, plan_kw, **kwargs):
+        row = {"dispatch_mode": mode, "battery_kw": float(plan_kw)}
+        return run("plan", plan=plan_kw, attrs={"forecast": [row]}, **kwargs)
+
+    # 6 Dec 2026: a 1.03 kW discharge to cover the house is Self-Consume, so
+    # the inverter follows the load and sun that are really there.
+    ran, ctx = moded("self_consume", "1.03", helper="DIS")
+    assert ctx["want"] == "SC"
+    assert ran == ["self_consume_actions", "input_text.set_value=SC"]
+    # So is a charge the plan takes from the sun.
+    assert moded("self_consume", "-3.0")[1]["want"] == "SC"
+    # More export or import than the inverter gives by itself is forced, at
+    # the plan's kW in the battery's planned direction: a sale, a grid charge,
+    # a set slower solar charge, a part-covered house.
+    ran, ctx = moded("export", "12.5")
+    assert ctx["want"] == "DIS" and ran[0] == "discharge_actions"
+    ran, ctx = moded("import", "-4.0")
+    assert ctx["want"] == "CHG" and ran[0] == "charge_actions"
+    assert moded("export", "-2.0")[1]["want"] == "CHG"
+    assert moded("import", "1.0")[1]["want"] == "DIS"
+    # Hold needs the hold signal and Hold actions chosen, as before.
+    hold = "sensor.nimbus_solver_current_dispatch_hold"
+    assert (
+        moded("hold", "0.0", hold_sensor=hold, extra={hold: "True"})[1]["want"]
+        == "HOLD"
+    )
+    assert moded("hold", "0.0")[1]["want"] == "SC"
+    assert (
+        moded("hold", "0.0", hold_sensor=hold, hold_actions=[], extra={hold: "True"})[
+            1
+        ]["want"]
+        == "SC"
+    )
+    # A plan from before the plan published its mode: its kW, as before.
+    _, ctx = run("plan", plan="1.03", attrs={"forecast": [{"battery_kw": 1.03}]})
+    assert ctx["want"] == "DIS"
+
     # test_absorb_surplus_uses_self_consume
     ran, _ = run("plan", plan="-2.0", helper="CHG", attrs={"absorb_surplus": True})
     assert ran == ["self_consume_actions", "input_text.set_value=SC"]

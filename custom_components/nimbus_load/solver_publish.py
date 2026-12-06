@@ -2357,6 +2357,7 @@ def publish_plan(
     # forecast table shows what the LP solved against. net_cost is the grid
     # cash flow only: import cost minus export and P2P bonus revenue, no
     # battery wear (2026-08-17).
+    _site_modes = tuple(getattr(plan, "site_modes", ()) or ())
     forecast = [
         {
             "time": grid_times[i].isoformat(),
@@ -2510,6 +2511,19 @@ def publish_plan(
             "dispatch_solar_export": _dispatch_solar_export(
                 float(home_net[i]), float(plan.grid_export_kw[i])
             ),
+            # Mark Purcell, 6 Dec 2026: the mode this period means for the
+            # site (self_consume, the default; hold; export; import), as the
+            # plan carries it (solver_plan.site_modes); see
+            # solver_shared.dispatch_mode(). The row's battery_kw, solar_kw,
+            # load_kw and grid_import_kw / grid_export_kw beside it are what
+            # make the flow up.
+            "dispatch_mode": _site_modes[i]
+            if i < len(_site_modes)
+            else solver_shared.dispatch_mode(
+                battery_kw=float(home_net[i]),
+                grid_net_kw=float(corrected_grid_import[i])
+                - float(plan.grid_export_kw[i]),
+            ),
             "dispatch_source_a_label": dispatch_breakdown[i][1],
             "dispatch_source_a_pct": dispatch_breakdown[i][2],
             "dispatch_source_b_label": dispatch_breakdown[i][3],
@@ -2565,8 +2579,24 @@ def publish_plan(
         }
         for i in range(n_periods)
     ]
+    # nimbus #1654 step 1: a Hold while importing stands only when it pays
+    # (solver_plan.period0_hold_check re-solved it); period 0 only, the one
+    # the inverter acts on. Record-only while HOLD_CHECK_ACTS is False.
+    if (
+        solver_shared.HOLD_CHECK_ACTS
+        and forecast
+        and getattr(plan, "period0_hold_check", None)
+        in ("self_consume", "self_consume_switch_cap")
+    ):
+        forecast[0]["dispatch_hold"] = False
     if forecast:
         _steady_solar_charge(forecast[0], now)
+        # Period 0's mode follows the two adjustments above: a Hold that does
+        # not pay, or a brief shortfall under a solar charge, is self-consume.
+        if forecast[0].get(
+            "dispatch_mode"
+        ) == solver_shared.DISPATCH_MODE_HOLD and not forecast[0].get("dispatch_hold"):
+            forecast[0]["dispatch_mode"] = solver_shared.DISPATCH_MODE_SELF_CONSUME
 
     # Named cost-component breakdown (2026-08-25, nimbus issue #149) --
     # see compute_cost_breakdown()'s own docstring for the full reasoning.
@@ -2757,6 +2787,17 @@ def publish_plan(
             # nimbus #1654: what the period-0 direction hysteresis did.
             "period0_hysteresis": getattr(plan, "period0_hysteresis", "off"),
             "period0_hysteresis_delta": getattr(plan, "period0_hysteresis_delta", None),
+            # nimbus #1654 step 1: whether period 0's Hold pays (see
+            # solver_plan.period0_hold_check) and by how much, $.
+            "period0_hold_check": getattr(plan, "period0_hold_check", "not_holding"),
+            "period0_hold_check_delta": getattr(plan, "period0_hold_check_delta", None),
+            # Only on a record-only flip the switch backstop would have refused
+            # had the check acted (absent otherwise).
+            **(
+                {"period0_hold_check_would_cap": True}
+                if getattr(plan, "period0_hold_check_would_cap", None)
+                else {}
+            ),
             # nimbus #2573: the home battery's own planned power now (+
             # discharge, - charge). The state stays the fleet total; a
             # dispatcher driving the house inverter follows this one. On a
