@@ -215,6 +215,41 @@ def test_no_history_or_too_little_is_no_model(caplog, house):
     assert house.model_type == chosen
     assert house.validation_recursive_mae_by_horizon  # measured, and only measured
 
+    # test_the_steps_with_real_readings_use_the_one_step_winner
+    # Mark Purcell's #23 (6 Dec 2026): the recursive 4 h score picked k-NN for
+    # a solar power signal, while GBRT was better one step ahead; on a clear
+    # morning ramp k-NN's first steps stayed near 0.3 kW against 3-4 kW
+    # measured. The steps whose lags are still real readings use the
+    # one-step winner; the steps fed on their own output keep the recursive one.
+    near = model.near_model_type_for
+    assert near("knn", {"knn": 0.80, "gbrt": 0.74, "naive": 1.3}) == "gbrt"
+    assert near("gbrt", {"knn": 0.70, "gbrt": 0.74, "naive": 1.3}) == "knn"
+    assert near("knn", {"knn": 0.70, "gbrt": 0.74, "naive": 1.3}) is None
+    assert near("naive", {"knn": 0.70, "gbrt": 0.74, "naive": 0.6}) is None
+    assert near("knn", {}) is None
+    knn_house = _as_knn(house)
+    flat = model.GBRT(n_estimators=5, max_depth=1, learning_rate=1.0, min_samples_leaf=1)
+    flat.fit(knn_house.x_train, np.full(len(knn_house.y_train), 5.0))
+    both = dataclasses.replace(knn_house, gbrt=flat, near_model_type="gbrt")
+    first_step = END
+    stamps = [first_step + timedelta(minutes=STEP * i) for i in range(16)]
+    recent = [(END - timedelta(minutes=m), 0.4) for m in (90, 60, 45, 30, 15, 0)]
+
+    def ahead(trained):
+        return model.predict(
+            trained, stamps, [20.0] * 16, [0.0] * 16, recent, STEP, allow_negative=True
+        ).values
+
+    assert ahead(both)[0] == pytest.approx(5.0, abs=0.01)  # real lags: GBRT
+    assert ahead(knn_house)[0] < 1.0  # k-NN alone, as before
+    assert max(ahead(both)[8:]) < 4.0  # self-fed steps: k-NN again
+    # An older saved model has no such field: it reads as None (unchanged).
+    old = dict(knn_house.__dict__)
+    old.pop("near_model_type", None)
+    restored = model.TrainedModel.__new__(model.TrainedModel)
+    restored.__setstate__(old)
+    assert restored.near_model_type is None
+
 
 # --- a burst load's running hold (#1703) ------------------------------------------------
 
