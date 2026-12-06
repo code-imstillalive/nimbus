@@ -46,8 +46,9 @@ something looks wrong.
   - **Measured curtailment signal**, for the solar forecaster: an on/off entity
     that is on while the inverters are held back now, or a numeric export or
     output limit in percent. Those minutes then don't read as cloud.
-  - **Curtailment switch**, for the load forecaster: a switch whose forward
-    `forecast` says when curtailment is planned.
+  - **Curtailment switch**, for the load forecaster: on while the inverter is
+    curtailing, optionally with a forward `forecast`. It only matters for a
+    load run to soak up otherwise-curtailed solar, such as a pool heater.
 
 ## The words used on this page
 
