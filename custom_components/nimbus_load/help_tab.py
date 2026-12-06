@@ -2463,6 +2463,14 @@ SETTINGS: dict[str, tuple[str, str]] = {
         "How many kWh the plan falls short of the P2P block under way, or the next one it cannot deliver in full (see Short block in the Glossary).",
         "0 when every block is met; 14.8 = the block stops 14.8 kWh early.",
     ),
+    "nimbus_solver_planned_curtailment_kw": (
+        "Solar the plan holds back right now: more than the house, the battery and the export can take, or not worth exporting. The plan sensor's curtailment_reason says which.",
+        "0 when nothing is held back; 1.3 = 1.3 kW of solar unused this period.",
+    ),
+    "nimbus_solver_expected_curtailment_kwh_today": (
+        "How many kWh of solar the plan expects to hold back today: what it expected so far, plus the rest of today.",
+        "0 on most days; 6.2 = about 6 kWh unused, usually around a negative export price or an export limit.",
+    ),
     "nimbus_solver_p2p_match_fraction": (
         "Share of what you offer that peers recently bought.",
         "0-1; 0.8 of 12 kW → 9.6 kW matched.",

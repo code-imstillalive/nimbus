@@ -84,6 +84,9 @@ def child_env(workdir: Path) -> dict[str, str]:
             "NIMBUS_SOLVER_PRICE_ERROR_HISTORY_PATH": str(
                 workdir / "price_error_history.json"
             ),
+            "NIMBUS_SOLVER_CURTAILMENT_RECORD_PATH": str(
+                workdir / "curtailment_record.json"
+            ),
             "GOLDEN_WORKDIR": str(workdir),
         }
     )

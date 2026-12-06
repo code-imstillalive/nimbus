@@ -798,10 +798,13 @@ _DIAGNOSTICS: _Card = (
         ("nimbus_solver_discharge_efficiency", "Discharge efficiency"),
         ("nimbus_solver_dispatch_dry_run", "Own dispatcher would set"),
         ("nimbus_counterfactual_soc", "Counterfactual SoC"),
+        ("nimbus_solver_planned_curtailment_kw", "Solar held back now"),
+        ("nimbus_solver_expected_curtailment_kwh_today", "Held back today"),
         ("section", "Solver config: configured once the wizard is complete."),
         ("section", "Own dispatcher: what it would command, in dry run."),
         ("section", "Counterfactual SoC: yesterday's real closing SoC."),
         ("section", "Discharge efficiency: one leg of the round trip."),
+        ("section", "Solar held back: solar the plan leaves unused; kWh expected."),
     ],
     "Readings only, for checking the plan.",
 )
@@ -1301,7 +1304,8 @@ def _chart() -> dict[str, Any]:
         "P2P block (% of battery); high and never worked off means the plan "
         "keeps putting it off. Green: state of charge; with more than one "
         "battery, one line each (the whole fleet's figure stays on Solver "
-        "Current SoC). Red: buy price.",
+        "Current SoC). Red: buy price. Yellow, dashed: solar the plan expects "
+        "to hold back (the plan sensor's rows say why).",
         [
             {
                 "entity": "@option:battery_sensor",
@@ -1413,6 +1417,21 @@ def _chart() -> dict[str, Any]:
                     ("Price scale", "price", "import_price", 100.0),
                 )
             ),
+            # Mark Purcell, 6 Dec 2026: where the plan expects to hold solar
+            # back. Last in the list, so the fill opacities above keep their
+            # places.
+            {
+                "entity": plan,
+                "name": "Solar held back ahead",
+                "curve": "stepline",
+                "color": "#ffd54f",
+                "stroke_width": 2,
+                "stroke_dash": 4,
+                "yaxis_id": "kw",
+                "unit": "kW",
+                "data_generator": _forecast("flow_pv_to_curtailment_kw"),
+                **ahead,
+            },
         ],
         height=360,
         graph_span="36h",

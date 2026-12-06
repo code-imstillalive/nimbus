@@ -1572,6 +1572,12 @@
       "p2p_block_short_kwh": {
         "name": "Solver P2P Block Short"
       },
+      "planned_curtailment_kw": {
+        "name": "Solver Planned Curtailment"
+      },
+      "expected_curtailment_kwh_today": {
+        "name": "Solver Expected Curtailment Today"
+      },
       "current_dispatch_hold": {
         "name": "Solver Current Dispatch Hold"
       },

@@ -31,7 +31,7 @@ filled in.
 | Planned departure | When the next trip starts (an input_datetime, a datetime or a timestamp sensor). The forecast is the away one from then on. |
 | Planned return | When you are back. Away until then and home from then, so the forecast climbs before you arrive. Set it on its own while already away. |
 | Curtailment switch | A switch/binary_sensor that's ON when your inverter is actively curtailing solar. Only relevant for a load run specifically to soak up otherwise-wasted solar (e.g. a pool heater). |
-| Measured curtailment signal | For the solar forecaster: a switch/binary_sensor that's ON while your inverters are held back now, or a numeric export/output limit in percent (curtailing while under 100). Curtailed minutes are left out of its training and live correction, so they don't read as cloud. A signal that never turns off, or is on for over 90 % of daylight, is ignored as not live (shown in the solar forecast sensor's `curtailment` attribute). Separate from the curtailment switch, which the load forecaster reads with its forward `forecast`. |
+| Measured curtailment signal | For the solar forecaster: a switch/binary_sensor that's ON while your inverters are held back now, or a numeric export/output limit in percent (curtailing while under 100). Curtailed minutes are left out of its training and live correction, so they don't read as cloud. A signal that never turns off, or is on for over 90 % of daylight, is ignored as not live (shown in the solar forecast sensor's `curtailment` attribute). Separate from the curtailment switch, which the load forecaster reads with its forward `forecast`. The Solver also reads it, only to keep its record of planned against measured curtailment (see *Solar held back* under the live Solver tuning knobs); it never changes the plan. |
 | Battery power sensor | A real, measured battery power sensor (shared "Power Signal" role) — never an optimizer's own plan/forecast entity. |
 | Grid power sensor | Real, measured grid import/export power — same caution as above. |
 | Solar power sensor | Real, measured solar production power — same caution as above. |
@@ -400,6 +400,40 @@ tune these directly, no need to re-run the wizard. Every entry in
   says when a dispatcher should let the inverter soak up spare solar
   instead of holding the plan's exact charge rate (`absorb_surplus_reason`
   says why or why not); Nimbus itself commands nothing.
+- **Solar held back (curtailment)** has no setting. Solar the plan leaves
+  unused is energy lost, so it is not free in the plan: a held-back kWh costs
+  it 2 c, and never as much as exporting it would cost (in a period with a
+  negative export price the cost stays just under that price's size, so the
+  plan still holds solar back there rather than export at a loss). With that,
+  on a day the forecast predicts curtailment the plan keeps the battery's
+  charging for the hours that would otherwise be curtailed, runs a flexible
+  load there, and sells a little earlier to make room, where each of those
+  costs less than the solar saved. Like the *Don't Sell Below* penalty this
+  is a preference, not money: the plan cost and its breakdown leave it out,
+  and it is published on its own as `curtailment_cost`.
+  - What the plan shows: `sensor.nimbus_solver_planned_curtailment_kw` (the
+    kW held back in the present period) and
+    `sensor.nimbus_solver_expected_curtailment_kwh_today` (expected so far
+    today, plus the rest of today). On the plan sensor, each row of
+    `forecast` that holds solar back has `flow_pv_to_curtailment_kw` and why:
+    `curtailment_reason` (`export_limit`: the export was at its limit;
+    `export_price`: the export price was negative; `export_floor`: it was
+    under *Don't Sell Below*; `other`) and `curtailment_battery` (`full`,
+    `charging_at_limit`, or `has_room` when the plan left room unused). The
+    same two for the present period, `next_curtailment_from` and
+    `expected_curtailment_kwh_tomorrow` are attributes of the plan sensor.
+    The Solver tab's plan chart draws it as a dashed yellow line.
+  - Nimbus does not limit any inverter. Every site is planned as able to
+    hold solar back. On a site that cannot, the solar the plan shows as held
+    back is exported.
+  - `curtailment_record` on the plan sensor keeps the last 7 days: the kWh
+    the plan expected to hold back (`expected_kwh`), what it expected the day
+    before (`day_ahead_kwh`), and, where *Measured curtailment signal* is set
+    (Hub → Configure → Forecaster settings), the minutes that signal was on
+    (`measured_minutes`) and an estimate of the kWh held back in them
+    (`measured_kwh`: the solar forecast for that moment less the live solar
+    reading, so it needs the Solver's solar power sensor). 60 days are kept
+    in `nimbus_solver_curtailment_record.json` in the config folder.
 - **Direction Change Margin** (#1654): a new plan only switches the site's
   mode (self-consume, hold, import, export: see
   [going live](going-live.md)) when the switch saves more than this over the

@@ -120,6 +120,7 @@ RISK_TIERS: list[tuple[str, str, int]] = [
     ("forecast_snapshot_store.py", "load forecaster (ML)", 2),
     ("solver_inputs/load.py", "solar and load inputs", 2),
     ("solver_inputs/solar*.py", "solar and load inputs", 2),
+    ("solver_inputs/curtailment.py", "solar and load inputs", 2),
     ("solver_inputs/forecast_snapshot.py", "solar and load inputs", 2),
     ("solver/forecast_source_selection.py", "solar and load inputs", 2),
     ("nem_region.py", "price inputs", 2),

@@ -62,10 +62,11 @@ except ImportError:  # pragma: no cover - standalone/cron path
 # nimbus issue #1784: the solar running-low gate's evidence, published in
 # solve_diagnostics. A downward import into the solver_inputs layer.
 try:
-    from .solver_inputs import battery_soc, solar_running_low
+    from .solver_inputs import battery_soc, curtailment, solar_running_low
 except ImportError:  # pragma: no cover - standalone/cron path
     from solver_inputs import (  # type: ignore[no-redef]
         battery_soc,
+        curtailment,
         solar_running_low,
     )
 
@@ -2235,8 +2236,14 @@ def publish_plan(
     # floor was set; the penalty is published on its own
     # (`export_floor_penalty`). With the floor off it is 0 and nothing moves.
     export_floor_penalty = float(getattr(plan, "export_floor_penalty_cost", 0.0) or 0.0)
+    # Mark Purcell, 6 Dec 2026: what curtailment costs the plan is the same
+    # kind of thing, a preference and not money, and is left out the same way
+    # (published on its own as `curtailment_cost`).
+    curtailment_preference = float(getattr(plan, "solar_curtailment_cost", 0.0) or 0.0)
     plan_cost = (
-        None if plan.total_cost is None else plan.total_cost - export_floor_penalty
+        None
+        if plan.total_cost is None
+        else plan.total_cost - export_floor_penalty - curtailment_preference
     )
     total_cost_with_fixed_costs = (plan_cost or 0.0) + horizon_days * fixed_daily_charge
 
@@ -2628,6 +2635,11 @@ def publish_plan(
         ) == solver_shared.DISPATCH_MODE_HOLD and not forecast[0].get("dispatch_hold"):
             forecast[0]["dispatch_mode"] = solver_shared.DISPATCH_MODE_SELF_CONSUME
     p2p_short = p2p_block_short(plan, forecast)
+    # Planned curtailment: each curtailed row's reason, the plan's totals and
+    # the day-by-day record against the measured signal (curtailment.py).
+    curtailment_fields = curtailment.publish_fields(
+        sw, cfg, plan, forecast, grid_times, period_hours_arr, now
+    )
 
     # Named cost-component breakdown (2026-08-25, nimbus issue #149) --
     # see compute_cost_breakdown()'s own docstring for the full reasoning.
@@ -2900,6 +2912,9 @@ def publish_plan(
             "absorb_surplus_reason": absorb_now[1],
             # A P2P block the battery cannot deliver in full (p2p_block_short()).
             **p2p_short,
+            # What the plan holds back now and why, what it expects to hold
+            # back today and tomorrow, and the record (curtailment.py).
+            **curtailment_fields,
             "total_cost_with_fixed_costs": round(total_cost_with_fixed_costs, 4),
             "cost_breakdown": cost_breakdown,
             # nimbus #1704: the same, per local day.

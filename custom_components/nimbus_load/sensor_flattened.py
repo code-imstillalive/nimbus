@@ -292,6 +292,30 @@ FLATTENED_ATTRS: tuple[FlattenedAttrSpec, ...] = (
         unit_of_measurement="kWh",
         suggested_display_precision=2,
     ),
+    FlattenedAttrSpec(
+        # Mark Purcell, 6 Dec 2026: the kW of solar the plan holds back in
+        # its present period (solver_inputs/curtailment.py). 0 when none.
+        source_key="planned_curtailment_kw",
+        name="Solver Planned Curtailment",
+        entity_id_suffix="planned_curtailment_kw",
+        entity_category=None,
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        unit_of_measurement=UnitOfPower.KILO_WATT,
+        suggested_display_precision=2,
+    ),
+    FlattenedAttrSpec(
+        # The kWh the plan expects to hold back today: what it has expected
+        # so far, plus the rest of today in this plan.
+        source_key="expected_curtailment_kwh_today",
+        name="Solver Expected Curtailment Today",
+        entity_id_suffix="expected_curtailment_kwh_today",
+        entity_category=None,
+        device_class=None,
+        state_class=SensorStateClass.MEASUREMENT,
+        unit_of_measurement="kWh",
+        suggested_display_precision=1,
+    ),
     # --- Costs & savings (primary, monetary) --------------------------------
     FlattenedAttrSpec(
         source_key="total_cost",

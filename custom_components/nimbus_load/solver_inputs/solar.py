@@ -748,6 +748,10 @@ def build_solar_arrays(
     # missing/unavailable entity, bad value) leaves solar_kw[0] as the
     # forecast value, same graceful-degradation convention as every
     # other optional source in this file.
+    # Kept for the curtailment record (solver_inputs/curtailment.py): what
+    # the forecast said for now, and the live reading that replaces it.
+    NOW_KW["forecast_kw"] = float(solar_kw[0]) if len(solar_kw) else None
+    NOW_KW["live_kw"] = None
     solar_power_sensor = cfg.get("solver_solar_power_sensor")
     if solar_power_sensor and sw.entity_exists(solar_power_sensor):
         try:
@@ -770,6 +774,7 @@ def build_solar_arrays(
             solar_kw[0] = max(0.0, live_solar_kw)
             solar_lower_kw[0] = solar_kw[0]
             solar_upper_kw[0] = solar_kw[0]
+            NOW_KW["live_kw"] = float(solar_kw[0])
         except (ValueError, KeyError, TypeError):
             pass
 
@@ -780,6 +785,10 @@ def build_solar_arrays(
 
     return solar_kw, solar_lower_kw, solar_upper_kw
 
+
+#: The last solve's solar for the present period, kW: what the forecast said,
+#: and the live reading that replaced it (None with no reading).
+NOW_KW: dict[str, float | None] = {"forecast_kw": None, "live_kw": None}
 
 # --- a solar forecast that stops short of the plan (#2731) -----------------
 
