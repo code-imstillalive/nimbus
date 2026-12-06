@@ -30,13 +30,13 @@ Nothing here changes behaviour. Retiring an entry is its own PR, with a fail-fir
 |---|---|---|---|---|---|
 | B1 | `solver_plan.run_stochastic_dispatch` | When the stochastic switch is on and the two-stage solve is at least as safe and in budget, publishes its plan instead. | Hedge solar/price uncertainty. | It is an LP of its own; the exception is choosing between two plans after the fact. | Keep as is: off by default, and the choice rule is explicit. |
 | B2 | `solver_publish.resolve_fixed_export_charge_clamp` | Inside a committed P2P export, rewrites the published charge, net battery and grid import when the plan charged battery 0 against the window's ceiling. | #923: a backstop; the LP bounds battery 0's charge to 0 in a committed window, so a violation is a numerical leftover. | Already a constraint in the LP; this only cleans its tolerance. | Keep. Check it logs when it fires: firing means the LP and the backstop disagree. |
-| B3 | `solver_publish._steady_solar_charge` | For `SOLAR_CHARGE_GRACE_S` (300 s) after a solar charge, publishes idle with up to `SOLAR_CHARGE_GRACE_KW` (2 kW) of grid import as solar charge, not hold. | #2138 (28 Oct): with solar near the house load, period 0 alternated each minute between solar charge and hold; the dispatcher switched modes about ten times in 13 minutes. | A mode that is part of the plan (`dispatch_mode`, 0.131.0) with a dwell in the follower. | Retire once the follower reads `dispatch_mode` only (step 2 of Mark's order, HA-AI side on 7 Dec). |
+| B3 | `solver_publish._steady_solar_charge` | For `SOLAR_CHARGE_GRACE_S` (300 s) after a solar charge, publishes idle with up to `SOLAR_CHARGE_GRACE_KW` (2 kW) of grid import as solar charge, not hold. | #2138 (28 Oct): with solar near the house load, period 0 alternated each minute between solar charge and hold; the dispatcher switched modes about ten times in 13 minutes. | Already inside the published mode: since 0.131.0, period 0's `dispatch_mode` is set after this runs, so a steadied solar charge publishes `self_consume`, not `hold`. Retiring it would change the mode. Its place in the LP is A1's replacement (a switching cost and dwell). | Keep until A1's replacement lands; retire with it. |
 
 ## C. Publish-time flags that tell the dispatcher to deviate from the plan's kW
 
 | # | Where | What it does | Why (as recorded) | In the LP instead | Lean |
 |---|---|---|---|---|---|
-| C1 | `solver_publish._dispatch_hold` (`dispatch_hold`) | Battery idle while the grid flows: hold, don't self-consume. | 16 Oct: Self-Consume served the house from the battery against the plan. | Covered by `dispatch_mode` = `hold`. | Retire once every follower uses `dispatch_mode`. |
+| C1 | `solver_publish._dispatch_hold` (`dispatch_hold`) | Battery idle while the grid flows: hold, don't self-consume. | 16 Oct: Self-Consume served the house from the battery against the plan. | Covered by `dispatch_mode` = `hold`. | The blueprint (0.131.0) follows `dispatch_mode`; this flag is read only for a plan that carries no `dispatch_mode`. Retiring it removes a published entity users' own automations may read: Mark's call, with notice first. |
 | C2 | `solver_publish._dispatch_solar_charge` (`dispatch_solar_charge`) | A solar-only charge is sent as Self-Consume, not a forced charge. | #2066 (26 Oct): a forced charge bought the shortfall when the sun fell short. | Covered by `dispatch_mode` = `self_consume`. | Retire with C1. |
 | C3 | `solver_publish._dispatch_solar_export` | A mostly-solar export with a small discharge is sent as Self-Consume. | A forced discharge chased a planned export the sun was already making. | Covered by `dispatch_mode`. | Retire with C1. |
 | C4 | `solver_publish.absorb_surplus` | Lets the inverter soak up all spare solar (Self-Consume) instead of charging at the plan's kW, when the export price is under the floor. | 20 Oct: the plan planned on the lower risk-adjusted solar; the rest was exported below the floor. | Price held-back solar and plan on the expected solar (curtailment step 1, #2762), so the plan itself charges it. | Retire after curtailment step 1 has run on real days. |
@@ -52,7 +52,7 @@ Nothing here changes behaviour. Retiring an entry is its own PR, with a fail-fir
 | D3 | Discharge setpoint correction (%) | Scales the sent discharge. | An inverter delivering about 4.5 % short. | Not a plan matter: device calibration. | Keep; it belongs to the device, not the plan. |
 | D4 | Export bias (kW) | Adds kW while the plan exports. | A steady shortfall at the grid meter. | Same as D3. | Keep. |
 | D5 | Zero-export offset | Adds a little while the plan exports 0.5 kW or less (grid-export mode). | A sell-power inverter that imports a little when asked for 0. | Same as D3. | Keep. |
-| D6 | Deadband (0.05 kW) | A plan within this of 0 counts as idle. | Noise around 0. | Same threshold as `dispatch_mode`'s; should come from the plan. | Retire with C1 (the mode decides idle). |
+| D6 | Deadband (0.05 kW) | A plan within this of 0 counts as idle. | Noise around 0. | Still used: for `export` / `import` the blueprint picks Discharge or Charge from the kW's sign against it. | Keep while the follower reads the kW's sign; retire if the mode ever names the direction itself. |
 | D7 | Re-send the mode command | Re-sends the same mode every N minutes. | A missed command at the inverter. | Not a plan matter. | Keep (rule 13). |
 
 ## E. Live guards (decide from the meter at dispatch time, not from the plan)
@@ -65,7 +65,8 @@ Nothing here changes behaviour. Retiring an entry is its own PR, with a fail-fir
 
 ## Summary
 
-- **To retire into the plan:** A1 (with A1a-c), B3, C1-C4, D2, D6. Most of them fall away once the follower drives only from `dispatch_mode`, and A1 gets the switching cost and dwell that Mark described.
+- **To retire into the plan:** A1 (with A1a-c) and B3 together, when A1 gets the switching cost and dwell that Mark described; C4 and D2 after curtailment step 1. C1-C3 are already unused when a plan carries `dispatch_mode`; removing them is Mark's call (published entities).
+- **Kept for now, with a way out:** D6 (the deadband on the kW's sign).
 - **To decide on numbers:** A2 (its record-only week).
 - **To keep, with the reason stated:** A3, A4, B1, B2, D1, D3-D5, D7, E1-E3. Each either reacts to something the plan can't know (the live meter, a device's calibration) or is a diagnostic or a backstop.
 
