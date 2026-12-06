@@ -1567,6 +1567,9 @@
       "current_dispatch_direction": {
         "name": "Solver Current Dispatch Direction"
       },
+      "p2p_block_short_kwh": {
+        "name": "Solver P2P Block Short"
+      },
       "current_dispatch_hold": {
         "name": "Solver Current Dispatch Hold"
       },
