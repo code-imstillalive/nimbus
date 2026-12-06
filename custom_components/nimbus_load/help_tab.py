@@ -247,6 +247,11 @@ WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
                 "A Hold is checked for whether it pays (recorded for now), and a "
                 "change of mode is judged over how long it would last."
             ),
+            (
+                "A new Measured curtailment signal setting tells the solar "
+                "forecaster when your inverters are held back, so those minutes "
+                "no longer read as cloud."
+            ),
         ),
     ),
     (
