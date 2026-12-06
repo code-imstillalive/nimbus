@@ -225,6 +225,31 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.131.0",
+        "6 Dec 2026",
+        (
+            (
+                "The plan says the mode each period means for your site, and "
+                "Self-Consume is the default: the battery gets a forced command "
+                "only for a real sale or a real grid charge."
+            ),
+            (
+                "A P2P block the battery cannot deliver in full runs from its "
+                "start and then stops; it no longer pauses and resumes or buys "
+                "the house's power to feed the block. A new sensor says how far "
+                "short it is."
+            ),
+            (
+                "With P2P blocks, the plan no longer passes up a better evening "
+                "price to sell after midnight for less."
+            ),
+            (
+                "A Hold is checked for whether it pays (recorded for now), and a "
+                "change of mode is judged over how long it would last."
+            ),
+        ),
+    ),
+    (
         "0.130.0",
         "5 Dec 2026",
         (("A solar forecast, its likely range included, is never above a clear sky."),),
