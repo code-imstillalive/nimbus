@@ -1480,6 +1480,133 @@ def dispatch_mode(
     return DISPATCH_MODE_EXPORT if battery_kw > passive else DISPATCH_MODE_IMPORT
 
 
+# --- a minimum time on the published mode (nimbus-issues 19) ----------------
+#
+# Period 0's published mode (`dispatch_mode` on the plan's first row) changes
+# only after the present one has held for the owner's Minimum Mode Time, with
+# at most PERIOD0_SWITCHES_PER_HOUR changes in any hour. It replaces the
+# pinned re-solve that kept the previous kW when a switch saved less than a
+# margin (#1654 option A): that pin could keep a forced discharge the plan no
+# longer wanted, and needed an exception for each way that went wrong.
+#
+# What is held is the mode, never a power, so two things follow:
+# - only a passive mode (self-consume, hold) is ever held. A forced mode
+#   (export, import) the plan has stopped asking for is left at once: Nimbus
+#   never keeps a forced command the plan does not want;
+# - the plan's rows are untouched. The row still says what the plan wants;
+#   `period0_planned_mode` and `period0_mode_hold` say what was held and why.
+#
+# Never delayed: a P2P commitment or a price spike in period 0, and a large
+# change (PERIOD0_LARGE_CHANGE_SHARE of the battery's power), where waiting
+# costs real energy. A large change still counts against the hourly cap; a
+# commitment or a spike is outside it.
+#
+# The published mode, since when, and the hour's changes are kept with the
+# saved plan (`save_plan_state`), on the wall clock, so a restart does not
+# start the count again.
+PERIOD0_SWITCHES_PER_HOUR = 6
+PERIOD0_LARGE_CHANGE_SHARE = 0.2
+#: A published mode not refreshed for this long (a restart, an outage) is no
+#: longer known to be what the inverter is doing, seconds.
+PERIOD0_MODE_MAX_AGE_S = 900.0
+_FORCED_MODES = (DISPATCH_MODE_EXPORT, DISPATCH_MODE_IMPORT)
+# The same hour's changes on the solve's monotonic clock, for the Hold check's
+# own count (solver_plan); the record-only check never adds to it.
+PERIOD0_SWITCHES: list[float] = []
+
+
+def period0_mode_hold(
+    planned_mode: str,
+    *,
+    previous_mode: str | None,
+    previous_since: float | None,
+    previous_at: float | None,
+    changes: tuple[float, ...] = (),
+    now_s: float,
+    min_minutes: float,
+    change_kw: float = 0.0,
+    large_kw: float = float("inf"),
+    exempt: str | None = None,
+) -> tuple[str, str, float, tuple[float, ...]]:
+    """The mode to publish for period 0, why, since when it has been
+    published, and the changes published in the last hour.
+
+    `planned_mode` is what the plan means now; `previous_*` and `changes` are
+    what was last published (times in epoch seconds). `change_kw` is how far
+    the battery's power would move by changing now, against `large_kw`.
+    `exempt` names a commitment or spike that is never delayed. The verdicts:
+
+    - `off`: the minimum time is 0, nothing is held;
+    - `no_previous`: nothing published recently enough to hold;
+    - `same_mode`: no change;
+    - `commitment`, `spike`: never delayed (`exempt`);
+    - `left_forced`: the plan stopped asking for a forced mode;
+    - `reversal_to_self_consume`: a small change straight from one forced mode
+      to the other, too soon or with the hour's changes used up, goes to
+      self-consume instead;
+    - `large_change`: a large change, not delayed by the minimum time;
+    - `held_switch_cap`: the hour's changes are used up, the mode is held;
+    - `held_min_time`: the present mode has not held long enough;
+    - `switched`: it has, and the mode changes."""
+    recent = tuple(t for t in changes if 0.0 <= now_s - t < 3600.0)
+    known = (
+        previous_mode is not None
+        and previous_since is not None
+        and previous_at is not None
+        and 0.0 <= now_s - previous_at <= PERIOD0_MODE_MAX_AGE_S
+    )
+    if not known:
+        return (
+            planned_mode,
+            ("off" if min_minutes <= 0 else "no_previous"),
+            now_s,
+            recent,
+        )
+    assert previous_mode is not None and previous_since is not None
+    if planned_mode == previous_mode:
+        verdict = "off" if min_minutes <= 0 else "same_mode"
+        return planned_mode, verdict, previous_since, recent
+
+    def change(verdict: str, mode: str = planned_mode):
+        return mode, verdict, now_s, (*recent, now_s)
+
+    if min_minutes <= 0:
+        return change("off")
+    if exempt:
+        return change(exempt)
+    capped = len(recent) >= PERIOD0_SWITCHES_PER_HOUR
+    # Entering a forced mode keeps one of the hour's changes back for leaving
+    # it, which is never refused: so the hour never has more than the cap.
+    forced_capped = len(recent) >= PERIOD0_SWITCHES_PER_HOUR - 1
+    large = change_kw >= large_kw
+    held_long = now_s - previous_since >= min_minutes * 60.0
+    if previous_mode in _FORCED_MODES:
+        if planned_mode not in _FORCED_MODES:
+            return change("left_forced")
+        if (held_long or large) and not forced_capped:
+            return change("large_change" if not held_long else "switched")
+        return change("reversal_to_self_consume", DISPATCH_MODE_SELF_CONSUME)
+    if capped or (planned_mode in _FORCED_MODES and forced_capped):
+        return previous_mode, "held_switch_cap", previous_since, recent
+    if large:
+        return change("large_change")
+    if not held_long:
+        return previous_mode, "held_min_time", previous_since, recent
+    return change("switched")
+
+
+def period0_change_kw(
+    previous_mode: str | None, battery_kw: float, grid_net_kw: float
+) -> float:
+    """How far the battery's power moves by leaving `previous_mode` for what
+    the plan wants now (`battery_kw`, `grid_net_kw`): from self-consume, the
+    grid flow the plan wants (self-consumption would leave none); from any
+    other mode, the battery power it wants."""
+    if previous_mode == DISPATCH_MODE_SELF_CONSUME:
+        return abs(float(grid_net_kw))
+    return abs(float(battery_kw))
+
+
 def charge_by_period_indices(
     grid_times: list[datetime], period_hours: list[float], deadline_hour: float
 ) -> frozenset[int]:

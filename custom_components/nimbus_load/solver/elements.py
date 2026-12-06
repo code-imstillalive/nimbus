@@ -1003,9 +1003,9 @@ class BatteryConfig:
     # solver_plan.period0_crossing_delta().
     period0_pin_net_kw: float | None = None
     # nimbus #1654 step 2 (Mark Purcell, 3 Dec 2026): how many periods from
-    # period 0 the pin above holds. The direction margin judges keeping the
-    # previous direction over as long as the new one is expected to last
-    # (solver_plan._dwell_periods), not over a one-minute period 0.
+    # period 0 the pin above holds. The Hold check judges a Hold over as long
+    # as it is expected to last (solver_plan._dwell_periods), not over a
+    # one-minute period 0.
     period0_pin_periods: int = 1
     # nimbus issue #1654 (9 Oct 2026 spike, #1658): a SOFT reserve. Energy
     # held in the bottom `reserve_kwh` of the battery is only sold when the

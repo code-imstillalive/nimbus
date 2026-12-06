@@ -992,23 +992,20 @@ class Plan:
     #   "still_two_way" every re-solve was optimal and pairs are still two-way
     direction_exclusivity: str = "not_checked"
     direction_two_way_pairs: int = 0
-    # nimbus issue #1654 (option A): what the period-0 direction hysteresis
-    # did on this solve. One of "off", "no_previous", "same_mode" (the same
-    # site mode as the previous plan: no switch, nothing pinned),
-    # "kept" (the previous direction, pinned, cost within the margin),
-    # "switched" (the switch saved more than the margin, or the pin was
-    # infeasible), "blocked" (a period-0 constraint rules the previous
-    # direction out, so no pinned re-solve ran; #773), "export_floor" and
-    # "grid_charge" (the pin was refused: it sold more below the export
-    # floor, or bought its charge from the grid; #2066), "kept_from_surplus"
-    # (the previous charge, cut to what the solar surplus carries, kept).
-    # `period0_hysteresis_delta` is pinned minus free cost, $.
-    period0_hysteresis: str = "off"
     # The mode each period means for the site (solver_plan.site_modes:
     # self_consume / hold / export / import), set by the assembly once the
     # plan to publish is chosen. () on a Plan built without it.
     site_modes: tuple[str, ...] = ()
-    period0_hysteresis_delta: float | None = None
+    # What was last published for period 0 (solver_shared.period0_mode_hold,
+    # which replaced the pinned keep rule of #1654 option A): the mode, since
+    # when it has been published, when it was last published, and the changes
+    # published in the last hour (epoch seconds). Kept with the saved plan so
+    # the minimum mode time and the hourly cap carry over a restart; None and
+    # () on a plan that was never published.
+    period0_mode: str | None = None
+    period0_mode_since: float | None = None
+    period0_mode_at: float | None = None
+    period0_mode_changes: tuple[float, ...] = ()
     # nimbus #1654 step 1 (3 Dec 2026): whether period 0's Hold while
     # importing pays -- "not_holding", "pays", "self_consume" (it doesn't:
     # publish Self-Consume), "floor" (the battery would reach its Min SoC or

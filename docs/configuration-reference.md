@@ -292,7 +292,7 @@ tune these directly, no need to re-run the wizard. Every entry in
 | `number.nimbus_solver_battery_need_contingency_percent` | Battery Morning Contingency: Kept on top of tonight's need, for a house that uses more than forecast | 0.0 | 0-50 | % |
 | `number.nimbus_solver_battery_sell_margin` | Battery Sell Margin: A cost on each kWh the battery sells to the grid; covering the house is not charged | 0.0 | 0-1 | $/kWh |
 | `number.nimbus_solver_export_floor_price` | Don't Sell Below: Under this export price, spare solar fills the battery before any is sold. A full battery still exports | 0.0 | 0-20 | $/kWh |
-| `number.nimbus_solver_period0_hysteresis` | Direction Change Margin: Keeps the site in its mode (self-consume, hold, export or import) unless a switch saves more than this | 0.01 | 0-1 | $ |
+| `number.nimbus_solver_period0_min_mode_minutes` | Minimum Mode Time: once the plan's first period is in a mode (self-consume, hold, export or import), the published mode stays at least this long before changing, with at most 6 changes an hour | 5 | 0-60 | min |
 | `number.nimbus_solver_charge_taper_start_percent` | Charge Taper Start: SoC at which the charge limit starts to fall | 90.0 | 50-100 | % |
 | `number.nimbus_solver_charge_power_at_full_percent` | Charge Power at Full: Charge power left at 100% SoC, as % of max charge | 10.0 | 0-100 | % |
 | `number.nimbus_solver_fixed_daily_charge` | Fixed Daily Charge: Your daily supply charge | 0.0 | 0-50 | $/day |
@@ -391,21 +391,35 @@ tune these directly, no need to re-run the wizard. Every entry in
   the battery before any is sold. An exported kWh then counts as worth next to
   nothing to the plan, so storing wins whenever the battery has room. It is not
   a hard rule: a full battery still exports (curtailing would earn nothing), and
-  at or above it the plan decides on price as before. It also stops the
-  *Direction Change Margin* from holding the battery idle while the current
-  period exports below it. Its penalty is a preference, not money: the plan
+  at or above it the plan decides on price as before. Its penalty is a preference, not money: the plan
   cost and its breakdown leave it out, it is published on its own as
   `export_floor_penalty`, and a committed P2P export never carries it.
   0 = off. While it applies, the plan sensor's `absorb_surplus` attribute
   says when a dispatcher should let the inverter soak up spare solar
   instead of holding the plan's exact charge rate (`absorb_surplus_reason`
   says why or why not); Nimbus itself commands nothing.
-- **Direction Change Margin** (#1654): a new plan only switches the site's
-  mode (self-consume, hold, import, export: see
-  [going live](going-live.md)) when the switch saves more than this over the
-  plan. It stops the inverter being flipped between modes for fractions of a
-  cent. Two plans in the same mode are never a switch, whichever way the
-  battery's power moved between them. 0 = off.
+- **Minimum Mode Time**: the mode published for the plan's first period
+  (self-consume, hold, import, export: see [going live](going-live.md))
+  changes only after the present one has been published for this many
+  minutes, and at most 6 times in any hour. It stops the inverter being
+  flipped between modes every few minutes for fractions of a cent. 0 = off.
+  It replaces the *Direction Change Margin* ($), which re-solved the plan
+  with the previous power pinned and kept it when that cost less than the
+  margin; no power is kept any more, only the mode.
+  - Only self-consume and hold are ever held. An export or import the plan
+    has stopped asking for is left at once.
+  - Never delayed: a P2P commitment or a price spike in the first period,
+    and a large change (20 % of the battery's power or more), where waiting
+    costs real energy. A large change still counts towards the 6 an hour.
+  - The plan's rows are not changed. On the plan sensor,
+    `period0_planned_mode` is what the plan itself meant,
+    `period0_mode_hold` what was done (`same_mode`, `held_min_time`,
+    `held_switch_cap`, `switched`, `large_change`, `left_forced`,
+    `reversal_to_self_consume`, `commitment`, `spike`, `no_previous`, `off`)
+    and `period0_mode_since` since when the published mode has held. The
+    count and the time carry over a restart.
+  - A dispatcher that reads the plan's kW and not its `dispatch_mode` gets
+    no damping from this: give it its own minimum dwell.
 - **Price Spike Threshold / Discharge Rate** (#567, #694): with the override
   armed and the current price at or above the threshold, the battery
   discharges at the set rate now, down to Min SoC (never below), through any

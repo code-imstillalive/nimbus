@@ -15515,8 +15515,9 @@
       "p2p_volume_cap_shadow_price": -0.0001,
       "period0_hold_check": "not_holding",
       "period0_hold_check_delta": null,
-      "period0_hysteresis": "no_previous",
-      "period0_hysteresis_delta": null,
+      "period0_mode_hold": "no_previous",
+      "period0_mode_since": "2026-09-06T20:00:00+10:00",
+      "period0_planned_mode": "self_consume",
       "price_blend_algorithm": "primary_preferring_fallback_to_secondary_mean",
       "price_consolidation": {
        "error_history": {
@@ -16954,6 +16955,10 @@
     1.156636292572117,
     1.156636292572117
    ],
+   "period0_mode": "self_consume",
+   "period0_mode_at": 1788688800.0,
+   "period0_mode_changes": [],
+   "period0_mode_since": 1788688800.0,
    "period_hours": [
     0.08333333333333333,
     0.08333333333333333,

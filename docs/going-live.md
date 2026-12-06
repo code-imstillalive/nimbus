@@ -528,20 +528,21 @@ Assistant starts, and when the arm switch changes.
    Never delayed: a price spike, a switch straight between Charge and Discharge
    of *Reversal* kW (5) or more, or the fallback. The power setpoint within
    the current mode still follows the plan every cycle.
-   Nimbus damps flips on its own side too. Its *Direction Change Margin*
-   (`number.nimbus_solver_period0_hysteresis`, 1 cent by default) keeps the
-   plan's first period in its mode (self-consume, hold, export or import)
-   unless switching saves more than that. Two plans in the same mode are
-   never a switch: the battery moving between covering the house and
-   charging from the sun is all Self-Consume. A held charge that would buy from the grid is cut to
-   what the solar surplus carries rather than dropped, so a sunny midday
-   holds a steady charge instead of flipping between charge and idle every
-   few minutes (0.94.492). The plan's `period0_hysteresis` attribute says what
-   it did on each solve (`same_mode`, `kept`, `kept_from_surplus`, `switched`, ...).
+   Nimbus damps flips on its own side too. Its *Minimum Mode Time*
+   (`number.nimbus_solver_period0_min_mode_minutes`, 5 minutes by default)
+   keeps the mode it publishes for the plan's first period (self-consume,
+   hold, export or import) for at least that long, with at most 6 changes
+   an hour. Two plans in the same mode are never a change: the battery
+   moving between covering the house and charging from the sun is all
+   Self-Consume. Only Self-Consume and Hold are ever held: an export or
+   import the plan has stopped asking for is left at once. The plan's
+   `period0_mode_hold` attribute says what it did on each solve
+   (`same_mode`, `held_min_time`, `switched`, `left_forced`, ...), and
+   `period0_planned_mode` what the plan itself meant.
    **Why the dwell is in the follower at all.** The rule for a follower is that
    it only turns the plan into what the device accepts and protects hardware
    limits the plan cannot see; it does not add logic to change the outcome. The
-   economic damping above lives in the plan, as it should. The dwell is the one
+   damping above is applied to the plan's own published mode, as it should be. The dwell is the one
    deliberate exception, and it is a hardware one: it holds only the inverter's
    *mode*, never the power, to spare the mode switch itself (on many inverters
    a mode change is a register write or a contactor operation with a wear cost
@@ -574,7 +575,7 @@ warning rather than dropped silently.
 | **The mode helper says `FALLBACK`** | The plan was refused: the trace says why (stale, failed or not a number). Nimbus's own log (Settings → System → Logs, filter "Nimbus") usually names the cause. |
 | **The battery doesn't reach the planned power** | Your *Maximum battery power* setting, your inverter's own limits, and your *Set charge/discharge power* action's units (W or kW). |
 | **It charged from the grid on a dull morning** | Set the blueprint's *Nimbus solar-charge signal* input (step 4): a charge the plan takes from solar then runs as Self-Consume. |
-| **It switches mode often** | The plan's `period0_hysteresis` attribute shows what Nimbus did each solve. A mode switch within 3 minutes of the last one is held back by the dwell. If it still switches more than you'd like, raise *Minimum dwell*. |
+| **It switches mode often** | The plan's `period0_mode_hold` attribute shows what Nimbus did each solve. A mode switch within 3 minutes of the last one is held back by the dwell. If it still switches more than you'd like, raise *Minimum dwell*. |
 | **Something else is also controlling the battery** | Disable any other battery automation while Nimbus is armed (see below). |
 
 If you're unsure, turn the arm switch off. That is always safe.

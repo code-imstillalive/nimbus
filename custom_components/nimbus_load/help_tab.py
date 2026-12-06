@@ -2590,9 +2590,9 @@ SETTINGS: dict[str, tuple[str, str]] = {
         "Under this export price, spare solar fills the battery before any is sold. A full battery still exports.",
         "$/kWh; 0 = off.",
     ),
-    "solver_period0_hysteresis": (
-        "Keeps the site in its mode (self-consume, hold, export or import) unless a switch saves more than this, counted over as long as the new mode would last (up to 15 minutes). At most 6 switches an hour.",
-        "$ over the plan; 0 = off.",
+    "solver_period0_min_mode_minutes": (
+        "Once the plan's first period is in a mode (self-consume, hold, export or import), the published mode stays at least this long before changing, with at most 6 changes an hour. Never delayed: a P2P commitment, a price spike, a large change, or leaving a forced export or import the plan no longer wants.",
+        "Minutes; 5 suits most; 0 = off.",
     ),
     "solver_battery_reserve_start_hour": (
         "The reserve is held from this time.",
