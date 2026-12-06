@@ -198,6 +198,7 @@ def _real_looking_forecast_row() -> dict:
         "dispatch_direction": "discharge",
         "dispatch_hold": False,
         "dispatch_solar_charge": False,
+        "dispatch_mode": "self_consume",
         "dispatch_source_a_label": "Load",
         "dispatch_source_a_pct": 100.0,
         "dispatch_source_b_label": "Grid",

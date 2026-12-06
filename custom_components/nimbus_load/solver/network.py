@@ -993,7 +993,8 @@ class Plan:
     direction_exclusivity: str = "not_checked"
     direction_two_way_pairs: int = 0
     # nimbus issue #1654 (option A): what the period-0 direction hysteresis
-    # did on this solve. One of "off", "no_previous", "same_direction",
+    # did on this solve. One of "off", "no_previous", "same_mode" (the same
+    # site mode as the previous plan: no switch, nothing pinned),
     # "kept" (the previous direction, pinned, cost within the margin),
     # "switched" (the switch saved more than the margin, or the pin was
     # infeasible), "blocked" (a period-0 constraint rules the previous
@@ -1003,6 +1004,10 @@ class Plan:
     # (the previous charge, cut to what the solar surplus carries, kept).
     # `period0_hysteresis_delta` is pinned minus free cost, $.
     period0_hysteresis: str = "off"
+    # The mode each period means for the site (solver_plan.site_modes:
+    # self_consume / hold / export / import), set by the assembly once the
+    # plan to publish is chosen. () on a Plan built without it.
+    site_modes: tuple[str, ...] = ()
     period0_hysteresis_delta: float | None = None
     # nimbus #1654 step 1 (3 Dec 2026): whether period 0's Hold while
     # importing pays -- "not_holding", "pays", "self_consume" (it doesn't:
