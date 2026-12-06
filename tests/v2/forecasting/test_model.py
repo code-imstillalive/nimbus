@@ -228,7 +228,9 @@ def test_no_history_or_too_little_is_no_model(caplog, house):
     assert near("naive", {"knn": 0.70, "gbrt": 0.74, "naive": 0.6}) is None
     assert near("knn", {}) is None
     knn_house = _as_knn(house)
-    flat = model.GBRT(n_estimators=5, max_depth=1, learning_rate=1.0, min_samples_leaf=1)
+    flat = model.GBRT(
+        n_estimators=5, max_depth=1, learning_rate=1.0, min_samples_leaf=1
+    )
     flat.fit(knn_house.x_train, np.full(len(knn_house.y_train), 5.0))
     both = dataclasses.replace(knn_house, gbrt=flat, near_model_type="gbrt")
     first_step = END
