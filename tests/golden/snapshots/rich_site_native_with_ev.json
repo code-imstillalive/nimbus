@@ -19630,8 +19630,9 @@
       "p2p_volume_cap_shadow_price": -0.0,
       "period0_hold_check": "not_holding",
       "period0_hold_check_delta": null,
-      "period0_hysteresis": "no_previous",
-      "period0_hysteresis_delta": null,
+      "period0_mode_hold": "no_previous",
+      "period0_mode_since": "2026-09-20T19:20:00+10:00",
+      "period0_planned_mode": "self_consume",
       "price_blend_algorithm": "primary_preferring_fallback_to_secondary_mean",
       "price_consolidation": {
        "error_history": {
@@ -40484,8 +40485,9 @@
       "p2p_volume_cap_shadow_price": -0.0,
       "period0_hold_check": "not_holding",
       "period0_hold_check_delta": null,
-      "period0_hysteresis": "same_mode",
-      "period0_hysteresis_delta": null,
+      "period0_mode_hold": "same_mode",
+      "period0_mode_since": "2026-09-20T19:20:00+10:00",
+      "period0_planned_mode": "self_consume",
       "price_blend_algorithm": "primary_preferring_fallback_to_secondary_mean",
       "price_consolidation": {
        "error_history": {
@@ -42393,6 +42395,10 @@
     0.0,
     0.0
    ],
+   "period0_mode": "self_consume",
+   "period0_mode_at": 1789896300.0,
+   "period0_mode_changes": [],
+   "period0_mode_since": 1789896000.0,
    "period_hours": [
     0.08333333333333333,
     0.08333333333333333,
