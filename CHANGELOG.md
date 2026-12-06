@@ -8,6 +8,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **The solar nowcast check grades in kW.** With the Nowcast Measurement switch on, the check compares the live solar reading and the first forecast step against what the PV sensor then measured. For a PV sensor in W, the measured value was read in W while the other two are in kW, so every recorded error read in the thousands of "kW" and its forecast-closer count only showed which number was larger. The measured value is now converted like the live reading. It is a measurement only and never changes a plan; the check keeps a rolling 24 hours, so it reads right within a day of the update.
+
 ## [0.131.0] - 2026-12-06
 
 **Self-Consume is the plan's default mode; a P2P block is valued and delivered more sensibly; a Hold is checked for whether it pays.**
