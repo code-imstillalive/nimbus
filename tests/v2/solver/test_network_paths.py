@@ -410,6 +410,8 @@ def test_a_circuit_naming_an_unknown_load_is_refused_by_name():
             solar=SolarConfig(forecast_kw=np.zeros(len(hours))),
             loads=[LoadConfig(name="house", forecast_kw=np.full(len(hours), 0.45))],
             previous_plan=previous,
+            # No pull toward the previous plan's kW: this is about the block.
+            proximal_weight=0.0,
         )
 
     def _kwh(arr, hours=sb_hours):
@@ -453,18 +455,22 @@ def test_a_circuit_naming_an_unknown_load_is_refused_by_name():
     assert _kwh(held.grid_export_kw[:36]) < delivered
 
     # Once short, a block stays short to its end: a rate that drops (or the
-    # hour that passes) must not make the plan run the battery down after all.
-    # Here the next solve asks 2 kW, which the battery could fund by spending
-    # the reserve; with the short plan before it, the reserve still holds.
+    # hour that passes) must not make the plan pay anything to deliver the
+    # rest after all. Here the next solve asks 8 kW, which the battery could
+    # fund by buying the night's house use; with the short plan before it,
+    # nothing is bought and the block is still delivered from its start.
     after = float(held.battery_soc_kwh[0])
-    fresh = _short_block(after, 2.0, reserve=9.0, skip=1)
-    np.testing.assert_allclose(fresh.grid_export_kw[:35], 2.0, atol=1e-6)
-    assert float(fresh.battery_soc_kwh[-1]) < 9.0 - 0.5
-    latched = _short_block(after, 2.0, reserve=9.0, skip=1, previous=held)
+    fresh = _short_block(after, 8.0, reserve=9.0, skip=1)
+    np.testing.assert_allclose(fresh.grid_export_kw[:35], 8.0, atol=1e-6)
+    assert _kwh(fresh.grid_import_kw, sb_hours[1:]) > 1.0
+    latched = _short_block(after, 8.0, reserve=9.0, skip=1, previous=held)
+    assert _kwh(latched.grid_import_kw, sb_hours[1:]) == pytest.approx(0.0, abs=1e-3)
     assert float(latched.battery_soc_kwh[-1]) >= 9.0 - 1e-3
     assert np.all(latched.p2p_block_short_mode[:35])
     lat = np.asarray(latched.grid_export_kw[:35])
+    assert lat[0] == pytest.approx(8.0, abs=1e-6)
     assert np.all(np.diff(lat) <= 1e-6)
+    assert _kwh(lat, sb_hours[1:]) < _kwh(fresh.grid_export_kw[:35], sb_hours[1:])
 
 
 def _tank_plan(n=24, **coupling):
