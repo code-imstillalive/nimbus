@@ -1040,6 +1040,7 @@ For example, a load can behave differently while the battery charges.
 | Home / away, planned departure and return | While you're away, the forecast falls to the house's base load instead of drifting down over hours, and climbs back before you return |
 | Battery / Grid / Solar power sensors | System context |
 | Curtailment switch | Only if you have a load run specifically to soak up curtailed solar |
+| Measured curtailment signal | If your inverters are ever held back (an export limit), so the solar forecaster doesn't read curtailed minutes as cloud |
 
 > **"Never an optimizer's own plan/forecast"** appears on three of these fields
 > and it is not boilerplate. Measured sensors only.

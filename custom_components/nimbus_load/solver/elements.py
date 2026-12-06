@@ -287,6 +287,15 @@ class GridConfig:
     # consistency of delivery is part of what earns the rate.
     fixed_export_max_kw: NDArray[np.float64] | None = None
 
+    # fixed_export_optional (a tester's short block, 5 Dec 2026) -- True
+    # where a committed period may fall short at no extra cost: export
+    # there is free between 0 and the committed rate and the house may
+    # import, instead of the exact pin whose shortfall is priced above
+    # everything else (network.py, #1761). Set only by build_plan()'s own
+    # short-block pass, to learn what a block the battery cannot fund is
+    # worth delivering; None (every caller's input) changes nothing.
+    fixed_export_optional: NDArray[np.bool_] | None = None
+
     # Price-risk hedging (2026-08-21, direct household finding: "the
     # forecasts are always wrong but they tend to be more expensive in
     # the afternoons, so waiting is not a good idea"). Mechanism 3
@@ -424,6 +433,13 @@ class GridConfig:
                 or np.any(ceiling > export_limit_band)
             ):
                 msg = "fixed_export_max_kw's banded entries must be within [fixed_export_kw, export_limit_kw]"
+                raise ValueError(msg)
+        if self.fixed_export_optional is not None:
+            if self.fixed_export_kw is None:
+                msg = "fixed_export_optional requires fixed_export_kw to be given too"
+                raise ValueError(msg)
+            if len(self.fixed_export_optional) != len(self.export_price):
+                msg = "fixed_export_optional must have the same length as export_price"
                 raise ValueError(msg)
         if self.import_price_upper is not None and len(self.import_price_upper) != len(
             self.import_price
@@ -995,6 +1011,11 @@ class BatteryConfig:
     # is active (both already fix period 0 for a real reason). See
     # solver_plan.period0_crossing_delta().
     period0_pin_net_kw: float | None = None
+    # nimbus #1654 step 2 (Mark Purcell, 3 Dec 2026): how many periods from
+    # period 0 the pin above holds. The direction margin judges keeping the
+    # previous direction over as long as the new one is expected to last
+    # (solver_plan._dwell_periods), not over a one-minute period 0.
+    period0_pin_periods: int = 1
     # nimbus issue #1654 (9 Oct 2026 spike, #1658): a SOFT reserve. Energy
     # held in the bottom `reserve_kwh` of the battery is only sold when the
     # price beats `reserve_release_price` ($/kWh): drawing it down costs that

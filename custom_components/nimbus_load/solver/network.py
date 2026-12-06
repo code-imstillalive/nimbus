@@ -993,7 +993,8 @@ class Plan:
     direction_exclusivity: str = "not_checked"
     direction_two_way_pairs: int = 0
     # nimbus issue #1654 (option A): what the period-0 direction hysteresis
-    # did on this solve. One of "off", "no_previous", "same_direction",
+    # did on this solve. One of "off", "no_previous", "same_mode" (the same
+    # site mode as the previous plan: no switch, nothing pinned),
     # "kept" (the previous direction, pinned, cost within the margin),
     # "switched" (the switch saved more than the margin, or the pin was
     # infeasible), "blocked" (a period-0 constraint rules the previous
@@ -1003,7 +1004,24 @@ class Plan:
     # (the previous charge, cut to what the solar surplus carries, kept).
     # `period0_hysteresis_delta` is pinned minus free cost, $.
     period0_hysteresis: str = "off"
+    # The mode each period means for the site (solver_plan.site_modes:
+    # self_consume / hold / export / import), set by the assembly once the
+    # plan to publish is chosen. () on a Plan built without it.
+    site_modes: tuple[str, ...] = ()
     period0_hysteresis_delta: float | None = None
+    # nimbus #1654 step 1 (3 Dec 2026): whether period 0's Hold while
+    # importing pays -- "not_holding", "pays", "self_consume" (it doesn't:
+    # publish Self-Consume), "floor" (the battery would reach its Min SoC or
+    # reserve covering the import: hold), "no_check" (the re-solve failed),
+    # "hold_kept_switch_cap" / "self_consume_switch_cap" (a flip the 6-an-hour
+    # backstop refused while the check acts: the Hold, or Self-Consume, last
+    # published is kept).
+    # `period0_hold_check_delta` is covering-the-import minus holding, $.
+    period0_hold_check: str = "not_holding"
+    period0_hold_check_delta: float | None = None
+    # True only on a record-only Hold check flip that the switch backstop
+    # would have refused had the check acted (solver_plan.period0_hold_check).
+    period0_hold_check_would_cap: bool | None = None
     # nimbus issue #788 (Mark Purcell, real live finding: a ~$34 credit
     # leaking into terminal_value_credit that #781's own soc_penalty fix
     # didn't touch). Root cause: grid_import_excess[t]'s own LP cost is
@@ -1100,6 +1118,20 @@ class Plan:
     # solves; this says how far short the plan lands. Empty (the normal
     # case) when every departure target is reachable and therefore hard.
     departure_target_shortfall_kwh: dict[str, float] = field(default_factory=dict)
+    # A committed P2P block the battery cannot deliver in full (a tester,
+    # 5 Dec 2026; build_plan()'s short-block pass). `p2p_block_short_kw[t]`
+    # is how far period t's export is below its committed rate, 0.0
+    # everywhere else. `p2p_block_short_mode[t]` is True for every period of
+    # a block being delivered that way (from its start, at its real cost):
+    # the next solve reads it from `previous_plan` so a block under way
+    # stays in that mode to its end. Both all-zero on a plan whose blocks
+    # are met, empty on a Plan built without them.
+    p2p_block_short_kw: NDArray[np.float64] = field(
+        default_factory=lambda: np.zeros(0, dtype=np.float64)
+    )
+    p2p_block_short_mode: NDArray[np.bool_] = field(
+        default_factory=lambda: np.zeros(0, dtype=np.bool_)
+    )
     # nimbus issue #491: see GridSignals'/BatterySignals' own docstrings.
     # None/empty (the default) on any Plan built before these fields
     # existed, constructed directly by a test, non-optimal, or reached
@@ -1681,6 +1713,8 @@ def _infeasible_plan(
         export_bonus_kw=np.zeros(n),
         solar_used_kw=np.zeros(n),
         solar_curtailed_kw=np.zeros(n),
+        p2p_block_short_kw=np.zeros(n),
+        p2p_block_short_mode=np.zeros(n, dtype=np.bool_),
         sheddable_loads=[],
         adequacy_loads=[],
         total_cost=None,
@@ -2667,16 +2701,23 @@ def _build_plan_once(
             and not spike_active_now
         ):
             pin = float(b.period0_pin_net_kw)
-            p.add_eq_constraint(
-                {charge_vars[b.name][0]: 1.0},
-                max(-pin, 0.0),
-                name=f"period0_pin_charge_{b.name}",
-            )
-            p.add_eq_constraint(
-                {discharge_vars[b.name][0]: 1.0},
-                max(pin, 0.0),
-                name=f"period0_pin_discharge_{b.name}",
-            )
+            # #1654 step 2: the same pin over the expected dwell (period 0
+            # only, as before, unless period0_pin_periods says more). A gated
+            # period ends the run: something real already fixes it.
+            for t in range(min(max(int(b.period0_pin_periods), 1), n)):
+                if t in gated_periods:
+                    break
+                suffix = "" if t == 0 else f"_t{t}"
+                p.add_eq_constraint(
+                    {charge_vars[b.name][t]: 1.0},
+                    max(-pin, 0.0),
+                    name=f"period0_pin_charge_{b.name}{suffix}",
+                )
+                p.add_eq_constraint(
+                    {discharge_vars[b.name][t]: 1.0},
+                    max(pin, 0.0),
+                    name=f"period0_pin_discharge_{b.name}{suffix}",
+                )
         # nimbus issue #328 (Mark Purcell): soc[t]'s only HARD bound is
         # now the true physical range [0, capacity_kwh] -- min_soc_kwh/
         # max_soc_kwh are enforced as a SOFT preference via underfill/
@@ -5522,6 +5563,9 @@ def _build_plan_once(
         export_bonus_arr = _get(export_bonus)
     else:
         export_bonus_arr = np.zeros(n)
+    p2p_block_short_arr = np.zeros(n, dtype=np.float64)
+    for t, short in block_short.items():
+        p2p_block_short_arr[t] = max(0.0, p.value_of(result, short))
     return Plan(
         status="optimal",
         # nimbus issue #1179: carried on success as well as failure, so the
@@ -5543,6 +5587,8 @@ def _build_plan_once(
         export_bonus_kw=export_bonus_arr,
         solar_used_kw=solar_used_arr,
         solar_curtailed_kw=(solar.forecast_kw - solar_used_arr).astype(np.float64),
+        p2p_block_short_kw=p2p_block_short_arr,
+        p2p_block_short_mode=np.zeros(n, dtype=np.bool_),
         sheddable_loads=plan_sheddable,
         adequacy_loads=plan_adequacy,
         thermal_loads=plan_thermal,
@@ -5975,7 +6021,7 @@ def _add_charge_by(p, b, soc_vars: list[str], n: int) -> None:
         p.set_cost(short, CHARGE_BY_SHORTFALL_PENALTY_PER_KWH)
 
 
-def build_plan(
+def _build_plan_exclusive(
     *,
     periods: PeriodGrid,
     grid: GridConfig,
@@ -6002,7 +6048,7 @@ def build_plan(
     solve_options: SolveOptions | None = None,
     lp_solve_hook: LPSolveHook | None = None,
 ) -> Plan:
-    """Build and solve the plan -- the public entry point every caller uses.
+    """Solve the plan with one-way grid and battery flows.
 
     nimbus issue #238 / #1535: a single grid connection carries current one
     way, and a battery has one current direction. The LP's linear caps bound
@@ -6118,6 +6164,206 @@ def build_plan(
         direction_exclusivity="still_two_way",
         direction_two_way_pairs=len(opposing),
     )
+
+
+#: A block counts as short when the first solve leaves more than this much
+#: of it undelivered. Below it is solver tolerance, not a shortfall.
+P2P_SHORT_BLOCK_MIN_KWH: float = 0.05
+
+
+def _committed_runs(fixed: NDArray[np.float64]) -> list[tuple[int, int]]:
+    """Each P2P block as `[start, end)` period indices: a run of consecutive
+    periods with a positive committed rate."""
+    runs: list[tuple[int, int]] = []
+    start: int | None = None
+    for t, rate in enumerate(fixed):
+        inside = bool(np.isfinite(rate) and rate > 0.0)
+        if inside and start is None:
+            start = t
+        elif not inside and start is not None:
+            runs.append((start, t))
+            start = None
+    if start is not None:
+        runs.append((start, len(fixed)))
+    return runs
+
+
+def _block_under_way_is_short(periods: PeriodGrid, previous_plan: Plan | None) -> bool:
+    """Whether the previous plan was already delivering the block that
+    period 0 is in as a short block. Once short, a block stays short to its
+    end: the hour that passes (or a rate that drops) shrinks what is still
+    asked, and the first solve would then run the battery down to deliver
+    the rest after all."""
+    if previous_plan is None or not len(previous_plan.p2p_block_short_mode):
+        return False
+    old = _align_previous_periods(periods, previous_plan).get(0)
+    flags = previous_plan.p2p_block_short_mode
+    return old is not None and old < len(flags) and bool(flags[old])
+
+
+def _deliver_short_blocks_first(plan: Plan, kwargs: dict[str, Any]) -> Plan:
+    """A P2P block the battery cannot deliver in full is delivered from its
+    start, at its real cost, and the plan says how far short it is.
+
+    The first solve prices every short kWh above anything else in the plan
+    (#1761), the same in every period. That delivers a block the battery
+    can fund exactly, which is kept. For one it cannot fund it had three
+    effects (a tester, 5 Dec 2026, whose rate is rewritten every 5 minutes:
+    4.8 kW became 11.5 kW, read as 11.5 kW to the block's end):
+
+    - the shortfall went to the cheapest periods, so the export stopped and
+      started through the block (11.5, 0, 9.4, 11.5, 11.5, 0 ...);
+    - the house's use was bought from the grid for the rest of the horizon,
+      dearer than the block sold for, to push every battery kWh into it;
+    - the battery ended at its minimum, through the soft reserve.
+
+    For each block the first solve leaves short (or that was already being
+    delivered this way, `_block_under_way_is_short`), two more solves:
+
+    1. **What it is worth delivering.** The block's periods are solved with
+       export free between 0 and the rate and no shortfall price
+       (`GridConfig.fixed_export_optional`): a short kWh loses its sale and
+       nothing else, so the reserve and the house's own use hold.
+    2. **Delivered first.** That energy is laid out from the block's start
+       at the full rate until it is used up, then nothing, and pinned. The
+       present rate is the one that is known; what is asked later may
+       change, and a block that stops once is not one that stops and starts.
+
+    Never applies to a scored band (`fixed_export_max_kw`, #956) or to a
+    grid already carrying `fixed_export_optional`. Any solve here that does
+    not come back optimal returns the first plan unchanged.
+    """
+    grid: GridConfig = kwargs["grid"]
+    if (
+        plan.status != "optimal"
+        or grid.fixed_export_kw is None
+        or grid.fixed_export_max_kw is not None
+        or grid.fixed_export_optional is not None
+    ):
+        return plan
+    periods: PeriodGrid = kwargs["periods"]
+    n = len(plan.grid_export_kw)
+    hours = np.asarray(periods.hours, dtype=np.float64)[:n]
+    fixed = np.asarray(grid.fixed_export_kw, dtype=np.float64)[:n]
+    under_way = _block_under_way_is_short(periods, kwargs["previous_plan"])
+    short_runs = [
+        (a, b)
+        for a, b in _committed_runs(fixed)
+        # A period-0 price-spike override (#694) exports above the pin: that
+        # block is the override's this solve.
+        if not (a == 0 and plan.grid_export_kw[0] > fixed[0] + 1e-6)
+        and (
+            (a == 0 and under_way)
+            or float(np.sum(plan.p2p_block_short_kw[a:b] * hours[a:b]))
+            > P2P_SHORT_BLOCK_MIN_KWH
+        )
+    ]
+    if not short_runs:
+        return plan
+    optional = np.zeros(len(grid.export_price), dtype=np.bool_)
+    for a, b in short_runs:
+        optional[a:b] = True
+    worth = _build_plan_exclusive(
+        **{
+            **kwargs,
+            "grid": replace(grid, fixed_export_optional=optional),
+            # What it is worth, not what the last plan did: the pull toward
+            # the previous plan costs more per kW than five minutes of sale
+            # earns, and would hand back the last plan's delivery.
+            "previous_plan": None,
+            "compute_signals": False,
+            "compute_offer_curve": False,
+        }
+    )
+    if worth.status != "optimal":
+        return plan
+    front = np.asarray(grid.fixed_export_kw, dtype=np.float64).copy()
+    for a, b in short_runs:
+        left = float(np.sum(worth.grid_export_kw[a:b] * hours[a:b]))
+        for t in range(a, b):
+            rate = min(float(fixed[t]), max(left, 0.0) / float(hours[t]))
+            front[t] = rate if rate > 1e-6 else 0.0
+            left -= front[t] * float(hours[t])
+    final = _build_plan_exclusive(
+        **{**kwargs, "grid": replace(grid, fixed_export_kw=front)}
+    )
+    if final.status != "optimal":
+        return plan
+    short = np.zeros(n, dtype=np.float64)
+    mode = np.zeros(n, dtype=np.bool_)
+    for a, b in short_runs:
+        short[a:b] = np.maximum(fixed[a:b] - final.grid_export_kw[a:b], 0.0)
+        mode[a:b] = True
+    _LOGGER.info(
+        "Nimbus network.py: %d P2P block(s) the battery cannot deliver in "
+        "full -- delivered from the start, %.2f kWh short in all",
+        len(short_runs),
+        float(np.sum(short * hours)),
+    )
+    return replace(final, p2p_block_short_kw=short, p2p_block_short_mode=mode)
+
+
+def build_plan(
+    *,
+    periods: PeriodGrid,
+    grid: GridConfig,
+    batteries: list[BatteryConfig],
+    solar: SolarConfig,
+    loads: list[LoadConfig] | None = None,
+    sheddable_loads: list[SheddableLoadConfig] | None = None,
+    adequacy_loads: list[AdequacyLoadConfig] | None = None,
+    thermal_loads: list[ThermalLoadConfig] | None = None,
+    shared_circuits: list[SharedCircuitConfig] | None = None,
+    previous_plan: Plan | None = None,
+    proximal_weight: float = DEFAULT_PROXIMAL_WEIGHT_KW,
+    max_rate_kw: float | None = None,
+    smoothness_weight: float = 0.0,
+    risk_aversion: float = 0.0,
+    import_price_risk_aversion: float = 0.0,
+    export_price_risk_aversion: float = 0.0,
+    soft_soc_penalty_per_kwh: float | None = None,
+    compute_signals: bool = False,
+    compute_offer_curve: bool | str = False,
+    adequacy_earliness_budget_kw: float = DEFAULT_ADEQUACY_EARLINESS_BUDGET_KW,
+    adequacy_semi_continuous: bool = True,
+    battery_charge_earliness_budget_kw: float = DEFAULT_BATTERY_CHARGE_EARLINESS_BUDGET_KW,
+    solve_options: SolveOptions | None = None,
+    lp_solve_hook: LPSolveHook | None = None,
+) -> Plan:
+    """Build and solve the plan -- the public entry point every caller uses.
+
+    `_build_plan_exclusive()` (one-way grid and battery flows, the thermal
+    retry) does the solve; this adds the one thing that needs its answer
+    first: a P2P block the battery cannot deliver in full
+    (`_deliver_short_blocks_first`). Same arguments, same Plan.
+    """
+    kwargs: dict[str, Any] = {
+        "periods": periods,
+        "grid": grid,
+        "batteries": batteries,
+        "solar": solar,
+        "loads": loads,
+        "sheddable_loads": sheddable_loads,
+        "adequacy_loads": adequacy_loads,
+        "thermal_loads": thermal_loads,
+        "shared_circuits": shared_circuits,
+        "previous_plan": previous_plan,
+        "proximal_weight": proximal_weight,
+        "max_rate_kw": max_rate_kw,
+        "smoothness_weight": smoothness_weight,
+        "risk_aversion": risk_aversion,
+        "import_price_risk_aversion": import_price_risk_aversion,
+        "export_price_risk_aversion": export_price_risk_aversion,
+        "soft_soc_penalty_per_kwh": soft_soc_penalty_per_kwh,
+        "compute_signals": compute_signals,
+        "compute_offer_curve": compute_offer_curve,
+        "adequacy_earliness_budget_kw": adequacy_earliness_budget_kw,
+        "adequacy_semi_continuous": adequacy_semi_continuous,
+        "battery_charge_earliness_budget_kw": battery_charge_earliness_budget_kw,
+        "solve_options": solve_options,
+        "lp_solve_hook": lp_solve_hook,
+    }
+    return _deliver_short_blocks_first(_build_plan_exclusive(**kwargs), kwargs)
 
 
 class _AllDirections(frozenset):

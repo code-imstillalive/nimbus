@@ -31,6 +31,7 @@ filled in.
 | Planned departure | When the next trip starts (an input_datetime, a datetime or a timestamp sensor). The forecast is the away one from then on. |
 | Planned return | When you are back. Away until then and home from then, so the forecast climbs before you arrive. Set it on its own while already away. |
 | Curtailment switch | A switch/binary_sensor that's ON when your inverter is actively curtailing solar. Only relevant for a load run specifically to soak up otherwise-wasted solar (e.g. a pool heater). |
+| Measured curtailment signal | For the solar forecaster: a switch/binary_sensor that's ON while your inverters are held back now, or a numeric export/output limit in percent (curtailing while under 100). Curtailed minutes are left out of its training and live correction, so they don't read as cloud. A signal that never turns off, or is on for over 90 % of daylight, is ignored as not live (shown in the solar forecast sensor's `curtailment` attribute). Separate from the curtailment switch, which the load forecaster reads with its forward `forecast`. |
 | Battery power sensor | A real, measured battery power sensor (shared "Power Signal" role) — never an optimizer's own plan/forecast entity. |
 | Grid power sensor | Real, measured grid import/export power — same caution as above. |
 | Solar power sensor | Real, measured solar production power — same caution as above. |
@@ -291,7 +292,7 @@ tune these directly, no need to re-run the wizard. Every entry in
 | `number.nimbus_solver_battery_need_contingency_percent` | Battery Morning Contingency: Kept on top of tonight's need, for a house that uses more than forecast | 0.0 | 0-50 | % |
 | `number.nimbus_solver_battery_sell_margin` | Battery Sell Margin: A cost on each kWh the battery sells to the grid; covering the house is not charged | 0.0 | 0-1 | $/kWh |
 | `number.nimbus_solver_export_floor_price` | Don't Sell Below: Under this export price, spare solar fills the battery before any is sold. A full battery still exports | 0.0 | 0-20 | $/kWh |
-| `number.nimbus_solver_period0_hysteresis` | Direction Change Margin: Keeps the battery charging, holding or discharging unless a switch saves more than this | 0.01 | 0-1 | $ |
+| `number.nimbus_solver_period0_hysteresis` | Direction Change Margin: Keeps the site in its mode (self-consume, hold, export or import) unless a switch saves more than this | 0.01 | 0-1 | $ |
 | `number.nimbus_solver_charge_taper_start_percent` | Charge Taper Start: SoC at which the charge limit starts to fall | 90.0 | 50-100 | % |
 | `number.nimbus_solver_charge_power_at_full_percent` | Charge Power at Full: Charge power left at 100% SoC, as % of max charge | 10.0 | 0-100 | % |
 | `number.nimbus_solver_fixed_daily_charge` | Fixed Daily Charge: Your daily supply charge | 0.0 | 0-50 | $/day |
@@ -325,6 +326,20 @@ tune these directly, no need to re-run the wizard. Every entry in
   than letting the Solver chase price within it — `rate_kw = 0` means "not
   configured." End hour allows `24` (not just `23`) so a window can reach
   midnight (e.g. a 17-24 window means 5pm through end of day).
+  - **A block the battery can deliver is delivered exactly.** The plan will
+    run the battery down and buy the house's overnight use to do it.
+  - **A block it cannot deliver in full (a short block)** is delivered from
+    its start at the full rate, for as long as selling that energy is worth
+    more than keeping it for the house and the reserve. Then it stops for
+    the rest of the block: it never pauses and resumes, and it never buys
+    the house's power from the grid to feed the block. Once a block is
+    short it stays in that mode to its end.
+  - `sensor.nimbus_solver_p2p_block_short_kwh` says how many kWh short the
+    block under way (or the next short one) is, 0 when every block is met.
+    The plan sensor's `p2p_block_short_from` is when delivery stops, and
+    each short row of its `forecast` carries `p2p_block_short_kw`.
+  - Each solve reads a block's rate as fixed until the block ends. If you
+    change the rate during a block, set what you want delivered now.
 - **Network Fee** fields accept 6 decimal places (`step = 0.000001`), not 4
   — real retailer tariffs (e.g. a time-of-use network tariff) can need that
   precision to enter exactly without silent rounding.
@@ -385,10 +400,12 @@ tune these directly, no need to re-run the wizard. Every entry in
   says when a dispatcher should let the inverter soak up spare solar
   instead of holding the plan's exact charge rate (`absorb_surplus_reason`
   says why or why not); Nimbus itself commands nothing.
-- **Direction Change Margin** (#1654): a new plan only switches the battery
-  between charging, holding and discharging when the switch saves more than
-  this over the plan. It stops the battery flipping modes for fractions of a
-  cent. 0 = off.
+- **Direction Change Margin** (#1654): a new plan only switches the site's
+  mode (self-consume, hold, import, export: see
+  [going live](going-live.md)) when the switch saves more than this over the
+  plan. It stops the inverter being flipped between modes for fractions of a
+  cent. Two plans in the same mode are never a switch, whichever way the
+  battery's power moved between them. 0 = off.
 - **Price Spike Threshold / Discharge Rate** (#567, #694): with the override
   armed and the current price at or above the threshold, the battery
   discharges at the set rate now, down to Min SoC (never below), through any

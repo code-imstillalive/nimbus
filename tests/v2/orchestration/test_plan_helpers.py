@@ -280,6 +280,92 @@ def test_hysteresis_survives_a_failing_re_solve(
     )
     assert seen == [pytest.approx(prev_kw)]
 
+    # test_the_keep_rule_compares_modes_not_kw
+    # Mark Purcell, 6 Dec 2026: "A self-consumption plan followed by another
+    # self-consumption plan is no switch at all, whichever way solar moves."
+    # That morning (07:27-07:41): house 3.63 kW, live solar 3.79 kW, the
+    # previous plan (made on a 0.35 kW solar forecast) discharging 2.285 kW
+    # to cover the house. On kW the two plans differed in direction, the
+    # previous discharge was pinned, cost $0.0006 more, and was kept.
+    n = len(charging.battery_charge_kw)
+    first = np.zeros(n)
+    first[0] = 1.0
+    covering_the_house = dataclasses.replace(
+        discharging,
+        battery_discharge_kw=2.285 * first,
+        battery_charge_kw=np.zeros(n),
+        grid_import_kw=np.zeros(n),
+        grid_export_kw=np.zeros(n),
+    )
+    charging_from_solar = dataclasses.replace(
+        charging,
+        battery_charge_kw=0.16 * first,
+        battery_discharge_kw=np.zeros(n),
+        grid_import_kw=np.zeros(n),
+        grid_export_kw=np.zeros(n),
+    )
+    assert solver_plan._plan_mode(covering_the_house) == "self_consume"
+    assert solver_plan._plan_mode(charging_from_solar) == "self_consume"
+    seen = []
+
+    def resolve_cheap(kw, *periods):
+        seen.append(kw)
+        return dataclasses.replace(
+            covering_the_house,
+            total_cost=float(charging_from_solar.total_cost) + 0.0006,
+        )
+
+    out = solver_plan.period0_direction_hysteresis(
+        charging_from_solar, covering_the_house, resolve_cheap, 0.01
+    )
+    assert out.period0_hysteresis == "same_mode"
+    assert solver_plan._period0_net_kw(out) == pytest.approx(-0.16)
+    assert seen == []  # no switch, so nothing is pinned or re-solved
+    # A battery that really sells to the grid is another mode: going from it
+    # to self-consume is a switch, and the keep rule judges it as before.
+    selling = dataclasses.replace(
+        covering_the_house,
+        battery_discharge_kw=4.0 * first,
+        grid_export_kw=2.0 * first,
+    )
+    assert solver_plan._plan_mode(selling) == "export"
+    out = solver_plan.period0_direction_hysteresis(
+        charging_from_solar, selling, resolve_cheap, 0.01
+    )
+    assert out.period0_hysteresis == "kept"
+    assert seen == [pytest.approx(4.0)]
+    # A grid charge is `import`.
+    assert solver_plan._plan_mode(charging) == "import"
+    # With the home battery's own limits, a full battery left idle while its
+    # surplus solar is exported is self-consumption, not a hold; with room it
+    # is a hold. And the plan carries every period's mode.
+    home = BatteryConfig(
+        name="home",
+        capacity_kwh=10.0,
+        initial_soc_kwh=9.5,
+        min_soc_kwh=1.0,
+        max_soc_kwh=9.5,
+        max_charge_kw=4.0,
+        max_discharge_kw=4.0,
+        charge_efficiency=0.95,
+        discharge_efficiency=0.95,
+        charge_cost=0.006,
+        discharge_cost=0.006,
+        salvage_value=0.25,
+    )
+    exporting_solar = dataclasses.replace(
+        charging,
+        battery_charge_kw=np.zeros(n),
+        battery_discharge_kw=np.zeros(n),
+        grid_import_kw=np.zeros(n),
+        grid_export_kw=3.0 * first,
+    )
+    assert solver_plan._plan_mode(exporting_solar, 0, home) == "self_consume"
+    with_room = dataclasses.replace(home, initial_soc_kwh=5.0)
+    assert solver_plan._plan_mode(exporting_solar, 0, with_room) == "hold"
+    modes = solver_plan.site_modes(exporting_solar, home)
+    assert len(modes) == n and modes[0] == "self_consume"
+
     # test_the_crossing_instrument_measures_a_feasible_pin
     pinned = _pinned(discharging, cost_delta=0.25)
     rec = solver_plan.period0_crossing_delta(
@@ -492,6 +578,375 @@ def test_hysteresis_survives_a_failing_re_solve(
 
         mp.setattr(solver_plan.network, "_align_previous_periods", misaligned)
         assert solver_plan._anchor_target_kw(charging, charging) == (None, None)
+
+    # test_2_dec_0807_a_switch_is_judged_over_how_long_it_lasts (#1654 step 2,
+    # Mark Purcell, 3 Dec 2026). Reconstructed from what production recorded,
+    # not replayed: the plans' inputs are not kept. 2 Dec 2026, 08:07: the
+    # plan wanted to discharge, the previous one was idle, and the margin kept
+    # idle for $0.0019 -- one minute's worth -- while the house imported ~2.2
+    # kW until 08:15. Here: the recorded 7.2 c import, 5.15 kW load and 3.2 kW
+    # of cloudy sun, a 122.2 kWh battery at 9.5 % (Min SoC 2 %), and the sun
+    # back after half an hour to fill it, so a stored kWh is worth little.
+    start = datetime(2026, 12, 1, 22, 7, tzinfo=UTC)
+    hours = np.array([1 / 60] + [0.25] * 47)  # a one-minute period 0
+    t_h = np.concatenate([[0.0], np.cumsum(hours)[:-1]])
+    sun = np.where(
+        t_h < 0.5, 3.2, np.clip(45 * np.sin(np.pi * (t_h + 2.1) / 13.5), 0, None)
+    )
+    sell = np.zeros(len(hours))
+    sell[(t_h >= 8.9) & (t_h < 12)] = 0.40  # the evening block
+
+    def morning(pin=None, periods=1):
+        return build_plan(
+            periods=PeriodGrid(hours, start=start),
+            grid=GridConfig(
+                import_price=np.full(len(hours), 0.072),
+                export_price=sell,
+                import_limit_kw=40.0,
+                export_limit_kw=20.0,
+            ),
+            batteries=[
+                BatteryConfig(
+                    name="home",
+                    capacity_kwh=122.2,
+                    initial_soc_kwh=0.095 * 122.2,
+                    min_soc_kwh=0.02 * 122.2,
+                    max_soc_kwh=122.2,
+                    max_charge_kw=40.0,
+                    max_discharge_kw=40.0,
+                    charge_efficiency=0.926,
+                    discharge_efficiency=0.926,
+                    charge_cost=0.0,
+                    discharge_cost=0.01,
+                    salvage_value=0.05,
+                    period0_pin_net_kw=pin,
+                    **({"period0_pin_periods": periods} if periods > 1 else {}),
+                )
+            ],
+            solar=SolarConfig(forecast_kw=sun),
+            loads=[LoadConfig(name="house", forecast_kw=np.full(len(hours), 5.15))],
+        )
+
+    free, idle = morning(), morning(pin=0.0)
+    assert solver_plan._deadband_class(solver_plan._period0_net_kw(free)) == 1
+    # one minute of idle is worth under the 1 c margin, as on 2 Dec ...
+    assert float(idle.total_cost) - float(free.total_cost) < 0.01
+    out = solver_plan.period0_direction_hysteresis(
+        free, idle, lambda kw, periods=1: morning(pin=kw, periods=periods), 0.01
+    )
+    # ... but idle for as long as the discharge would last (period 0 and the
+    # next 15 minutes) is not: the plan switches to discharge.
+    assert out.period0_hysteresis == "switched", out.period0_hysteresis
+    assert out.period0_hysteresis_delta > 0.01
+
+    # test_hold_only_when_it_pays (#1654 step 1): the same morning held idle
+    # (as published at 08:07) is a Hold while importing. Re-solved with the
+    # battery covering that import for the dwell, the plan costs less (the sun
+    # refills it, and the import costs 7.2 c): the Hold does not pay, so
+    # Self-Consume is published.
+    def check(plan, *, soc=0.095 * 122.2, floor=0.02 * 122.2):
+        return solver_plan.period0_hold_check(
+            plan,
+            lambda kw, periods=1: morning(pin=kw, periods=periods),
+            initial_soc_kwh=soc,
+            floor_kwh=floor,
+            discharge_efficiency=0.926,
+            max_discharge_kw=40.0,
+        )
+
+    held = check(morning(pin=0.0, periods=solver_plan._dwell_periods(free)))
+    assert held.period0_hold_check == "self_consume", held.period0_hold_check
+    assert held.period0_hold_check_delta < -solver_plan.HOLD_CHECK_TOLERANCE
+    # The floor is hard: a battery that would reach its Min SoC or reserve
+    # covering the import within the dwell holds, whatever the price.
+    assert check(idle, soc=0.02 * 122.2 + 0.3).period0_hold_check == "floor"
+    # Not a Hold while importing (the free plan discharges): nothing to check.
+    assert check(free).period0_hold_check == "not_holding"
+    # Energy worth more later than the import now: the Hold pays. The same
+    # morning with no sun coming back and a dear evening, held idle at 7.2 c.
+    sun[:] = 0.0
+    dear_evening = morning(pin=0.0)
+    assert check(dear_evening).period0_hold_check == "pays"
+
+    # test_18_oct_chatter_the_backstop_holds (#1654, 18 Oct 05:25-06:56: 26
+    # mode commands in 91 minutes). The free plan flips every solve and each
+    # switch is now judged over its dwell, so each clears the margin: the
+    # backstop lets at most PERIOD0_SWITCHES_PER_HOUR through in any hour.
+    monkeypatch.setattr(solver_plan, "_PERIOD0_SWITCHES", [])
+
+    def flip(free_plan, published):
+        return solver_plan.period0_direction_hysteresis(
+            free_plan,
+            published,
+            lambda kw: _pinned(
+                published,
+                cost_delta=float(free_plan.total_cost)
+                - float(published.total_cost)
+                + 0.02,
+            ),
+            0.01,
+            now_s=minute * 60.0,
+        )
+
+    # discharging and idle, as on 18 Oct at the reserve floor (a plan that
+    # charges from the grid takes its own rule, `grid_charge`, outside the cap)
+    # idle with the grid carrying the house: a Hold, against the battery
+    # carrying it (Self-Consume). The switch is between modes.
+    idle_plan = dataclasses.replace(
+        discharging,
+        battery_discharge_kw=np.zeros(len(discharging.battery_discharge_kw)),
+        battery_charge_kw=np.zeros(len(discharging.battery_charge_kw)),
+        grid_import_kw=np.asarray(discharging.grid_import_kw, dtype=float)
+        + np.asarray(discharging.battery_discharge_kw, dtype=float),
+    )
+    assert solver_plan._plan_mode(idle_plan) == "hold"
+    assert solver_plan._plan_mode(discharging) == "self_consume"
+    published, switched_at = discharging, []
+    for minute in range(91):
+        out = flip(idle_plan if minute % 2 == 0 else discharging, published)
+        if out.period0_hysteresis == "switched":
+            switched_at.append(minute)
+        assert out.period0_hysteresis in (
+            "switched",
+            "kept_switch_cap",
+            "same_mode",
+        )
+        published = out
+    assert switched_at, "the plan never switched at all"
+    for m in switched_at:
+        in_hour = [x for x in switched_at if m <= x < m + 60]
+        assert len(in_hour) <= solver_plan.PERIOD0_SWITCHES_PER_HOUR, switched_at
+    # Without the live solve's clock (a test, a diagnostic) there is no cap.
+    assert (
+        solver_plan.period0_direction_hysteresis(
+            charging,
+            discharging,
+            lambda kw: _pinned(
+                discharging,
+                cost_delta=float(charging.total_cost)
+                - float(discharging.total_cost)
+                + 0.02,
+            ),
+            0.01,
+        ).period0_hysteresis
+        == "switched"
+    )
+
+    # test_a_hold_check_flip_is_a_switch (Mark Purcell's review, 5 Dec 2026):
+    # a Hold check whose delta moves around HOLD_CHECK_TOLERANCE for an hour
+    # would flip Hold and Self-Consume every minute. Each flip is a mode
+    # change at the inverter, so it counts against the same 6-an-hour cap.
+    monkeypatch.setattr(solver_plan, "_PERIOD0_SWITCHES", [])
+    monkeypatch.setattr(solver_plan, "_PERIOD0_HOLD_LAST", {"mode": None})
+    sun[:] = np.where(
+        t_h < 0.5, 3.2, np.clip(45 * np.sin(np.pi * (t_h + 2.1) / 13.5), 0, None)
+    )
+    assert _period0_holds_and_imports(idle)
+    modes = []
+    for minute in range(60):
+        wobble = -0.002 if minute % 2 else 0.0005  # either side of the tolerance
+        out = solver_plan.period0_hold_check(
+            idle,
+            lambda kw, periods=1, d=wobble: dataclasses.replace(
+                idle, total_cost=float(idle.total_cost) + d
+            ),
+            initial_soc_kwh=0.095 * 122.2,
+            floor_kwh=0.02 * 122.2,
+            discharge_efficiency=0.926,
+            max_discharge_kw=40.0,
+            now_s=minute * 60.0,
+            acts=True,
+        )
+        modes.append(solver_plan._hold_mode(out.period0_hold_check))
+    changes = sum(modes[i] != modes[i + 1] for i in range(len(modes) - 1))
+    assert 0 < changes <= solver_plan.PERIOD0_SWITCHES_PER_HOUR, modes
+
+    # test_record_only_flips_leave_the_live_budget_alone (Mark Purcell's
+    # review, 5 Dec 2026, 19:09): while the check only records, its flips never
+    # reach the inverter, so an hour of verdicts hovering around the tolerance
+    # must not use up the 6-an-hour budget a real direction switch needs (the
+    # 2 Dec morning). The uncapped verdict is published; a flip acting would
+    # have had refused is marked would_cap.
+    monkeypatch.setattr(solver_plan, "_PERIOD0_SWITCHES", [])
+    monkeypatch.setattr(solver_plan, "_PERIOD0_HOLD_SHADOW_SWITCHES", [])
+    monkeypatch.setattr(solver_plan, "_PERIOD0_HOLD_LAST", {"mode": None})
+    monkeypatch.setattr(solver_plan, "_PERIOD0_HOLD_DAILY", {})
+    verdicts, would_cap = [], 0
+    for minute in range(60):
+        wobble = -0.002 if minute % 2 else 0.0005
+        out = solver_plan.period0_hold_check(
+            idle,
+            lambda kw, periods=1, d=wobble: dataclasses.replace(
+                idle, total_cost=float(idle.total_cost) + d
+            ),
+            initial_soc_kwh=0.095 * 122.2,
+            floor_kwh=0.02 * 122.2,
+            discharge_efficiency=0.926,
+            max_discharge_kw=40.0,
+            now_s=minute * 60.0,
+            acts=False,
+            day="2026-12-02" if minute < 30 else "2026-12-03",
+        )
+        verdicts.append(out.period0_hold_check)
+        would_cap += bool(getattr(out, "period0_hold_check_would_cap", None))
+    assert set(verdicts) == {"pays", "self_consume"}, set(verdicts)  # uncapped
+    assert would_cap > 0, "acting would have hit the cap"
+    assert solver_plan._PERIOD0_SWITCHES == [], solver_plan._PERIOD0_SWITCHES
+    # test_hold_check_daily_counts (Mark Purcell's review, 6 Dec 2026): the
+    # same hour, tallied per local day, so the record-only week is judged on
+    # numbers. Every solve is counted once, under its own day, with would_cap
+    # beside the verdicts; only the last PERIOD0_HOLD_DAILY_DAYS days are kept.
+    daily = solver_plan.hold_check_daily_counts()
+    assert sorted(daily) == ["2026-12-02", "2026-12-03"], daily
+    assert [daily[d]["solves"] for d in sorted(daily)] == [30, 30], daily
+    assert (
+        sum(c.get("pays", 0) + c.get("self_consume", 0) for c in daily.values()) == 60
+    )
+    assert sum(c.get("would_cap", 0) for c in daily.values()) == would_cap
+    for d in range(1, 13):
+        solver_plan._tally_hold_check(f"2027-01-{d:02d}", idle)
+    assert sorted(solver_plan.hold_check_daily_counts()) == [
+        f"2027-01-{d:02d}" for d in range(13 - solver_plan.PERIOD0_HOLD_DAILY_DAYS, 13)
+    ]
+    switched = solver_plan.period0_direction_hysteresis(
+        charging,
+        discharging,
+        lambda kw: _pinned(
+            discharging,
+            cost_delta=float(charging.total_cost)
+            - float(discharging.total_cost)
+            + 0.02,
+        ),
+        0.01,
+        now_s=60 * 60.0,
+    )
+    assert switched.period0_hysteresis == "switched", switched.period0_hysteresis
+    # A plan the direction backstop kept is never turned into Self-Consume.
+    capped = dataclasses.replace(idle, period0_hysteresis="kept_switch_cap")
+    assert (
+        solver_plan.period0_hold_check(
+            capped,
+            lambda kw, periods=1: dataclasses.replace(
+                idle, total_cost=float(idle.total_cost) - 0.05
+            ),
+            initial_soc_kwh=0.095 * 122.2,
+            floor_kwh=0.02 * 122.2,
+            discharge_efficiency=0.926,
+            max_discharge_kw=40.0,
+        ).period0_hold_check
+        == "hold_kept_switch_cap"
+    )
+
+    # test_16_oct_night_the_hold_pays (Mark Purcell's review, 5 Dec 2026): the
+    # night the Hold was made for. 16 Oct 2026, 00:00: the battery idle, the
+    # house importing ~1.4 kW at 17 c, a short cloudy day that will not fill
+    # the battery, and a 40 c evening block. A stored kWh is worth more at
+    # 17:00 than the import costs now, so the Hold pays and stands.
+    n_start = datetime(2026, 10, 15, 14, 0, tzinfo=UTC)  # 00:00 AEST
+    n_hours = np.array([1 / 60] + [0.25] * 95)
+    n_t = np.concatenate([[0.0], np.cumsum(n_hours)[:-1]])
+    n_sun = np.clip(3.0 * np.sin(np.pi * (n_t - 7.0) / 10.0), 0, None)
+    n_sun[(n_t < 7.0) | (n_t > 17.0)] = 0.0
+    n_buy = np.where(n_t < 7.0, 0.17, 0.12)
+    n_sell = np.where((n_t >= 17.0) & (n_t < 20.0), 0.40, 0.06)
+
+    def night(pin=None, periods=1):
+        return build_plan(
+            periods=PeriodGrid(n_hours, start=n_start),
+            grid=GridConfig(
+                import_price=n_buy,
+                export_price=n_sell,
+                import_limit_kw=40.0,
+                export_limit_kw=20.0,
+            ),
+            batteries=[
+                BatteryConfig(
+                    name="home",
+                    capacity_kwh=122.2,
+                    initial_soc_kwh=0.30 * 122.2,
+                    min_soc_kwh=0.02 * 122.2,
+                    max_soc_kwh=122.2,
+                    max_charge_kw=40.0,
+                    max_discharge_kw=40.0,
+                    charge_efficiency=0.926,
+                    discharge_efficiency=0.926,
+                    charge_cost=0.0,
+                    discharge_cost=0.01,
+                    salvage_value=0.05,
+                    period0_pin_net_kw=pin,
+                    **({"period0_pin_periods": periods} if periods > 1 else {}),
+                )
+            ],
+            solar=SolarConfig(forecast_kw=n_sun),
+            loads=[LoadConfig(name="house", forecast_kw=np.full(len(n_hours), 1.4))],
+        )
+
+    held_night = night(pin=0.0)
+    assert _period0_holds_and_imports(held_night)
+    verdict = solver_plan.period0_hold_check(
+        held_night,
+        lambda kw, periods=1: night(pin=kw, periods=periods),
+        initial_soc_kwh=0.30 * 122.2,
+        floor_kwh=0.02 * 122.2,
+        discharge_efficiency=0.926,
+        max_discharge_kw=40.0,
+    )
+    assert verdict.period0_hold_check == "pays", (
+        verdict.period0_hold_check,
+        verdict.period0_hold_check_delta,
+    )
+    # Record-only for now (the review's suggestion): the verdict is published,
+    # `dispatch_hold` is left as the plan set it until this is switched on.
+    assert solver_plan.solver_shared.HOLD_CHECK_ACTS is False
+
+    # test_a_short_block_is_published: a tester, 5 Dec 2026. The plan sensor
+    # says how many kWh the first short block is short and from when, and
+    # each short row carries its own kW; nothing on a plan whose blocks are met.
+    from solver_publish import p2p_block_short
+
+    def _rows(n):
+        return [{"time": f"2026-12-05T21:{5 * i:02d}:00+10:00"} for i in range(n)]
+
+    met = SimpleNamespace(
+        p2p_block_short_kw=np.zeros(4),
+        p2p_block_short_mode=np.zeros(4, dtype=bool),
+        periods=SimpleNamespace(hours=np.full(4, 5 / 60)),
+    )
+    rows = _rows(4)
+    assert p2p_block_short(met, rows) == {
+        "p2p_block_short_kwh": 0.0,
+        "p2p_block_short_from": None,
+    }
+    assert all("p2p_block_short_kw" not in r for r in rows)
+    assert p2p_block_short(SimpleNamespace(), _rows(2))["p2p_block_short_kwh"] == 0.0
+    # Two blocks short: the first is the one reported (12 kW, then 6 of 12 kW
+    # for 5 minutes each, then nothing).
+    two = SimpleNamespace(
+        p2p_block_short_kw=np.array([0.0, 6.0, 12.0, 0.0, 12.0, 12.0]),
+        p2p_block_short_mode=np.array([True, True, True, False, True, True]),
+        periods=SimpleNamespace(hours=np.full(6, 5 / 60)),
+    )
+    rows = _rows(6)
+    said = p2p_block_short(two, rows)
+    assert said["p2p_block_short_kwh"] == pytest.approx(1.5)
+    assert said["p2p_block_short_from"] == rows[1]["time"]
+    assert [r.get("p2p_block_short_kw") for r in rows] == [
+        None,
+        6.0,
+        12.0,
+        None,
+        12.0,
+        12.0,
+    ]
+
+
+def _period0_holds_and_imports(plan) -> bool:
+    """Period 0 holds the battery idle while the grid imports."""
+    net = solver_plan._period0_net_kw(plan)
+    imp = float(plan.grid_import_kw[0]) - float(plan.grid_export_kw[0])
+    return (
+        solver_plan._deadband_class(net) == 0 and imp > solver_plan.DISPATCH_DEADBAND_KW
+    )
 
 
 # --- period0_crossing_delta (#1417, #1577) ---------------------------------

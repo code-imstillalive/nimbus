@@ -279,6 +279,19 @@ def enabled_by_default(spec: FlattenedAttrSpec) -> bool:
 #     component scalars below)
 
 FLATTENED_ATTRS: tuple[FlattenedAttrSpec, ...] = (
+    FlattenedAttrSpec(
+        # A tester, 5 Dec 2026: how many kWh the plan falls short of the
+        # P2P block under way (or the next one it cannot deliver in full).
+        # 0 when every block is met.
+        source_key="p2p_block_short_kwh",
+        name="Solver P2P Block Short",
+        entity_id_suffix="p2p_block_short_kwh",
+        entity_category=None,
+        device_class=None,
+        state_class=SensorStateClass.MEASUREMENT,
+        unit_of_measurement="kWh",
+        suggested_display_precision=2,
+    ),
     # --- Costs & savings (primary, monetary) --------------------------------
     FlattenedAttrSpec(
         source_key="total_cost",
@@ -2546,6 +2559,18 @@ FLATTENED_ATTRS_CURRENT: tuple[FlattenedAttrSpec, ...] = (
         entity_category=None,
         device_class=None,
         state_class=None,  # string state (True/False)
+        unit_of_measurement=None,
+        suggested_display_precision=None,
+    ),
+    FlattenedAttrSpec(
+        # Mark Purcell, 6 Dec 2026: period 0's site mode, export / import /
+        # hold / self_consume (solver_shared.dispatch_mode()).
+        source_key="dispatch_mode",
+        name="Solver Current Dispatch Mode",
+        entity_id_suffix="current_dispatch_mode",
+        entity_category=None,
+        device_class=None,
+        state_class=None,  # string state
         unit_of_measurement=None,
         suggested_display_precision=None,
     ),
