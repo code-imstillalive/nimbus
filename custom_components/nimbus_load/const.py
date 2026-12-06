@@ -1652,13 +1652,16 @@ DEFAULT_SOLVER_EXPORT_FLOOR_PRICE: Final = 0.0
 # low forecast (#1749) also stopped the battery covering the house. 0 = off.
 CONF_SOLVER_BATTERY_SELL_MARGIN: Final = "solver_battery_sell_margin"
 DEFAULT_SOLVER_BATTERY_SELL_MARGIN: Final = 0.0
-# nimbus issue #1654, option A: keep period 0's site mode (self-consume /
-# hold / import / export; solver_shared.dispatch_mode) unless switching
-# saves more than this ($ over the horizon). The same mode is never a switch. 18 Oct 05:25-06:56 the
-# plan flipped between discharge and hold for fractions of a cent at the
-# reserve floor, and the inverter got 26 mode commands. 0 = off.
-CONF_SOLVER_PERIOD0_HYSTERESIS: Final = "solver_period0_hysteresis"
-DEFAULT_SOLVER_PERIOD0_HYSTERESIS: Final = 0.01
+# The minimum time on the published mode (nimbus-issues 19;
+# solver_shared.period0_mode_hold): period 0's site mode (self-consume / hold
+# / import / export) changes only after the present one has held this many
+# minutes, with at most 6 changes an hour. 18 Oct 05:25-06:56 the plan flipped
+# between discharge and hold for fractions of a cent at the reserve floor, and
+# the inverter got 26 mode commands. 0 = off. It replaces the Direction Change
+# Margin (#1654 option A, `solver_period0_hysteresis`, $), whose pinned
+# re-solve is gone.
+CONF_SOLVER_PERIOD0_MIN_MODE_MINUTES: Final = "solver_period0_min_mode_minutes"
+DEFAULT_SOLVER_PERIOD0_MIN_MODE_MINUTES: Final = 5.0
 # Household, 12 Oct 2026: a battery cannot take full charge power near full
 # (the CC->CV taper). From `taper start` percent SoC the plan's charge ceiling
 # falls in a straight line to `power at full` percent of max charge at 100%.

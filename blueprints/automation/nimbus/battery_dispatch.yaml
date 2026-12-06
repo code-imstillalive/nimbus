@@ -449,7 +449,7 @@ variables:
   # already had its 17:00 row. Index of the plan row for the current minute
   # when it is past period 0 AND a price (import, export or P2P rate) changes
   # there; otherwise 0, period 0 as before, so between price changes period
-  # 0's anti-flap hysteresis (#1654) still decides.
+  # 0's published mode (and its minimum time) still decides.
   now_i: >-
     {% set f = state_attr(plan_entity, 'forecast') %}
     {% set ns = namespace(i=0) %}

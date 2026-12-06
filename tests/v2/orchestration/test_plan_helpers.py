@@ -11,6 +11,8 @@ households cases.
 from __future__ import annotations
 
 import dataclasses
+import itertools
+import json
 import logging
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -19,7 +21,7 @@ import numpy as np
 import pytest
 import solver_plan
 import solver_publish as publish
-from solver import pin_blockers
+from solver import lp, pin_blockers
 from solver.elements import (
     BatteryConfig,
     GridConfig,
@@ -85,208 +87,369 @@ def _pinned(plan, *, cost_delta=0.0, status="optimal"):
     )
 
 
-# --- period0_direction_hysteresis (#1654) ----------------------------------
+# --- the published mode's minimum time (nimbus-issues 19) -------------------
+#
+# The pinned keep rule (#1654 option A) is gone, with its exceptions: no
+# re-solve keeps a previous kW. Period 0's published mode changes only after
+# it has held, at most PERIOD0_SWITCHES_PER_HOUR times an hour, and a forced
+# mode is never held past the plan.
+
+SC, HOLD, EXPORT, IMPORT = "self_consume", "hold", "export", "import"
 
 
-def test_hysteresis_off_and_without_a_previous_plan(charging, discharging):
-    assert (
-        solver_plan.period0_direction_hysteresis(
-            charging, discharging, lambda kw: None, 0.0
-        ).period0_hysteresis
-        == "off"
+def _hold(planned, previous, *, held=0.0, changes=(), now=10_000.0, **over):
+    """One call of the rule: `previous` published `held` seconds ago and
+    refreshed a minute ago."""
+    kwargs = {
+        "previous_mode": previous,
+        "previous_since": None if previous is None else now - held,
+        "previous_at": None if previous is None else now - 60.0,
+        "changes": changes,
+        "now_s": now,
+        "min_minutes": 5.0,
+        "change_kw": 0.5,
+        "large_kw": 4.0,
+        **over,
+    }
+    return solver_plan.solver_shared.period0_mode_hold(planned, **kwargs)
+
+
+def test_the_published_mode_holds_a_minimum_time(monkeypatch, tmp_path):
+    shared = solver_plan.solver_shared
+    now = 10_000.0
+    # Nothing published yet, or not recently enough to know what the inverter
+    # is doing (a restart, an outage): the plan's mode, and no change counted.
+    assert _hold(HOLD, None) == (HOLD, "no_previous", now, ())
+    stale = _hold(HOLD, SC, previous_at=now - shared.PERIOD0_MODE_MAX_AGE_S - 1.0)
+    assert stale[:2] == (HOLD, "no_previous")
+    # The same mode is no change, and keeps its start.
+    assert _hold(SC, SC, held=120.0) == (SC, "same_mode", now - 120.0, ())
+    # A passive mode holds until it has been published for the minimum time...
+    assert _hold(HOLD, SC, held=299.0) == (SC, "held_min_time", now - 299.0, ())
+    assert _hold(SC, HOLD, held=60.0)[:2] == (HOLD, "held_min_time")
+    assert _hold(IMPORT, SC, held=60.0)[:2] == (SC, "held_min_time")
+    # ...then it changes, and the change is counted.
+    assert _hold(HOLD, SC, held=300.0) == (HOLD, "switched", now, (now,))
+    # A large change is not delayed (a sale or a charge worth real energy).
+    assert _hold(EXPORT, SC, held=60.0, change_kw=4.0)[:2] == (EXPORT, "large_change")
+    assert _hold(SC, HOLD, held=60.0, change_kw=6.5)[:2] == (SC, "large_change")
+    # A forced mode the plan no longer asks for is left at once, however
+    # short it has run and whatever the hour's count: nothing keeps a forced
+    # discharge or charge the plan does not want (the 6 Dec 2026 morning).
+    full_hour = tuple(now - 60.0 * k for k in range(1, 7))
+    for forced in (EXPORT, IMPORT):
+        for passive in (SC, HOLD):
+            assert _hold(passive, forced, held=30.0)[:2] == (passive, "left_forced")
+            assert _hold(passive, forced, held=30.0, changes=full_hour)[:2] == (
+                passive,
+                "left_forced",
+            )
+    # Straight from one forced mode to the other: allowed once the first has
+    # held, or when large; otherwise it goes to self-consume.
+    assert _hold(IMPORT, EXPORT, held=30.0)[:2] == (SC, "reversal_to_self_consume")
+    assert _hold(IMPORT, EXPORT, held=300.0)[:2] == (IMPORT, "switched")
+    assert _hold(IMPORT, EXPORT, held=30.0, change_kw=5.0)[:2] == (
+        IMPORT,
+        "large_change",
     )
-    assert (
-        solver_plan.period0_direction_hysteresis(
-            charging, None, lambda kw: None, 0.05
-        ).period0_hysteresis
-        == "no_previous"
+    # The hourly cap: with six changes in the last hour a passive mode stays,
+    # even for a large change and however long it has held.
+    assert _hold(HOLD, SC, held=900.0, changes=full_hour)[:2] == (SC, "held_switch_cap")
+    assert _hold(EXPORT, SC, held=900.0, change_kw=40.0, changes=full_hour)[:2] == (
+        SC,
+        "held_switch_cap",
     )
-    failed = dataclasses.replace(charging, status="infeasible")
-    assert (
-        solver_plan.period0_direction_hysteresis(
-            failed, discharging, lambda kw: None, 0.05
-        ).period0_hysteresis
-        == "no_previous"
+    # Entering a forced mode keeps one change back for leaving it.
+    five = full_hour[:5]
+    assert _hold(EXPORT, SC, held=900.0, changes=five)[:2] == (SC, "held_switch_cap")
+    assert _hold(HOLD, SC, held=900.0, changes=five)[:2] == (HOLD, "switched")
+    assert _hold(IMPORT, EXPORT, held=900.0, changes=five)[:2] == (
+        SC,
+        "reversal_to_self_consume",
     )
+    # Changes older than an hour are forgotten.
+    old = tuple(now - 3600.0 - 60.0 * k for k in range(6))
+    assert _hold(HOLD, SC, held=900.0, changes=old) == (HOLD, "switched", now, (now,))
+    # A P2P commitment or a price spike is never delayed, cap or not.
+    for reason in ("commitment", "spike"):
+        assert _hold(EXPORT, SC, held=10.0, changes=full_hour, exempt=reason)[:2] == (
+            EXPORT,
+            reason,
+        )
+    # 0 minutes = off: every change goes through.
+    assert _hold(HOLD, SC, held=1.0, changes=full_hour, min_minutes=0.0)[:2] == (
+        HOLD,
+        "off",
+    )
+    # How far the battery moves by changing: from self-consume, the grid flow
+    # the plan wants; from any other mode, the battery power it wants.
+    assert shared.period0_change_kw(SC, 3.0, -7.0) == 7.0
+    assert shared.period0_change_kw(HOLD, -3.0, 7.0) == 3.0
+    assert shared.period0_change_kw(None, 2.0, 0.0) == 2.0
 
+    # At publication (publish.hold_period0_mode): the first row's mode is the
+    # one to send, the plan sensor says what was held and what the plan meant,
+    # and the state goes into the saved plan so a restart keeps the minimum
+    # time and the hour's count.
+    sw = publish._solver_writer()
+    state = tmp_path / "plan.json"
+    monkeypatch.setattr(sw, "PLAN_STATE_PATH", str(state))
+    monkeypatch.setattr(shared, "PERIOD0_SWITCHES", [])
+    state.write_text('{"status": "optimal"}', encoding="utf-8")
 
-@pytest.mark.parametrize(
-    ("cost_delta", "status", "want"),
-    [
-        (0.01, "optimal", "kept"),
-        (0.0499, "optimal", "kept"),
-        (0.0501, "optimal", "switched"),
-        (0.01, "infeasible", "switched"),
-    ],
-)
-def test_hysteresis_keeps_the_previous_direction_only_within_the_margin(
-    charging, discharging, cost_delta, status, want
-):
-    seen = []
+    def saved():
+        return json.loads(state.read_text(encoding="utf-8"))
 
-    def resolve(kw):
-        seen.append(kw)
-        return _pinned(
-            discharging,
-            cost_delta=float(charging.total_cost)
-            - float(discharging.total_cost)
-            + cost_delta,
-            status=status,
+    def row(mode, battery=0.0, imp=0.0, exp=0.0):
+        return {
+            "dispatch_mode": mode,
+            "battery_kw": battery,
+            "grid_import_kw": imp,
+            "grid_export_kw": exp,
+        }
+
+    def published(mode, previous, at, **row_kw):
+        r = row(mode, **row_kw)
+        attrs = publish.hold_period0_mode(
+            r, previous, now_s=at, min_minutes=5.0, large_kw=4.0, exempt=None
+        )
+        return (
+            r["dispatch_mode"],
+            attrs,
+            SimpleNamespace(
+                **{
+                    k: (tuple(v) if isinstance(v, list) else v)
+                    for k, v in saved().items()
+                    if k.startswith("period0_mode")
+                }
+            ),
         )
 
-    out = solver_plan.period0_direction_hysteresis(charging, discharging, resolve, 0.05)
-    assert out.period0_hysteresis == want
-    # The pin is the previous plan's own period-0 kW.
-    assert seen == [pytest.approx(solver_plan._period0_net_kw(discharging))]
-    if want == "kept":
-        assert solver_plan._period0_net_kw(out) == pytest.approx(
-            solver_plan._period0_net_kw(discharging)
-        )
-        assert out.period0_hysteresis_delta == pytest.approx(cost_delta, abs=1e-4)
-    elif status == "optimal":
-        assert solver_plan._period0_net_kw(out) == pytest.approx(
-            solver_plan._period0_net_kw(charging)
-        )
+    t0 = 1_800_000_000.0
+    mode, attrs, prev = published(SC, None, t0)
+    assert (mode, attrs["period0_mode_hold"]) == (SC, "no_previous")
+    assert prev.period0_mode == SC and prev.period0_mode_since == t0
+    # Two minutes on the plan wants a Hold (the house on the grid, 1.5 kW):
+    # self-consume is still published, and the row's own kW are untouched.
+    mode, attrs, prev = published(HOLD, prev, t0 + 120.0, imp=1.5)
+    assert (mode, attrs["period0_mode_hold"]) == (SC, "held_min_time")
+    assert attrs["period0_planned_mode"] == HOLD
+    assert prev.period0_mode_since == t0 and prev.period0_mode_at == t0 + 120.0
+    assert shared.PERIOD0_SWITCHES == []
+    # After five minutes it changes; the change is in the saved state and on
+    # the Hold check's own clock.
+    mode, attrs, prev = published(HOLD, prev, t0 + 300.0, imp=1.5)
+    assert (mode, attrs["period0_mode_hold"]) == (HOLD, "switched")
+    assert prev.period0_mode_changes == (t0 + 300.0,)
+    assert len(shared.PERIOD0_SWITCHES) == 1
+    assert attrs["period0_mode_since"].startswith("20")
+    # The saved plan carries it back in (a restart reads the same file).
+    state.write_text(
+        json.dumps(
+            {
+                **saved(),
+                "period_hours": [0.5, 0.5],
+                "period_start": "2027-01-15T08:00:00+00:00",
+                "battery_charge_kw": [0.0, 0.0],
+                "battery_discharge_kw": [0.0, 0.0],
+                "grid_import_kw": [1.5, 1.5],
+                "grid_export_kw": [0.0, 0.0],
+            }
+        ),
+        encoding="utf-8",
+    )
+    restored = sw.load_previous_plan()
+    assert restored.period0_mode == HOLD
+    assert restored.period0_mode_since == t0 + 300.0
+    assert restored.period0_mode_changes == (t0 + 300.0,)
+    # A row with no mode (a plan from before modes) holds nothing; a state
+    # file that cannot be written never stops the plan being published.
+    assert publish.hold_period0_mode(
+        {}, prev, now_s=t0, min_minutes=5.0, large_kw=4.0, exempt=None
+    ) == {
+        "period0_mode_hold": "off",
+        "period0_planned_mode": None,
+        "period0_mode_since": None,
+    }
+    monkeypatch.setattr(sw, "PLAN_STATE_PATH", str(tmp_path / "missing" / "plan.json"))
+    assert published(SC, None, t0)[0] == SC
 
 
-def test_hysteresis_survives_a_failing_re_solve(
+def _ramp_minute(home, hours, start, minute, live, sell, soc, previous, state):
+    """One solve of the replayed morning, the way an install solves (the
+    calibrated objective), and the rule applied to its period 0: the mode
+    published, why, the new state, the plan, and whether the last plan's next
+    minute discharged while this period 0 charges."""
+    shared = solver_plan.solver_shared
+    n = len(hours)
+    solar = np.full(n, 0.35)  # the forecast for the minutes ahead
+    solar[0] = live  # period 0 takes the live reading
+    battery = dataclasses.replace(home, initial_soc_kwh=soc)
+    plan = build_plan(
+        periods=PeriodGrid(hours, start=start + timedelta(minutes=minute)),
+        grid=GridConfig(
+            import_price=np.full(n, 0.30),
+            export_price=sell,
+            import_limit_kw=20.0,
+            export_limit_kw=20.0,
+        ),
+        batteries=[battery],
+        solar=SolarConfig(forecast_kw=solar),
+        loads=[LoadConfig(name="house", forecast_kw=np.full(n, 3.6))],
+        previous_plan=previous,
+        solve_options=lp.CalibratedOptions(),
+    )
+    assert plan.status == "optimal"
+    net = solver_plan._period0_net_kw(plan)
+    grid_net = float(plan.grid_import_kw[0]) - float(plan.grid_export_kw[0])
+    now_s = 1_800_000_000.0 + 60.0 * minute
+    mode, verdict, since, changes = shared.period0_mode_hold(
+        solver_plan._plan_mode(plan, 0, battery),
+        previous_mode=state[0],
+        previous_since=state[1],
+        previous_at=state[2],
+        changes=state[3],
+        now_s=now_s,
+        min_minutes=5.0,
+        change_kw=shared.period0_change_kw(state[0], net, grid_net),
+        large_kw=shared.PERIOD0_LARGE_CHANGE_SHARE * float(home.max_discharge_kw),
+    )
+    flipped = (
+        previous is not None
+        and solver_plan._period0_net_kw(previous, 1) > 0.05
+        and net < -0.05
+    )
+    return mode, verdict, (mode, since, now_s, changes), plan, flipped
+
+
+def test_a_morning_ramp_and_a_chattering_plan_replayed(monkeypatch):
+    shared = solver_plan.solver_shared
+
+    # test_6_dec_morning_no_forced_discharge_while_solar_is_above_the_house
+    # The reference morning's shape, on synthetic numbers through the real
+    # solver, a solve a minute for 40 minutes: the live sun ramps from 3.3 to
+    # 8.9 kW over a 3.6 kW house while the forecast for the minutes ahead sits
+    # at 0.35 kW, so each plan's next minute covers the house from a battery
+    # near empty, and each new period 0 (on the live reading) charges from the
+    # surplus. On kW that was a change of direction every solve, and the
+    # pinned keep rule kept the discharge. Nothing keeps it now: every period
+    # 0 is self-consumption, no forced command is ever published while the
+    # sun is above the house, and the mode never changes.
+    hours = np.array([1 / 60] * 15 + [0.25] * 23)
+    n = len(hours)
+    home = BatteryConfig(
+        name="home",
+        capacity_kwh=20.0,
+        initial_soc_kwh=1.0,
+        min_soc_kwh=0.4,
+        max_soc_kwh=20.0,
+        max_charge_kw=10.0,
+        max_discharge_kw=10.0,
+        charge_efficiency=0.95,
+        discharge_efficiency=0.95,
+        charge_cost=0.005,
+        discharge_cost=0.005,
+        salvage_value=0.10,
+    )
+    start = datetime(2026, 12, 5, 21, 20, tzinfo=UTC)  # 07:20 local
+    # The second run opens with a one-minute price worth selling into (10 kW
+    # sold before the sun is up), so the mode published before the ramp is a
+    # forced export: it is left the minute the plan stops asking for it.
+    for sale_first in (False, True):
+        previous, soc = None, 6.0 if sale_first else 1.0
+        state = (None, None, None, ())
+        sent, verdicts, flips = [], [], 0
+        for minute in range(40):
+            live = 3.3 + (8.9 - 3.3) * minute / 39
+            sell = np.zeros(n)
+            if sale_first and minute == 0:
+                live, sell[0] = 0.35, 1.0
+            sent_mode, verdict, state, previous, flipped = _ramp_minute(
+                home, hours, start, minute, live, sell, soc, previous, state
+            )
+            sent.append(sent_mode)
+            verdicts.append(verdict)
+            flips += flipped
+            # at the inverter: the sale at its planned 10 kW, then
+            # self-consumption (the surplus goes into the battery)
+            if sent_mode == EXPORT:
+                soc -= 10.0 / 0.95 / 60
+            else:
+                soc = min(20.0, soc + (live - 3.6) * 0.95 / 60)
+        # The trigger is there: most minutes, the last plan's next minute
+        # discharged and the new period 0 charges.
+        assert flips >= 30, flips
+        if sale_first:
+            assert sent[0] == EXPORT and verdicts[1] == "left_forced", verdicts[:3]
+            assert set(sent[1:]) == {SC}, sent
+            assert len(state[3]) == 1  # the one change, out of the sale
+        else:
+            assert set(sent) == {SC}, sent
+            assert set(verdicts) == {"no_previous", "same_mode"}, verdicts
+            assert state[3] == ()  # not one change of mode in the 40 minutes
+    # test_18_oct_chatter_the_published_mode_holds (#1654, 18 Oct 05:25-06:56:
+    # 26 mode commands in 91 minutes). A plan that flips between a Hold and
+    # self-consumption every solve, as it did at the reserve floor, for 91
+    # minutes: each published mode stands at least five minutes and no hour
+    # has more than six changes. A second run flips among all four modes at
+    # random (small changes, nothing exempt), with the same two properties and
+    # one more: a forced mode is published only in a minute the plan asks for
+    # exactly that mode.
+    rng = np.random.RandomState(1654)
+
+    def replay(planned_by_minute):
+        state = (None, None, None, ())
+        out, changed_at = [], []
+        for minute, planned in enumerate(planned_by_minute):
+            now_s = 1_800_000_000.0 + 60.0 * minute
+            mode, _verdict, since, changes = shared.period0_mode_hold(
+                planned,
+                previous_mode=state[0],
+                previous_since=state[1],
+                previous_at=state[2],
+                changes=state[3],
+                now_s=now_s,
+                min_minutes=5.0,
+                change_kw=0.5,
+                large_kw=4.0,
+            )
+            if state[0] is not None and mode != state[0]:
+                changed_at.append(minute)
+            state = (mode, since, now_s, changes)
+            out.append(mode)
+        return out, changed_at
+
+    flips = [HOLD if m % 2 == 0 else SC for m in range(91)]
+    out, changed_at = replay(flips)
+    assert changed_at, "the mode never changed at all"
+    assert len(changed_at) <= 91 // 5
+    assert all(b - a >= 5 for a, b in itertools.pairwise(changed_at))
+    for m in changed_at:
+        assert len([x for x in changed_at if m <= x < m + 60]) <= (
+            shared.PERIOD0_SWITCHES_PER_HOUR
+        ), changed_at
+    for _ in range(20):
+        wanted = [(SC, HOLD, EXPORT, IMPORT)[k] for k in rng.randint(0, 4, 240)]
+        out, changed_at = replay(wanted)
+        for m in changed_at:
+            assert len([x for x in changed_at if m <= x < m + 60]) <= (
+                shared.PERIOD0_SWITCHES_PER_HOUR
+            ), changed_at
+        for minute, (mode, planned) in enumerate(zip(out, wanted, strict=True)):
+            if mode in (EXPORT, IMPORT):
+                assert mode == planned, (minute, mode, planned)
+
+
+def test_period0_modes_instruments_and_spike_helpers(
     charging, discharging, pin_logger_on, monkeypatch
 ):
-    # test_hysteresis_survives_a_failing_re_solve
-    def boom(kw):
-        raise RuntimeError("re-solve failed")
-
-    out = solver_plan.period0_direction_hysteresis(charging, discharging, boom, 0.05)
-    assert out.period0_hysteresis == "switched"
-
-    # test_a_blocker_check_that_raises_falls_through_to_the_re_solve
-    def bad(kw):
-        raise ValueError("cannot tell")
-
-    out = solver_plan.period0_direction_hysteresis(
-        charging,
-        discharging,
-        lambda kw: _pinned(
-            discharging,
-            cost_delta=float(charging.total_cost) - float(discharging.total_cost),
-        ),
-        0.05,
-        pin_blocked=bad,
-    )
-    assert out.period0_hysteresis == "kept"
-
-    # test_the_export_floor_refuses_a_pin_that_sells_more_below_it
-    cheap = dataclasses.replace(
-        charging,
-        effective_export_price=np.full(len(charging.grid_export_kw), 0.02),
-    )
-    pinned = dataclasses.replace(
-        discharging,
-        grid_export_kw=np.asarray(charging.grid_export_kw, dtype=float) + 1.0,
-        total_cost=float(charging.total_cost),
-    )
-    out = solver_plan.period0_direction_hysteresis(
-        cheap, discharging, lambda kw: pinned, 0.05, export_floor=0.10
-    )
-    assert out.period0_hysteresis == "export_floor"
-    # With the floor off, or the price above it, the same pin is kept.
-    assert (
-        solver_plan.period0_direction_hysteresis(
-            cheap, discharging, lambda kw: pinned, 0.05, export_floor=0.0
-        ).period0_hysteresis
-        == "kept"
-    )
-    assert (
-        solver_plan.period0_direction_hysteresis(
-            cheap, discharging, lambda kw: pinned, 0.05, export_floor=0.01
-        ).period0_hysteresis
-        == "kept"
-    )
-
-    # test_a_pinned_charge_bought_from_the_grid_is_not_kept
-    # nimbus #2066, 26 Oct 07:23: cloud took solar from 1.15 to 0.06 kW and
-    # the kept solar charge became a charge from the grid at 15.1 c, for a
-    # $0.0002 saving in mode changes.
-    pinned = dataclasses.replace(
-        charging,
-        grid_import_kw=np.asarray(discharging.grid_import_kw, dtype=float) + 1.0,
-        total_cost=float(discharging.total_cost),
-    )
-    out = solver_plan.period0_direction_hysteresis(
-        discharging, charging, lambda kw: pinned, 0.05
-    )
-    assert out.period0_hysteresis == "grid_charge"
-    assert solver_plan._period0_net_kw(out) == pytest.approx(
-        solver_plan._period0_net_kw(discharging)
-    )
-
-    # test_a_pinned_charge_the_surplus_carries_is_kept
-    # Midday on a sunny day: the previous charge, planned on an earlier solar
-    # reading, imports 1 kW kept whole (refused, `grid_charge`), and released
-    # the free plan goes idle with the surplus sold below the export floor,
-    # whose own exemption flips it back on the next solve. The charge cut by
-    # that 1 kW imports nothing extra, so it is kept, and the battery stays
-    # on charge.
-    prev_kw = solver_plan._period0_net_kw(charging)
-    charge = np.asarray(charging.battery_charge_kw, dtype=float).copy()
-    charge[0] -= 1.0
-    cut = dataclasses.replace(
-        charging,
-        battery_charge_kw=charge,
-        grid_import_kw=np.asarray(discharging.grid_import_kw, dtype=float),
-        total_cost=float(discharging.total_cost) + 0.001,
-    )
-    seen = []
-
-    def resolve(kw):
-        seen.append(kw)
-        return pinned if kw == pytest.approx(prev_kw) else cut
-
-    out = solver_plan.period0_direction_hysteresis(discharging, charging, resolve, 0.05)
-    assert out.period0_hysteresis == "kept_from_surplus"
-    assert seen == [pytest.approx(prev_kw), pytest.approx(prev_kw + 1.0)]
-    assert solver_plan._period0_net_kw(out) == pytest.approx(prev_kw + 1.0)
-    assert out.period0_hysteresis_delta == pytest.approx(0.001, abs=1e-4)
-    # Not when the cut charge costs more than the margin, and not when the
-    # surplus carries no charge at all (#2066's cloud: the pin is released).
-    expensive = dataclasses.replace(
-        cut, total_cost=float(discharging.total_cost) + 0.06
-    )
-    assert (
-        solver_plan.period0_direction_hysteresis(
-            discharging,
-            charging,
-            lambda kw: pinned if kw == pytest.approx(prev_kw) else expensive,
-            0.05,
-        ).period0_hysteresis
-        == "grid_charge"
-    )
-    all_grid = dataclasses.replace(
-        charging,
-        grid_import_kw=np.asarray(discharging.grid_import_kw, dtype=float) - prev_kw,
-        total_cost=float(discharging.total_cost),
-    )
-    seen = []
-
-    def resolve_all_grid(kw):
-        seen.append(kw)
-        return all_grid
-
-    assert (
-        solver_plan.period0_direction_hysteresis(
-            discharging, charging, resolve_all_grid, 0.05
-        ).period0_hysteresis
-        == "grid_charge"
-    )
-    assert seen == [pytest.approx(prev_kw)]
-
-    # test_the_keep_rule_compares_modes_not_kw
+    # test_a_plan_is_read_as_modes_not_kw
     # Mark Purcell, 6 Dec 2026: "A self-consumption plan followed by another
     # self-consumption plan is no switch at all, whichever way solar moves."
     # That morning (07:27-07:41): house 3.63 kW, live solar 3.79 kW, the
     # previous plan (made on a 0.35 kW solar forecast) discharging 2.285 kW
-    # to cover the house. On kW the two plans differed in direction, the
-    # previous discharge was pinned, cost $0.0006 more, and was kept.
+    # to cover the house. On kW the two plans differed in direction; as
+    # modes they are the same one.
     n = len(charging.battery_charge_kw)
     first = np.zeros(n)
     first[0] = 1.0
@@ -306,34 +469,13 @@ def test_hysteresis_survives_a_failing_re_solve(
     )
     assert solver_plan._plan_mode(covering_the_house) == "self_consume"
     assert solver_plan._plan_mode(charging_from_solar) == "self_consume"
-    seen = []
-
-    def resolve_cheap(kw, *periods):
-        seen.append(kw)
-        return dataclasses.replace(
-            covering_the_house,
-            total_cost=float(charging_from_solar.total_cost) + 0.0006,
-        )
-
-    out = solver_plan.period0_direction_hysteresis(
-        charging_from_solar, covering_the_house, resolve_cheap, 0.01
-    )
-    assert out.period0_hysteresis == "same_mode"
-    assert solver_plan._period0_net_kw(out) == pytest.approx(-0.16)
-    assert seen == []  # no switch, so nothing is pinned or re-solved
-    # A battery that really sells to the grid is another mode: going from it
-    # to self-consume is a switch, and the keep rule judges it as before.
+    # A battery that really sells to the grid is another mode.
     selling = dataclasses.replace(
         covering_the_house,
         battery_discharge_kw=4.0 * first,
         grid_export_kw=2.0 * first,
     )
     assert solver_plan._plan_mode(selling) == "export"
-    out = solver_plan.period0_direction_hysteresis(
-        charging_from_solar, selling, resolve_cheap, 0.01
-    )
-    assert out.period0_hysteresis == "kept"
-    assert seen == [pytest.approx(4.0)]
     # A grid charge is `import`.
     assert solver_plan._plan_mode(charging) == "import"
     # With the home battery's own limits, a full battery left idle while its
@@ -579,7 +721,7 @@ def test_hysteresis_survives_a_failing_re_solve(
         mp.setattr(solver_plan.network, "_align_previous_periods", misaligned)
         assert solver_plan._anchor_target_kw(charging, charging) == (None, None)
 
-    # test_2_dec_0807_a_switch_is_judged_over_how_long_it_lasts (#1654 step 2,
+    # test_2_dec_0807_a_hold_is_judged_over_how_long_it_lasts (#1654 step 2,
     # Mark Purcell, 3 Dec 2026). Reconstructed from what production recorded,
     # not replayed: the plans' inputs are not kept. 2 Dec 2026, 08:07: the
     # plan wanted to discharge, the previous one was idle, and the margin kept
@@ -631,13 +773,6 @@ def test_hysteresis_survives_a_failing_re_solve(
     assert solver_plan._deadband_class(solver_plan._period0_net_kw(free)) == 1
     # one minute of idle is worth under the 1 c margin, as on 2 Dec ...
     assert float(idle.total_cost) - float(free.total_cost) < 0.01
-    out = solver_plan.period0_direction_hysteresis(
-        free, idle, lambda kw, periods=1: morning(pin=kw, periods=periods), 0.01
-    )
-    # ... but idle for as long as the discharge would last (period 0 and the
-    # next 15 minutes) is not: the plan switches to discharge.
-    assert out.period0_hysteresis == "switched", out.period0_hysteresis
-    assert out.period0_hysteresis_delta > 0.01
 
     # test_hold_only_when_it_pays (#1654 step 1): the same morning held idle
     # (as published at 08:07) is a Hold while importing. Re-solved with the
@@ -667,70 +802,6 @@ def test_hysteresis_survives_a_failing_re_solve(
     sun[:] = 0.0
     dear_evening = morning(pin=0.0)
     assert check(dear_evening).period0_hold_check == "pays"
-
-    # test_18_oct_chatter_the_backstop_holds (#1654, 18 Oct 05:25-06:56: 26
-    # mode commands in 91 minutes). The free plan flips every solve and each
-    # switch is now judged over its dwell, so each clears the margin: the
-    # backstop lets at most PERIOD0_SWITCHES_PER_HOUR through in any hour.
-    monkeypatch.setattr(solver_plan, "_PERIOD0_SWITCHES", [])
-
-    def flip(free_plan, published):
-        return solver_plan.period0_direction_hysteresis(
-            free_plan,
-            published,
-            lambda kw: _pinned(
-                published,
-                cost_delta=float(free_plan.total_cost)
-                - float(published.total_cost)
-                + 0.02,
-            ),
-            0.01,
-            now_s=minute * 60.0,
-        )
-
-    # discharging and idle, as on 18 Oct at the reserve floor (a plan that
-    # charges from the grid takes its own rule, `grid_charge`, outside the cap)
-    # idle with the grid carrying the house: a Hold, against the battery
-    # carrying it (Self-Consume). The switch is between modes.
-    idle_plan = dataclasses.replace(
-        discharging,
-        battery_discharge_kw=np.zeros(len(discharging.battery_discharge_kw)),
-        battery_charge_kw=np.zeros(len(discharging.battery_charge_kw)),
-        grid_import_kw=np.asarray(discharging.grid_import_kw, dtype=float)
-        + np.asarray(discharging.battery_discharge_kw, dtype=float),
-    )
-    assert solver_plan._plan_mode(idle_plan) == "hold"
-    assert solver_plan._plan_mode(discharging) == "self_consume"
-    published, switched_at = discharging, []
-    for minute in range(91):
-        out = flip(idle_plan if minute % 2 == 0 else discharging, published)
-        if out.period0_hysteresis == "switched":
-            switched_at.append(minute)
-        assert out.period0_hysteresis in (
-            "switched",
-            "kept_switch_cap",
-            "same_mode",
-        )
-        published = out
-    assert switched_at, "the plan never switched at all"
-    for m in switched_at:
-        in_hour = [x for x in switched_at if m <= x < m + 60]
-        assert len(in_hour) <= solver_plan.PERIOD0_SWITCHES_PER_HOUR, switched_at
-    # Without the live solve's clock (a test, a diagnostic) there is no cap.
-    assert (
-        solver_plan.period0_direction_hysteresis(
-            charging,
-            discharging,
-            lambda kw: _pinned(
-                discharging,
-                cost_delta=float(charging.total_cost)
-                - float(discharging.total_cost)
-                + 0.02,
-            ),
-            0.01,
-        ).period0_hysteresis
-        == "switched"
-    )
 
     # test_a_hold_check_flip_is_a_switch (Mark Purcell's review, 5 Dec 2026):
     # a Hold check whose delta moves around HOLD_CHECK_TOLERANCE for an hour
@@ -808,34 +879,6 @@ def test_hysteresis_survives_a_failing_re_solve(
     assert sorted(solver_plan.hold_check_daily_counts()) == [
         f"2027-01-{d:02d}" for d in range(13 - solver_plan.PERIOD0_HOLD_DAILY_DAYS, 13)
     ]
-    switched = solver_plan.period0_direction_hysteresis(
-        charging,
-        discharging,
-        lambda kw: _pinned(
-            discharging,
-            cost_delta=float(charging.total_cost)
-            - float(discharging.total_cost)
-            + 0.02,
-        ),
-        0.01,
-        now_s=60 * 60.0,
-    )
-    assert switched.period0_hysteresis == "switched", switched.period0_hysteresis
-    # A plan the direction backstop kept is never turned into Self-Consume.
-    capped = dataclasses.replace(idle, period0_hysteresis="kept_switch_cap")
-    assert (
-        solver_plan.period0_hold_check(
-            capped,
-            lambda kw, periods=1: dataclasses.replace(
-                idle, total_cost=float(idle.total_cost) - 0.05
-            ),
-            initial_soc_kwh=0.095 * 122.2,
-            floor_kwh=0.02 * 122.2,
-            discharge_efficiency=0.926,
-            max_discharge_kw=40.0,
-        ).period0_hold_check
-        == "hold_kept_switch_cap"
-    )
 
     # test_16_oct_night_the_hold_pays (Mark Purcell's review, 5 Dec 2026): the
     # night the Hold was made for. 16 Oct 2026, 00:00: the battery idle, the

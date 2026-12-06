@@ -1662,7 +1662,19 @@ def load_previous_plan() -> network.Plan | None:
         # saved before #467 (no "battery_name" key) falls back to
         # "home", matching the real BatteryConfig name this writer uses.
         battery_name = data.get("battery_name", "home")
+        # What was last published for period 0 (solver_shared.period0_mode_hold).
+        # A state file from before it has none of these: nothing is held.
+        mode_since, mode_at = (
+            data.get("period0_mode_since"),
+            data.get("period0_mode_at"),
+        )
         return network.Plan(
+            period0_mode=data.get("period0_mode"),
+            period0_mode_since=None if mode_since is None else float(mode_since),
+            period0_mode_at=None if mode_at is None else float(mode_at),
+            period0_mode_changes=tuple(
+                float(t) for t in data.get("period0_mode_changes") or ()
+            ),
             status="optimal",
             periods=periods,
             battery_charge_kw=battery_charge_kw,
@@ -1698,7 +1710,7 @@ def load_previous_plan() -> network.Plan | None:
                 )
             ],
         )
-    except (KeyError, ValueError):
+    except (KeyError, ValueError, TypeError):
         return None
 
 

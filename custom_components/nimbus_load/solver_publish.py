@@ -1252,6 +1252,83 @@ def save_plan_state(
         )
 
 
+def save_period0_mode(
+    mode: str, since: float, at: float, changes: tuple[float, ...]
+) -> None:
+    """Add what was just published for period 0 to the saved plan state, for
+    the next solve's minimum mode time (solver_shared.period0_mode_hold).
+    Best-effort, like save_plan_state: a failure means the next solve holds
+    nothing."""
+    sw = _solver_writer()
+    try:
+        with open(sw.PLAN_STATE_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            return
+        data.update(
+            period0_mode=mode,
+            period0_mode_since=since,
+            period0_mode_at=at,
+            period0_mode_changes=list(changes),
+        )
+        with open(sw.PLAN_STATE_PATH, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+    except (OSError, ValueError):
+        solver_shared._LOGGER.debug("period-0 mode not saved", exc_info=True)
+
+
+def hold_period0_mode(
+    row: dict[str, Any],
+    previous_plan: Any,
+    *,
+    now_s: float,
+    min_minutes: float,
+    large_kw: float,
+    exempt: str | None,
+) -> dict[str, Any]:
+    """Apply the minimum mode time to the plan's first row (`dispatch_mode`
+    becomes the mode to publish) and return the plan sensor's attributes for
+    it: what was done, what the plan itself meant, and since when the
+    published mode has held. The new state is saved with the plan."""
+    planned = row.get("dispatch_mode")
+    if planned is None:
+        return {
+            "period0_mode_hold": "off",
+            "period0_planned_mode": None,
+            "period0_mode_since": None,
+        }
+    previous_mode = getattr(previous_plan, "period0_mode", None)
+    grid_net = float(row.get("grid_import_kw") or 0.0) - float(
+        row.get("grid_export_kw") or 0.0
+    )
+    mode, verdict, since, changes = solver_shared.period0_mode_hold(
+        planned,
+        previous_mode=previous_mode,
+        previous_since=getattr(previous_plan, "period0_mode_since", None),
+        previous_at=getattr(previous_plan, "period0_mode_at", None),
+        changes=tuple(getattr(previous_plan, "period0_mode_changes", ()) or ()),
+        now_s=now_s,
+        min_minutes=min_minutes,
+        change_kw=solver_shared.period0_change_kw(
+            previous_mode, float(row.get("battery_kw") or 0.0), grid_net
+        ),
+        large_kw=large_kw,
+        exempt=exempt,
+    )
+    if previous_mode is not None and mode != previous_mode:
+        # the same change on the solve's own clock, for the Hold check's count
+        solver_shared.PERIOD0_SWITCHES.append(time.monotonic())
+    row["dispatch_mode"] = mode
+    save_period0_mode(mode, since, now_s, changes)
+    return {
+        "period0_mode_hold": verdict,
+        "period0_planned_mode": planned,
+        "period0_mode_since": datetime.fromtimestamp(since, UTC)
+        .astimezone(solver_shared.LOCAL_TZ)
+        .isoformat(),
+    }
+
+
 # nimbus #1654 (Mark Purcell, 16 Oct 2026): "IF grid is 0W, then
 # self-consume is correct. If battery is 0W, but grid <> 0 W then
 # self-consume is incorrect and should be hold or preserve command."
@@ -2627,6 +2704,35 @@ def publish_plan(
             "dispatch_mode"
         ) == solver_shared.DISPATCH_MODE_HOLD and not forecast[0].get("dispatch_hold"):
             forecast[0]["dispatch_mode"] = solver_shared.DISPATCH_MODE_SELF_CONSUME
+    # The published mode changes only after it has held (nimbus-issues 19;
+    # solver_shared.period0_mode_hold). Last, so it also covers the two
+    # adjustments above. Never over a P2P commitment or a price spike.
+    mode_hold = {
+        "period0_mode_hold": "off",
+        "period0_planned_mode": None,
+        "period0_mode_since": None,
+    }
+    if forecast and plan.status == "optimal":
+        committed = (
+            grid.fixed_export_kw is not None
+            and len(grid.fixed_export_kw) > 0
+            and not np.isnan(grid.fixed_export_kw[0])
+        )
+        mode_hold = hold_period0_mode(
+            forecast[0],
+            previous_plan,
+            now_s=now.timestamp(),
+            min_minutes=sw._cfg_num(
+                cfg,
+                "solver_period0_min_mode_minutes",
+                5.0,  # const.DEFAULT_SOLVER_PERIOD0_MIN_MODE_MINUTES
+            ),
+            large_kw=solver_shared.PERIOD0_LARGE_CHANGE_SHARE
+            * max(float(max_charge_kw), float(max_discharge_kw)),
+            exempt=(
+                "commitment" if committed else ("spike" if price_spike_active else None)
+            ),
+        )
     p2p_short = p2p_block_short(plan, forecast)
 
     # Named cost-component breakdown (2026-08-25, nimbus issue #149) --
@@ -2815,9 +2921,10 @@ def publish_plan(
                 plan, "direction_exclusivity", "not_checked"
             ),
             "direction_two_way_pairs": getattr(plan, "direction_two_way_pairs", 0),
-            # nimbus #1654: what the period-0 direction hysteresis did.
-            "period0_hysteresis": getattr(plan, "period0_hysteresis", "off"),
-            "period0_hysteresis_delta": getattr(plan, "period0_hysteresis_delta", None),
+            # What the minimum mode time did to period 0's published mode,
+            # what the plan itself meant, and since when the published mode
+            # has held (hold_period0_mode).
+            **mode_hold,
             # nimbus #1654 step 1: whether period 0's Hold pays (see
             # solver_plan.period0_hold_check) and by how much, $.
             "period0_hold_check": getattr(plan, "period0_hold_check", "not_holding"),

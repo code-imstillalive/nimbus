@@ -84,7 +84,7 @@ CONFIG = {
     "solver_risk_aversion": 0.25,
     "solver_proximal_weight_kw": 0.045,
     "solver_intraplan_smoothness_weight_kw": 0.01,
-    "solver_period0_hysteresis": 0.01,
+    "solver_period0_min_mode_minutes": 5.0,
     "household_mode": "home",
 }
 

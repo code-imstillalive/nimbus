@@ -1421,8 +1421,8 @@
       "solver_p5min_false_spike_threshold_mwh": {
         "name": "P5MIN False Spike Threshold"
       },
-      "solver_period0_hysteresis": {
-        "name": "Direction Change Margin"
+      "solver_period0_min_mode_minutes": {
+        "name": "Minimum Mode Time"
       },
       "solver_post_window_self_consume_hours": {
         "name": "Post-Window Self-Consume Hours"
