@@ -221,6 +221,64 @@ def block_opening_period_indices(
     return sorted(set(indices))
 
 
+def block_need_caps_kwh(
+    cfg: dict,
+    grid_times: list[datetime],
+    checkpoints: list[int],
+    period_hours: list[float],
+    load_kw: list[float],
+    discharge_efficiency: float,
+    load_upper_kw: list[float] | None = None,
+) -> dict[int, float] | None:
+    """What each block-opening checkpoint may credit: the kWh that evening
+    needs from the battery, the blocks' energy and the house until the
+    evening's last block closes, at the battery's discharge efficiency
+    (5 Dec 2026, a reviewer's note on #2748: a credit on every stored kWh
+    held back energy a small spike a few cents above the evening would
+    have paid for, though the block could never use it). The horizon's last
+    period is not capped. None without blocks.
+
+    The house part uses the load forecast's upper band where there is one
+    (`load_upper_kw`), never below the central forecast: a block is a
+    commitment, so the cap must not leave the battery short of it on an
+    evening the house uses more than forecast (6 Dec 2026, review).
+    Evening solar is not counted, which overstates the need slightly: the
+    safe side. A block always ends by midnight, since a block whose end is
+    not after its start is not configured (`_configured_p2p_blocks`).
+    """
+    blocks = solver_shared._configured_p2p_blocks(cfg)
+    if not blocks:
+        return None
+    n = len(grid_times)
+    opening_minute = min(start for _rate, start, _end in blocks)
+    closing_minute = max(end for _rate, _start, end in blocks)
+    eff = max(min(discharge_efficiency, 1.0), 1e-6)
+    caps: dict[int, float] = {}
+    for idx in checkpoints:
+        if idx >= n - 1:
+            continue
+        opened = _local(grid_times[idx + 1])
+        day = opened.replace(hour=0, minute=0, second=0, microsecond=0)
+        if (opened - day).total_seconds() / 60 < opening_minute:
+            day -= timedelta(
+                days=1
+            )  # a period spanning the opening ends a little after it
+        closes = day + timedelta(minutes=closing_minute)
+        need = 0.0
+        for t in range(idx + 1, n):
+            start = _local(grid_times[t])
+            if start >= closes:
+                break
+            minute = (start - day).total_seconds() / 60
+            rate = sum(r for r, s, e in blocks if s <= minute < e)
+            house = float(load_kw[t])
+            if load_upper_kw is not None and t < len(load_upper_kw):
+                house = max(house, float(load_upper_kw[t]))
+            need += (rate + max(house, 0.0)) * float(period_hours[t])
+        caps[idx] = need / eff
+    return caps
+
+
 def midnight_boundary_period_indices(grid_times: list[datetime]) -> list[int]:
     """Real, direct fix for the 2026-08-22 finding (shadow-mode chart
     evidence): the Solver's own plan kept discharging for ~1hr PAST the
@@ -2165,7 +2223,19 @@ def assemble_and_solve_plan(
         ),
         # The true final period; every real day boundary too while a P2P
         # block is configured -- see terminal_value_checkpoints().
-        terminal_value_period_indices=terminal_value_checkpoints(cfg, grid_times),
+        terminal_value_period_indices=(
+            checkpoints := terminal_value_checkpoints(cfg, grid_times)
+        ),
+        # with P2P blocks, the opening credits only what that evening needs
+        terminal_value_period_caps_kwh=block_need_caps_kwh(
+            cfg,
+            grid_times,
+            checkpoints,
+            period_hours_arr,
+            load_kw,
+            soc_envelope.charge_discharge_efficiency,
+            load_upper_kw,
+        ),
         # Real economic cycle-wear cost (Track B2, 2026-08-22). 0.0
         # (unconfigured, the default) is a genuine no-op -- see
         # BatteryConfig's own degradation_cost_per_kwh docstring.

@@ -8,6 +8,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **A small spike before a P2P block can sell what the block won't use.** With P2P blocks, stored energy is credited where the day's first block opens. That credit was paid on every stored kWh, so a spike a few cents above the evening's price lost to it: from a full battery, a 20 c spike before a 5 kW block sold 8.7 kWh and kept 4.6 kWh the block could never use. The opening now credits only what the evening needs from the battery (the blocks, and the house until the last block closes, counted at the load forecast's upper band so an evening that uses more than forecast doesn't leave the block short). So the same spike sells 13.3 kWh, as a clear spike does, and the block is still delivered in full.
+
 ## [0.131.0] - 2026-12-06
 
 **Self-Consume is the plan's default mode; a P2P block is valued and delivered more sensibly; a Hold is checked for whether it pays.**
