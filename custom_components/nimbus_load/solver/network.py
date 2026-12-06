@@ -6241,6 +6241,10 @@ def _deliver_short_blocks_first(plan: Plan, kwargs: dict[str, Any]) -> Plan:
         **{
             **kwargs,
             "grid": replace(grid, fixed_export_optional=optional),
+            # What it is worth, not what the last plan did: the pull toward
+            # the previous plan costs more per kW than five minutes of sale
+            # earns, and would hand back the last plan's delivery.
+            "previous_plan": None,
             "compute_signals": False,
             "compute_offer_curve": False,
         }

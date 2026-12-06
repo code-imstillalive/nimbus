@@ -15306,6 +15306,8 @@
       "n_clamped_periods": 0,
       "n_periods": 202,
       "next_block_start": null,
+      "p2p_block_short_from": null,
+      "p2p_block_short_kwh": 0.0,
       "p2p_match_fraction": 0.65,
       "p2p_recent_avg_volume_kwh": 60.0,
       "p2p_volume_cap_shadow_price": -0.0,
