@@ -10,7 +10,7 @@ first instant.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pytest
@@ -353,6 +353,118 @@ def test_a_circuit_naming_an_unknown_load_is_refused_by_name():
         if r["participant"] == "home" and r["constraint"].startswith("Charge")
     ]
     assert len(free.battery_stored_energy_value["home"]) == 3
+
+    # test_a_block_the_battery_cannot_fund_is_delivered_first_at_its_real_cost:
+    # a tester, 5 Dec 2026. A block rate rewritten every 5 minutes went from
+    # 4.8 to 11.5 kW; each solve read that as 11.5 kW to the block's end, more
+    # than the battery held. Every short kWh cost the same (#1761's price, set
+    # above anything else), so the plan skipped the cheapest five-minutes
+    # (export 11.5, 0, 9.4, 11.5, 11.5, 0 ...), bought the house's use from the
+    # grid all night and ran the battery to its minimum to feed the block.
+    # Now a block that cannot be met in full is delivered from its start
+    # (the present rate is the one that is known), the sale is all a short
+    # kWh loses, and the plan says how far short it is. A block the battery
+    # can fund is delivered exactly, as before.
+    hb, hn = np.full(36, 5 / 60), np.full(12, 0.5)
+    sb_hours = np.concatenate([hb, hn])
+    sb_n = len(sb_hours)
+    sell_block = np.round(0.14 + 0.05 * np.sin(np.linspace(0.0, 5.0, 36)), 4)
+    sell_block[[1, 2, 5, 6]] = [0.085, 0.09, 0.08, 0.095]
+    sb_sell = np.concatenate([sell_block, np.full(12, 0.10)])
+    sb_t0 = datetime(2026, 12, 5, 11, 0, tzinfo=UTC)
+
+    def _short_block(soc, rate, *, reserve=0.0, previous=None, skip=0):
+        pin = np.concatenate([np.full(36, rate), np.full(12, np.nan)])[skip:]
+        hours = sb_hours[skip:]
+        night = list(range(len(hours) - 12, len(hours)))
+        return build_plan(
+            periods=PeriodGrid(
+                hours, start=sb_t0 + timedelta(hours=float(sb_hours[:skip].sum()))
+            ),
+            grid=GridConfig(
+                import_price=sb_sell[skip:] + 0.09,
+                export_price=sb_sell[skip:],
+                import_limit_kw=30.0,
+                export_limit_kw=25.0,
+                fixed_export_kw=pin,
+            ),
+            batteries=[
+                BatteryConfig(
+                    name="home",
+                    capacity_kwh=120.0,
+                    initial_soc_kwh=soc,
+                    min_soc_kwh=6.0,
+                    max_soc_kwh=118.8,
+                    max_charge_kw=36.0,
+                    max_discharge_kw=30.0,
+                    charge_efficiency=0.9695,
+                    discharge_efficiency=0.9695,
+                    charge_cost=0.01,
+                    discharge_cost=0.01,
+                    salvage_value=0.0,
+                    reserve_kwh=reserve,
+                    reserve_release_price=0.30 if reserve else 0.0,
+                    reserve_period_indices=night if reserve else None,
+                )
+            ],
+            solar=SolarConfig(forecast_kw=np.zeros(len(hours))),
+            loads=[LoadConfig(name="house", forecast_kw=np.full(len(hours), 0.45))],
+            previous_plan=previous,
+        )
+
+    def _kwh(arr, hours=sb_hours):
+        return float(np.sum(np.asarray(arr) * hours[: len(arr)]))
+
+    # A block the battery can fund is delivered exactly, at any cost (#1761):
+    # with room to spare, and when it takes the night's house use to do it.
+    roomy, tight = _short_block(60.0, 11.5), _short_block(33.5, 8.0)
+    for full, rate in ((roomy, 11.5), (tight, 8.0)):
+        assert full.status == "optimal"
+        np.testing.assert_allclose(full.grid_export_kw[:36], rate, atol=1e-6)
+        assert not np.any(full.p2p_block_short_kw > 1e-6)
+        assert not np.any(full.p2p_block_short_mode)
+    assert _kwh(roomy.grid_import_kw) == pytest.approx(0.0, abs=1e-6)
+    assert _kwh(tight.grid_import_kw) == pytest.approx(1.39, abs=0.02)
+
+    # One it cannot fund (34.5 kWh asked, 26.7 kWh above the minimum).
+    short = _short_block(33.5, 11.5)
+    assert short.status == "optimal"
+    exp = np.asarray(short.grid_export_kw[:36])
+    # Delivered first: the present rate in full, and once it stops it never
+    # resumes (full rate, at most one partial period, then nothing).
+    assert exp[0] == pytest.approx(11.5, abs=1e-6)
+    assert np.all(np.diff(exp) <= 1e-6)
+    assert int(np.sum((exp > 1e-6) & (exp < 11.5 - 1e-6))) <= 1
+    # At its real cost: the house is not bought from the grid to feed the
+    # block (it was, all night: 4.05 kWh), and it still delivers what it can
+    # spare.
+    assert _kwh(short.grid_import_kw) == pytest.approx(0.0, abs=1e-3)
+    delivered = _kwh(exp)
+    assert 15.0 < delivered < 26.7
+    # Said out loud: how far short, and where.
+    assert _kwh(short.p2p_block_short_kw) == pytest.approx(34.5 - delivered, abs=1e-3)
+    np.testing.assert_allclose(short.p2p_block_short_kw[:36], 11.5 - exp, atol=1e-6)
+    assert np.all(short.p2p_block_short_mode[:36])
+    assert not np.any(short.p2p_block_short_mode[36:])
+
+    # The soft reserve holds against a block that cannot be met (it did not).
+    held = _short_block(33.5, 11.5, reserve=9.0)
+    assert float(held.battery_soc_kwh[-1]) >= 9.0 - 1e-3
+    assert _kwh(held.grid_export_kw[:36]) < delivered
+
+    # Once short, a block stays short to its end: a rate that drops (or the
+    # hour that passes) must not make the plan run the battery down after all.
+    # Here the next solve asks 2 kW, which the battery could fund by spending
+    # the reserve; with the short plan before it, the reserve still holds.
+    after = float(held.battery_soc_kwh[0])
+    fresh = _short_block(after, 2.0, reserve=9.0, skip=1)
+    np.testing.assert_allclose(fresh.grid_export_kw[:35], 2.0, atol=1e-6)
+    assert float(fresh.battery_soc_kwh[-1]) < 9.0 - 0.5
+    latched = _short_block(after, 2.0, reserve=9.0, skip=1, previous=held)
+    assert float(latched.battery_soc_kwh[-1]) >= 9.0 - 1e-3
+    assert np.all(latched.p2p_block_short_mode[:35])
+    lat = np.asarray(latched.grid_export_kw[:35])
+    assert np.all(np.diff(lat) <= 1e-6)
 
 
 def _tank_plan(n=24, **coupling):
