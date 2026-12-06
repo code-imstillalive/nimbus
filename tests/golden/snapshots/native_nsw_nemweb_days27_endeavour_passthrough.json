@@ -13842,7 +13842,7 @@
         "consolidated_import_price": 0.2416,
         "dispatch_direction": "discharge",
         "dispatch_hold": false,
-        "dispatch_mode": "import",
+        "dispatch_mode": "self_consume",
         "dispatch_solar_charge": false,
         "dispatch_solar_export": false,
         "dispatch_source_a_label": "Load",
