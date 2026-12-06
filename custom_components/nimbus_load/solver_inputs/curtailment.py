@@ -1,8 +1,8 @@
 """Planned curtailment as the plan publishes it, and a day-by-day record of
 what the plan expected to hold back beside what the site measured.
 
-Mark Purcell, 6 Dec 2026: before Nimbus writes to any inverter, the plan
-shows where it expects solar to be held back and why, and those predictions
+Curtailment in the plan (6 Dec 2026): before Nimbus writes to any inverter,
+the plan shows where it expects solar to be held back and why, and those predictions
 are checked against what the site does. Nothing here writes to a device.
 
 Two parts:
@@ -110,6 +110,14 @@ def planned(
     out["expected_curtailment_kwh_rest_of_today"] = round(rest_of_today, 2)
     out["expected_curtailment_kwh_tomorrow"] = round(tomorrow_kwh, 2)
     return out
+
+
+def unknown_fields() -> dict[str, Any]:
+    """The same keys with nothing known, for a solve where the fields could
+    not be worked out: the plan is still published."""
+    out = planned(None, [], [], [])
+    del out["expected_curtailment_kwh_rest_of_today"]
+    return {**out, "expected_curtailment_kwh_today": None, "curtailment_record": {}}
 
 
 def expected_next_kw(plan: Any) -> float:
@@ -255,7 +263,7 @@ def _measured(sw: Any, cfg: dict) -> tuple[bool | None, float | None]:
         return None, None
     try:
         state = sw.ha_get(sensor)["state"]
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError, OSError):
         return None, None
     forecast_kw, live_kw = solar.NOW_KW.get("forecast_kw"), solar.NOW_KW.get("live_kw")
     held = None

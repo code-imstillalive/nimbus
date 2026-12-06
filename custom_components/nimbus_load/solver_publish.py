@@ -2236,7 +2236,7 @@ def publish_plan(
     # floor was set; the penalty is published on its own
     # (`export_floor_penalty`). With the floor off it is 0 and nothing moves.
     export_floor_penalty = float(getattr(plan, "export_floor_penalty_cost", 0.0) or 0.0)
-    # Mark Purcell, 6 Dec 2026: what curtailment costs the plan is the same
+    # 6 Dec 2026: what curtailment costs the plan is the same
     # kind of thing, a preference and not money, and is left out the same way
     # (published on its own as `curtailment_cost`).
     curtailment_preference = float(getattr(plan, "solar_curtailment_cost", 0.0) or 0.0)
@@ -2637,9 +2637,13 @@ def publish_plan(
     p2p_short = p2p_block_short(plan, forecast)
     # Planned curtailment: each curtailed row's reason, the plan's totals and
     # the day-by-day record against the measured signal (curtailment.py).
-    curtailment_fields = curtailment.publish_fields(
-        sw, cfg, plan, forecast, grid_times, period_hours_arr, now
-    )
+    try:
+        curtailment_fields = curtailment.publish_fields(
+            sw, cfg, plan, forecast, grid_times, period_hours_arr, now
+        )
+    except Exception:  # noqa: BLE001 - a record never stops the plan being published
+        solver_shared._LOGGER.debug("curtailment not published", exc_info=True)
+        curtailment_fields = curtailment.unknown_fields()
 
     # Named cost-component breakdown (2026-08-25, nimbus issue #149) --
     # see compute_cost_breakdown()'s own docstring for the full reasoning.

@@ -1417,7 +1417,7 @@ def _chart() -> dict[str, Any]:
                     ("Price scale", "price", "import_price", 100.0),
                 )
             ),
-            # Mark Purcell, 6 Dec 2026: where the plan expects to hold solar
+            # 6 Dec 2026: where the plan expects to hold solar
             # back. Last in the list, so the fill opacities above keep their
             # places.
             {

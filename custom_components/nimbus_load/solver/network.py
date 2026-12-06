@@ -1349,8 +1349,8 @@ def _risk_adjusted(
 # beats curtailing (which earns nothing).
 EXPORT_FLOOR_RESIDUAL_VALUE = 0.001
 
-# Solar held back is energy lost, so curtailing is not free in the plan (Mark
-# Purcell, 6 Dec 2026). A curtailed kWh costs this much, $/kWh: above the
+# Solar held back is energy lost, so curtailing is not free in the plan
+# (6 Dec 2026). A curtailed kWh costs this much, $/kWh: above the
 # battery's own cycle costs, so the plan holds charging for the hours that
 # would otherwise be curtailed, runs flexible loads there and sells a little
 # earlier to make room...

@@ -293,7 +293,7 @@ FLATTENED_ATTRS: tuple[FlattenedAttrSpec, ...] = (
         suggested_display_precision=2,
     ),
     FlattenedAttrSpec(
-        # Mark Purcell, 6 Dec 2026: the kW of solar the plan holds back in
+        # Curtailment in the plan (6 Dec 2026): the kW of solar it holds back in
         # its present period (solver_inputs/curtailment.py). 0 when none.
         source_key="planned_curtailment_kw",
         name="Solver Planned Curtailment",

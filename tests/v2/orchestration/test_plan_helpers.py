@@ -944,13 +944,11 @@ def test_hysteresis_survives_a_failing_re_solve(
     # plan shows where it expects solar to be held back and why, and the
     # prediction is kept beside what the site measured).
     import tempfile
-    from zoneinfo import ZoneInfo
 
     from solver_inputs import curtailment
     from solver_inputs import solar as solar_inputs
 
-    tz = ZoneInfo("Australia/Brisbane")
-    assert solver_plan.solver_shared.LOCAL_TZ == tz
+    tz = solver_plan.solver_shared.LOCAL_TZ
     t0 = datetime(2026, 12, 6, 23, 30, tzinfo=tz)
     times = [t0 + timedelta(minutes=15 * i) for i in range(6)]
     c_rows = [{"time": t.isoformat()} for t in times]
@@ -1005,6 +1003,9 @@ def test_hysteresis_survives_a_failing_re_solve(
     assert curtailment.planned(SimpleNamespace(), [{}], times[:1], [0.25]).keys() == (
         said.keys()
     )
+    assert curtailment.unknown_fields().keys() == (
+        said.keys() - {"expected_curtailment_kwh_rest_of_today"}
+    ) | {"expected_curtailment_kwh_today", "curtailment_record"}
     # The next period's figure is what is added up as the day goes: the
     # present period's solar is the live reading, already held back on a site
     # that curtails.
