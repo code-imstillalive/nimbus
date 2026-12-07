@@ -154,3 +154,41 @@ def test_the_solver_and_forecaster_use_it():
     assert sl.allowed_charge_kw(0, 10, -5, battery_positive_is_charge=False) is None
     assert sl.allowed_charge_kw(44, None, -5, battery_positive_is_charge=False) is None
     assert sl.allowed_charge_kw(44, 10, None, battery_positive_is_charge=False) is None
+    # Forgejo #26 (Mark): a limit of 0 is a feature switched off, not a fault:
+    # the sensor says "off" (no number, so no cap) and stays available;
+    # "no reading" (unavailable) is kept for a meter missing while it is on.
+    assert sl.limit_state(0, None) == "off"
+    assert sl.limit_state(-1, None) == "off"
+    assert sl.limit_state(44, 26) == "on"
+    assert sl.limit_state(44, None) == "no reading"
+    assert sl.limit_state(None, None) == "no reading"
+
+    # Forgejo #27 (Mark): Min SoC 0 % is a valid choice; its clamp is said at
+    # WARNING once per setting, then at DEBUG, not on every solve.
+    import logging as _logging
+
+    import solver_writer as _sw
+
+    _sw._MIN_SOC_CLAMP_WARNED.clear()
+    seen: list[int] = []
+
+    class _Catch(_logging.Handler):
+        def emit(self, record: _logging.LogRecord) -> None:
+            if "resolves to" in record.getMessage():
+                seen.append(record.levelno)
+
+    catcher = _Catch(level=_logging.DEBUG)
+    _sw._LOGGER.addHandler(catcher)
+    old_level = _sw._LOGGER.level
+    _sw._LOGGER.setLevel(_logging.DEBUG)
+    try:
+        for _ in range(3):
+            assert _sw.resolve_min_soc_kwh(0.0, 40.0, 40.0) > 0
+        _sw.resolve_min_soc_kwh(0.0, 20.0, 20.0)  # a new setting: said again
+        assert (
+            _sw.resolve_min_soc_kwh(10.0, 40.0, 40.0) == 4.0
+        )  # no clamp, nothing said
+    finally:
+        _sw._LOGGER.removeHandler(catcher)
+        _sw._LOGGER.setLevel(old_level)
+    assert seen == [_logging.WARNING, _logging.DEBUG, _logging.DEBUG, _logging.WARNING]

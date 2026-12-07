@@ -19,6 +19,16 @@ HA-import-free, like power_units.py, so it is tested directly.
 from __future__ import annotations
 
 
+def limit_state(limit_kw: float | None, allowed_kw: float | None) -> str:
+    """What the allowed-charge sensor says about itself (Mark Purcell,
+    Forgejo #26): "off" when the Site Import Limit is 0, a feature switched
+    off and not a fault; "on" with a number; "no reading" when the limit or a
+    meter is missing while it should be on (the sensor then is unavailable)."""
+    if limit_kw is not None and limit_kw <= 0:
+        return "off"
+    return "on" if allowed_kw is not None else "no reading"
+
+
 def allowed_charge_kw(
     limit_kw: float | None,
     grid_kw: float | None,
