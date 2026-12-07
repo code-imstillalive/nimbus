@@ -376,6 +376,8 @@ class SolarForecasterRuntime:
             if a.learned.get("owner_set")
             else ("learned" if a.kwp else "not learned yet"),
             "scattered_light_gain": a.diffuse_gain,
+            # its inverter's output limit, learned from flat clear middays; None: never clips
+            "inverter_limit_kw": a.learned.get("limit_kw"),
         }
 
     # --- lifecycle ----------------------------------------------------------------------------
