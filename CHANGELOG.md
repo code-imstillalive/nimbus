@@ -8,6 +8,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **Battery allowed charge reads "off", not unavailable, when the Site Import Limit is 0.** A limit switched off is a choice, not a fault: `sensor.nimbus_battery_allowed_charge_kw` is now `unknown` with `status: off` (still no number, so a dispatch automation adds no cap), and `unavailable` is kept for a meter reading missing while the limit is on.
+- **The Min SoC 0 % note is logged once per setting, not on every solve.** Min SoC 0 % is a valid choice; the clamp to a tiny positive floor is said at WARNING the first time, then at DEBUG.
 - **The solar nowcast check grades in kW.** With the Nowcast Measurement switch on, the check compares the live solar reading and the first forecast step against what the PV sensor then measured. For a PV sensor in W, the measured value was read in W while the other two are in kW, so every recorded error read in the thousands of "kW" and its forecast-closer count only showed which number was larger. The measured value is now converted like the live reading. It is a measurement only and never changes a plan; the check keeps a rolling 24 hours, so it reads right within a day of the update.
 
 ## [0.131.0] - 2026-12-06

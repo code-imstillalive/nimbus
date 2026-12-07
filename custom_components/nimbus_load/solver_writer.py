@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import logging
 import math
 import os
 import re
@@ -650,6 +651,8 @@ def resolve_max_discharge_kw(cfg: dict) -> float:
 
 
 _MIN_SOC_FLOOR_FRACTION = 0.0005  # 0.05% of capacity -- see docstring below.
+# (Min SoC %, capacity) pairs whose clamp was already said at WARNING this process (Forgejo #27).
+_MIN_SOC_CLAMP_WARNED: set[tuple[float, float]] = set()
 
 
 def resolve_min_soc_kwh(
@@ -691,13 +694,20 @@ def resolve_min_soc_kwh(
     min_soc_kwh = capacity_kwh * min_pct / 100.0
     if min_soc_kwh <= 0.0:
         floor_kwh = min(capacity_kwh * _MIN_SOC_FLOOR_FRACTION, max_soc_kwh)
-        _LOGGER.warning(
+        # Mark Purcell, Forgejo #27: Min SoC 0 % is a valid owner choice, and
+        # a WARNING on every solve (606 since 5 Dec on one site) buried real
+        # warnings. Said at WARNING once per setting (per process), then DEBUG.
+        key = (round(min_pct, 4), round(capacity_kwh, 4))
+        level = logging.DEBUG if key in _MIN_SOC_CLAMP_WARNED else logging.WARNING
+        _MIN_SOC_CLAMP_WARNED.add(key)
+        _LOGGER.log(
+            level,
             "Nimbus Solver: configured Min SoC (%.2f%%) resolves to %.4f "
             "kWh, at or below zero -- the solver requires a strictly "
-            "positive floor to stay solvable. Clamped to %.4f kWh for this "
-            "solve (effectively no reserve, not a literal 0%%). If you "
-            "genuinely want a small real reserve instead, raise Min SoC "
-            "above 0%% on the dashboard.",
+            "positive floor to stay solvable. Clamped to %.4f kWh "
+            "(effectively no reserve, not a literal 0%%; said once per "
+            "setting). If you genuinely want a small real reserve instead, "
+            "raise Min SoC above 0%% on the dashboard.",
             min_pct,
             min_soc_kwh,
             floor_kwh,
