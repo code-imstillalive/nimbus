@@ -1115,6 +1115,8 @@ class SolarForecasterRuntime:
                     "daily_error_pct",
                     "p10_p90_cover",
                     "band_scale",
+                    "day_p10_p90_cover",  # share of scored days whose total fell in its range
+                    "day_band_scale",
                     "lead",  # what it learned 2-4 days ahead (factor, days scored, error)
                     "days",  # days with weather and measured output; the scoreboard needs:
                     "needed_days",
