@@ -232,7 +232,7 @@ class NimbusSolarCard extends HTMLElement {
       <div class="card"><div class="k">Next ${days.length || "–"} days</div><div class="v">${days.length ? sum("p50").toFixed(0) : "–"}<small>kWh</small></div>
         <div class="s">clear-sky most ${days.length ? sum("clear").toFixed(0) : "–"} kWh</div></div>
       <div class="card"><div class="k">Day-ahead error · ${score.scored_days ?? "–"} days</div><div class="v">${this._num(score.daily_error_pct)}<small>%</small></div>
-        <div class="s">range holds ${score.p10_p90_cover != null ? Math.round(score.p10_p90_cover * 100) : "–"}% of readings · weeks it never saw</div></div>
+        <div class="s">range holds ${score.p10_p90_cover != null ? Math.round(score.p10_p90_cover * 100) : "–"}% of readings${score.day_p10_p90_cover != null ? ` and ${Math.round(score.day_p10_p90_cover * 100)}% of days` : ""} · weeks it never saw</div></div>
     </div>`;
 
     // main chart

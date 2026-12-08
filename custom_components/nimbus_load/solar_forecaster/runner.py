@@ -626,19 +626,31 @@ def forecast(
         m = (day == d) & ok
         if m.sum() < 200 and not (d == today and m.any()):
             continue  # the horizon's last, cut-off day (today's remainder is always kept)
+        # the day's own range, not the sum of its slots' ranges (model.DAY_SCALES); a day on a
+        # wider-banded tier (GFS alone) keeps that tier's extra width
+        model = _most(tier[m & (clear > 0)]) or _most(tier[m])
+        ds = min(
+            float(getattr(trained, "day_scale", 1.0))
+            * M.TIER_BAND_WIDEN.get(model, 1.0),
+            1.0,
+        )
+        p50_d = float(mid[m].sum() / 12)
+        p10_d, p90_d = M.day_range(
+            p50_d, float(lo[m].sum() / 12), float(hi[m].sum() / 12), ds
+        )
         days.append(
             {
                 "date": str(dt.date(1970, 1, 1) + dt.timedelta(days=int(d))),
-                "p10": round(float(lo[m].sum() / 12), 1),
-                "p50": round(float(mid[m].sum() / 12), 1),
-                "p90": round(float(hi[m].sum() / 12), 1),
+                "p10": round(float(p10_d), 1),
+                "p50": round(p50_d, 1),
+                "p90": round(float(p90_d), 1),
                 "clear": round(float(clear[m].sum() / 12), 1),
                 # how much of a clear sky the day expects, 1.0 = clear; today: of what is left of it
                 "kt": round(float(mid[m].sum() / clear[m].sum()), 2)
                 if clear[m].sum() > 0
                 else 0.0,
                 # the models behind that day's daylight (days 3-5: GFS alone)
-                "model": _most(tier[m & (clear > 0)]) or _most(tier[m]),
+                "model": model,
                 "partial": bool(d == today),  # today: from now to midnight only
             }
         )

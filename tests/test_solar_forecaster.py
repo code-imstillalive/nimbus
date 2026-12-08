@@ -427,6 +427,18 @@ def _learns_an_install_and_forecasts():
     cut = t[0] + 34 * 86400
     trained = model.train(st, learned, t[t < cut], total[t < cut], weather, 8 * 3600)
     assert trained.report["days"] >= 30 and 1.0 <= trained.band_scale <= 2.5
+    # the day total has its own range, not the sum of every slot's range (Forgejo nimbus-issues
+    # #15): its factor is at most 1, at least 80 % of the scored days' totals fall inside, and
+    # each day's range is no wider than the plain sums would give
+    rep = trained.report
+    assert (
+        0.05 <= trained.day_scale <= 1.0 and rep["day_band_scale"] == trained.day_scale
+    )
+    assert rep["day_p10_p90_cover"] >= model.TARGET_COVER
+    for r in rep["rows"]:
+        assert r["p10_kwh"] <= r["forecast_kwh"] <= r["p90_kwh"]
+    lo_s, hi_s = model.day_range(50.0, 20.0, 90.0, 0.5)
+    assert (float(lo_s), float(hi_s)) == (35.0, 70.0)
     # an empty scoreboard says why: the days it had against the 12 it needs, and which PV
     # sensors keep no long-term statistics past the recorder's days (a tester, 3 Dec 2026)
     assert trained.report["needed_days"] == 12
