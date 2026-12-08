@@ -225,6 +225,24 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.132.0",
+        "9 Dec 2026",
+        (
+            (
+                "The solar forecast learns when an inverter caps a string's output, "
+                "and its forecast and likely range stop at that limit."
+            ),
+            (
+                "Each day's solar P10 to P90 total is the day's own range, not the sum "
+                "of every 5-minute range, so it no longer comes out far too wide."
+            ),
+            (
+                "Battery allowed charge reads off, not unavailable, when the Site "
+                "Import Limit is 0."
+            ),
+        ),
+    ),
+    (
         "0.131.0",
         "6 Dec 2026",
         (
