@@ -70,6 +70,10 @@ def test_card_is_registered_with_a_matching_tag():
     # card-mod styles written for apexcharts-card keep their element ids
     for eid in ("header", "header__title", "header__states", "graph-wrapper"):
         assert eid in chart
+    # Home Assistant hands a card a frozen config: the card works on a copy,
+    # since it keeps prepared transforms on each series (devhub, 10 Dec 2026:
+    # every Solver chart with a transform drew empty).
+    assert "this._c = JSON.parse(JSON.stringify(config));" in chart
     # history is read once, then only what is new since the last read
     assert "cache.to ? Math.max(cache.to - 6e4, win.start)" in chart
     # text from series names goes in as text, never markup

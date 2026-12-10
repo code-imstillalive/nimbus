@@ -133,7 +133,9 @@ class NimbusChartCard extends HTMLElement {
 
   setConfig(config) {
     if (!config || !Array.isArray(config.series)) throw new Error("nimbus-chart-card: series is required");
-    this._c = config;
+    // Home Assistant freezes the config it hands a card; the card keeps its
+    // prepared transforms and generators on each series, so it works on a copy.
+    this._c = JSON.parse(JSON.stringify(config));
     this._cache = {};
     this._built = false;
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
@@ -374,6 +376,14 @@ class NimbusChartCard extends HTMLElement {
         x.show = sh;
         x.pts = sh.chart || sh.header || sh.legend ? await this._data(x.s, win) : [];
         const isBar = ["column", "bar"].includes(x.s.type || this._type());
+        // A recorded state holds until it changes: carry the last one up to
+        // now, so a reading that has not changed today (one point) is still
+        // drawn as a line, as apexcharts-card did.
+        if (!x.s.data_generator && !isBar && x.pts.length) {
+          const until = Math.min(win.now, win.end);
+          const last = x.pts[x.pts.length - 1];
+          if (last[0] < until && last[1] !== null) x.pts = x.pts.concat([[until, last[1]]]);
+        }
         if (x.s.extend_to !== false && !isBar && x.pts.length && !["donut", "pie", "radialBar"].includes(this._type())) {
           const target = x.s.extend_to === "now" ? Math.min(win.now, win.end) : win.end;
           const last = x.pts[x.pts.length - 1];
