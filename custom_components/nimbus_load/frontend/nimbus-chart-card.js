@@ -519,8 +519,11 @@ class NimbusChartCard extends HTMLElement {
       if (show) off[side] += 62;
       return a;
     });
-    const fillOp = ncNum((apex.fill || {}).opacity);
-    const series = drawn.map((x) => {
+    // apexcharts-card's fill.opacity: one number for every series, or one per
+    // drawn series, in order (the battery chart: [1, 1, 1, 0.15, 0.08, ...]).
+    const fillCfg = (apex.fill || {}).opacity;
+    const fillOp = (k) => ncNum(Array.isArray(fillCfg) ? fillCfg[k] : fillCfg);
+    const series = drawn.map((x, k) => {
       const s = x.s, st = s.type || "line", bar = st === "column" || st === "bar";
       const width = ncNum(s.stroke_width) ?? 5, dash = ncNum(s.stroke_dash) || 0;
       const op = ncNum(s.opacity);
@@ -537,7 +540,7 @@ class NimbusChartCard extends HTMLElement {
         o.smooth = curve === "smooth" ? 0.25 : false;
         const area = st === "area";
         o.lineStyle = { width, type: dash ? [dash, dash] : "solid", opacity: width === 0 ? 0 : area ? 1 : (op ?? 1) };
-        if (area) o.areaStyle = { opacity: op ?? fillOp ?? 0.7 };
+        if (area) o.areaStyle = { opacity: op ?? fillOp(k) ?? 0.7 };
         if (width === 0 && !area) { o.silent = true; o.tooltip = { show: false }; }
       }
       return o;

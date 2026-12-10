@@ -1266,7 +1266,10 @@ def _battery_soc_series(
             {
                 "entity": entity,
                 "name": name,
-                "type": "line",
+                # Household, 10 Dec 2026: shaded like the one-battery chart's
+                # SoC, each battery lightly so one doesn't hide another.
+                "type": "area",
+                "opacity": 0.15,
                 "color": colour,
                 "stroke_width": 2,
                 "yaxis_id": "soc",
@@ -1277,7 +1280,8 @@ def _battery_soc_series(
             {
                 "entity": entity,
                 "name": name,
-                "type": "line",
+                "type": "area",
+                "opacity": 0.5,
                 "color": colour,
                 "stroke_width": 2,
                 "stroke_dash": 4,
