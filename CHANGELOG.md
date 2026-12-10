@@ -8,6 +8,18 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.133.0] - 2026-12-10
+
+**Nimbus draws its own charts: nothing to install from HACS for the Forecaster or Solver tabs.**
+
+- **Nimbus's own chart card.** The Forecaster and Solver tabs' charts are now drawn by `custom:nimbus-chart-card`, which Nimbus ships with Apache ECharts 6.1.0 (Apache-2.0, unchanged, with its licence in `frontend/ECHARTS_LICENSE.txt`), in place of apexcharts-card from HACS. A new install needs nothing else for its charts. The card reads the chart settings Nimbus already wrote (header, graph span, Now line, axes, series, transforms and generators), so the tabs keep their look: same series, colours, dashes, steps, shading and legends. The legend sits under each chart and a click hides or shows a series; scroll or pinch zooms in time.
+- **Lighter on the browser.** History is read once and then only what is new since the last read; each chart redraws once a minute (its own update interval), never on every sensor change; ECharts (about 1.1 MB) loads the first time a chart is shown and the browser keeps it.
+- **On a site with more than one battery the house battery's state of charge is shaded,** lightly behind now and stronger ahead, like the one-battery chart; a car or other participant stays a plain line (household, 10 Dec 2026).
+- **A reading that has not changed is drawn up to now,** as a held line, not left as one point (a weather reading that stayed the same all day).
+- To get the new Solver tab, press the Nimbus tabs card's button: it adds the updated tab beside yours. A saved tab keeps working if apexcharts-card stays installed; Nimbus itself no longer needs it.
+- Internal: tests 1020 -> 1020 (the new checks are named parts of the existing forecast card and Solver tab tests).
+- Install shapes (#2394): every install's Forecaster and Solver charts (test box, reference household, Mark Purcell's install); seen live on the test box only. The plan and dispatch are unchanged.
+
 ## [0.132.0] - 2026-12-09
 
 **The solar forecast respects each inverter's limit, and a day's likely range is the day's own.**
@@ -19,6 +31,11 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **The solar nowcast check grades in kW.** With the Nowcast Measurement switch on, the check compares the live solar reading and the first forecast step against what the PV sensor then measured. For a PV sensor in W, the measured value was read in W while the other two are in kW, so every recorded error read in the thousands of "kW" and its forecast-closer count only showed which number was larger. The measured value is now converted like the live reading. It is a measurement only and never changes a plan; the check keeps a rolling 24 hours, so it reads right within a day of the update.
 - Internal: tests 1020 -> 1020 (each new check is a named part of the existing solar forecaster test). New document: `docs/architecture/exception-register.md`, every place behaviour is decided outside the plan's maths.
 - Install shapes (#2394): installs whose panels are larger than their inverter (a string flat at its inverter's limit around clear middays, Mark Purcell's shape) see the solar forecast and its P90 stop at that limit; installs where no string clips see no change in the 5-minute forecast. Every install with the solar forecaster sees each day's P10/P90 total narrow to its own range (Solar Lab, `sensor.nimbus_solar_forecast`); the 5-minute rows the plan reads are unchanged by that. Plans change only where the Solver plans on Nimbus's own solar forecast and a string clips. The allowed-charge, Min SoC note and nowcast changes are display or log only.
+- Devhub validation: **confirmed live on devhub (HA 2026.11.3) at 22f72bcd** (`release/0.132.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 09:56 AEST, 9 Dec; read through 09:59).
+  - 127 of the 131 Nimbus entities carrying a version read 0.132.0; the other four are the daily reports. Plan `optimal` (solved 09:57), mode `self_consume`. All 65 Solver numbers present and unchanged from a read before the install. No Nimbus entity unavailable (the only two unavailable entities with "nimbus" in their id belong to another integration's test bridge). No Nimbus Repair. Since the restart the Nimbus log has the usual long-term-statistics sanity warning and a flex telemetry clamp warning; this release changes no flex code.
+  - The served Solar Lab card carries the day-range score line; each array in `sensor.nimbus_solar_forecast` publishes `inverter_limit_kw` (none on devhub: no string there clips, as expected). The solar forecaster on devhub is ready, scoring 38 days.
+  - Not exercised on devhub yet: the day's own range and the learned inverter limit take effect at the forecaster's next nightly training (03:30); until then the model trained before the install is used, so the day totals still show the summed range. A string that clips (devhub has none). The allowed-charge sensor at a Site Import Limit of 0 (devhub's is 44 kW) and Min SoC 0 % (devhub's is above 0) are covered by tests only. Not looked at on screen by the household.
+- Consumer check: no entity ids or names change. New attributes: `inverter_limit_kw` on each solar array, `day_band_scale` and `day_p10_p90_cover` in the solar forecaster's score. Each day's solar P10/P90 total narrows after the first nightly training on this version; the 5-minute forecast changes only where a string clips. Allowed charge reads `unknown` (`status: off`) at a Site Import Limit of 0, where it read unavailable.
 
 ## [0.131.0] - 2026-12-06
 

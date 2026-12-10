@@ -225,6 +225,24 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.133.0",
+        "10 Dec 2026",
+        (
+            (
+                "Nimbus draws its own charts (ECharts, shipped with Nimbus): the "
+                "Forecaster and Solver tabs no longer need apexcharts-card from HACS."
+            ),
+            (
+                "Charts read only new history each minute and redraw once a minute, "
+                "so they are lighter on the browser."
+            ),
+            (
+                "With more than one battery, the house battery's charge is shaded on "
+                "the Solver chart; a car stays a plain line."
+            ),
+        ),
+    ),
+    (
         "0.132.0",
         "9 Dec 2026",
         (
