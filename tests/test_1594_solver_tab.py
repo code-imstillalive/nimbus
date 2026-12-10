@@ -80,7 +80,7 @@ def _block(card) -> str | None:
 def _what(card):
     if card["type"] == "entities":
         return card["title"]
-    if card["type"] == "custom:apexcharts-card":
+    if card["type"] == "custom:nimbus-chart-card":
         return card["header"]["title"]
     if card["type"] == "tile":
         features = [f["type"] for f in card.get("features", ())]

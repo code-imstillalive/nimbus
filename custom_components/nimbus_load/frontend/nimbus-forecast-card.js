@@ -9,7 +9,8 @@
 // against its own entity ids. Here the same configuration is built in the
 // browser from whatever Nimbus entities the install actually has, so any
 // household gets the same charts with no entity list to maintain. Rendering
-// is delegated to apexcharts-card (HACS), exactly as on the reference install.
+// is Nimbus's own nimbus-chart-card (ECharts, shipped with Nimbus), which
+// reads the same settings apexcharts-card did (household, 10 Dec 2026).
 //
 // What is discovered, never listed:
 //   * every Nimbus Load forecast            -> Load Forecasts chart
@@ -140,11 +141,11 @@ class NimbusForecastCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
-    if (!customElements.get("apexcharts-card")) {
+    if (!customElements.get("nimbus-chart-card")) {
       this._renderMissing();
       if (!this._waiting) {
         this._waiting = true;
-        customElements.whenDefined("apexcharts-card").then(() => {
+        customElements.whenDefined("nimbus-chart-card").then(() => {
           this._waiting = false;
           this._signature = null;
           if (this._hass) this.hass = this._hass;
@@ -283,7 +284,7 @@ class NimbusForecastCard extends HTMLElement {
 
   _base(title, height) {
     return {
-      type: "custom:apexcharts-card",
+      type: "custom:nimbus-chart-card",
       header: { title, show: true },
       // nimbus #1602: without an interval apexcharts-card refreshes on EVERY
       // state change of any series entity. These charts carry the live
@@ -519,7 +520,7 @@ class NimbusForecastCard extends HTMLElement {
       return;
     }
     for (const cfg of configs) {
-      const el = document.createElement("apexcharts-card");
+      const el = document.createElement("nimbus-chart-card");
       try {
         el.setConfig(cfg);
       } catch (err) {
@@ -542,11 +543,10 @@ class NimbusForecastCard extends HTMLElement {
     this._charts = [];
     this.shadowRoot.innerHTML =
       "<style>.empty{padding:16px;color:var(--secondary-text-color);font-size:13px}</style>" +
-      '<ha-card><div class="empty"><b>Nimbus Forecaster needs ApexCharts Card.</b> Install ' +
-      "<i>apexcharts-card</i> from HACS (Frontend), then refresh the browser.</div></ha-card>";
+      '<ha-card><div class="empty">Loading the Nimbus chart card… If this stays, refresh the browser.</div></ha-card>';
   }
 
-  // The generated apexcharts-card configs, for tests and for anyone who
+  // The generated chart configs, for tests and for anyone who
   // wants to copy the YAML into their own dashboard and edit it.
   buildConfigs() {
     const f = this._discover();
@@ -589,5 +589,5 @@ window.customCards.push({
   type: "nimbus-forecast-card",
   name: "Nimbus Forecaster",
   description:
-    "The Nimbus Power Signals and Load Forecasts charts, built automatically from this install's own Nimbus entities (needs ApexCharts Card).",
+    "The Nimbus Power Signals and Load Forecasts charts, built automatically from this install's own Nimbus entities.",
 });
