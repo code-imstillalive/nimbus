@@ -19,6 +19,12 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - To get the new Solver tab, press the Nimbus tabs card's button: it adds the updated tab beside yours. A saved tab keeps working if apexcharts-card stays installed; Nimbus itself no longer needs it.
 - Internal: tests 1020 -> 1020 (the new checks are named parts of the existing forecast card and Solver tab tests).
 - Install shapes (#2394): every install's Forecaster and Solver charts (test box, reference household, Mark Purcell's install); seen live on the test box only. The plan and dispatch are unchanged.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.1) at 1b93b8c8** (`release/0.133.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 16:54 AEST, 10 Dec; read through 16:56).
+  - 127 of the 131 Nimbus entities carrying a version read 0.133.0; the other four are the daily reports. Plan `optimal` (solved 16:55). All 65 Solver numbers present and unchanged from a read before the install (16:53). No Nimbus integration entity unavailable (the two unavailable entities with "nimbus" in their name are BaaBaa's test sensors). No Nimbus ERROR in the log, no Nimbus repair.
+  - The served `nimbus-chart-card.js` is this release's (it works on a copy of the frozen card config); `echarts.min.js` is served (1,121,883 bytes).
+  - On screen (the household, on devhub, 10 Dec, the same card code as this release): the Forecaster's charts draw, temperature and humidity history held up to now; every Solver chart draws after adding the updated Solver tab with the Nimbus tabs card; the prices chart is correct; the house battery's state of charge is shaded ("shading is there now").
+  - Not exercised on devhub: a single-battery Solver chart (devhub has two batteries); it was checked against the reference household's recorded data beside apexcharts-card.
+- Consumer check: no entity ids or names change. New card type `custom:nimbus-chart-card` and a served `echarts.min.js`. The Forecaster card now renders through `nimbus-chart-card`; a Solver tab saved before this release keeps its `custom:apexcharts-card` charts until the updated tab is added with the Nimbus tabs card.
 
 ## [0.132.0] - 2026-12-09
 
