@@ -112,12 +112,49 @@ def planned(
     return out
 
 
+def command_now(
+    cfg: dict, out: dict[str, Any], forecast: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Curtailment step 2 (household, 10 Dec 2026): what the battery dispatch
+    blueprint's "Hold solar back" actions act on.
+
+    `curtail_now` is True only when the site's Curtailment control switch is
+    on and the plan holds solar back in its first period; `curtail_export_kw`
+    is the plan's grid export then (kW), for an inverter limited by an export
+    target instead of an on/off switch. With the switch off, the plan only
+    counts on what the export limit clips, which the inverter does by itself,
+    so there is nothing to command."""
+    on = bool(cfg.get("solver_curtailment_control", False))
+    now_kw = float(out.get("planned_curtailment_kw") or 0.0)
+    export_kw = None
+    if forecast:
+        try:
+            export_kw = round(
+                max(0.0, float(forecast[0].get("grid_export_kw") or 0.0)), 3
+            )
+        except (TypeError, ValueError):
+            export_kw = None
+    return {
+        "curtailment_control": on,
+        "curtail_now": on and now_kw > MIN_KW,
+        "curtail_export_kw": export_kw,
+    }
+
+
 def unknown_fields() -> dict[str, Any]:
     """The same keys with nothing known, for a solve where the fields could
-    not be worked out: the plan is still published."""
+    not be worked out: the plan is still published. Nothing to hold back: a
+    blueprint that was holding solar back lets it go."""
     out = planned(None, [], [], [])
     del out["expected_curtailment_kwh_rest_of_today"]
-    return {**out, "expected_curtailment_kwh_today": None, "curtailment_record": {}}
+    return {
+        **out,
+        "expected_curtailment_kwh_today": None,
+        "curtailment_record": {},
+        "curtailment_control": None,
+        "curtail_now": False,
+        "curtail_export_kw": None,
+    }
 
 
 def expected_next_kw(plan: Any) -> float:
@@ -306,4 +343,5 @@ def publish_fields(
         float(record["days"][_local_day(now)]["expected_kwh"]), 2
     )
     out["curtailment_record"] = published_record(record)
+    out.update(command_now(cfg, out, forecast))
     return out

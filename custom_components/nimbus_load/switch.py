@@ -47,6 +47,7 @@ from .const import (
     CONF_SOLVE_ON_PRICE_CHANGE,
     CONF_SOLVER_AUTO_INCLUDE_KNOWN_SOLAR,
     CONF_SOLVER_CALIBRATED_OBJECTIVE_ENABLED,
+    CONF_SOLVER_CURTAILMENT_CONTROL,
     CONF_SOLVER_DISPATCH_DRY_RUN,
     CONF_SOLVER_FLEX_SIGNALS_ENABLED,
     CONF_SOLVER_GRID_METER_POSITIVE_IS_IMPORT,
@@ -60,6 +61,7 @@ from .const import (
     DEFAULT_SOLVE_ON_PRICE_CHANGE,
     DEFAULT_SOLVER_AUTO_INCLUDE_KNOWN_SOLAR,
     DEFAULT_SOLVER_CALIBRATED_OBJECTIVE_ENABLED,
+    DEFAULT_SOLVER_CURTAILMENT_CONTROL,
     DEFAULT_SOLVER_DISPATCH_DRY_RUN,
     DEFAULT_SOLVER_FLEX_SIGNALS_ENABLED,
     DEFAULT_SOLVER_GRID_METER_POSITIVE_IS_IMPORT,
@@ -299,6 +301,19 @@ async def async_setup_entry(
                 CONF_SOLVER_NOWCAST_MEASUREMENT_ENABLED,
                 "Nowcast Measurement",
                 DEFAULT_SOLVER_NOWCAST_MEASUREMENT_ENABLED,
+                sw_version,
+                shared_store,
+            ),
+            # Curtailment step 2 (household, 10 Dec 2026): on once the battery
+            # dispatch blueprint's "Hold solar back" actions (or the
+            # household's own automation) carry out the plan's curtailment.
+            # Read fresh off cfg each solve, like the switch above. Entity:
+            # switch.nimbus_solver_curtailment_control.
+            NimbusSolverSwitch(
+                entry,
+                CONF_SOLVER_CURTAILMENT_CONTROL,
+                "Curtailment Control",
+                DEFAULT_SOLVER_CURTAILMENT_CONTROL,
                 sw_version,
                 shared_store,
             ),

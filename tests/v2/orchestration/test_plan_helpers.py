@@ -1005,7 +1005,13 @@ def test_hysteresis_survives_a_failing_re_solve(
     )
     assert curtailment.unknown_fields().keys() == (
         said.keys() - {"expected_curtailment_kwh_rest_of_today"}
-    ) | {"expected_curtailment_kwh_today", "curtailment_record"}
+    ) | {
+        "expected_curtailment_kwh_today",
+        "curtailment_record",
+        "curtailment_control",
+        "curtail_now",
+        "curtail_export_kw",
+    }
     # The next period's figure is what is added up as the day goes: the
     # present period's solar is the live reading, already held back on a site
     # that curtails.
@@ -1157,6 +1163,34 @@ def test_hysteresis_survives_a_failing_re_solve(
     for state, on in (("on", True), ("off", False), ("40", True), ("100", False)):
         assert curtailment.is_curtailing(state) is on
     assert not any(map(curtailment.is_curtailing, (None, "unavailable", "unknown")))
+
+    # test_the_curtail_command_is_published_only_with_curtailment_control
+    # (curtailment step 2, household 10 Dec 2026): the battery dispatch
+    # blueprint holds solar back on `curtail_now`, which needs the site's
+    # Curtailment control switch on and solar held back in the first period.
+    rows_now = [{"grid_export_kw": 3.25}]
+    held_now = {"planned_curtailment_kw": 2.0}
+    assert curtailment.command_now(
+        {"solver_curtailment_control": True}, held_now, rows_now
+    ) == {
+        "curtailment_control": True,
+        "curtail_now": True,
+        "curtail_export_kw": 3.25,
+    }
+    off = curtailment.command_now({}, held_now, rows_now)
+    assert off["curtail_now"] is False and off["curtailment_control"] is False
+    idle = curtailment.command_now(
+        {"solver_curtailment_control": True}, {"planned_curtailment_kw": 0.0}, rows_now
+    )
+    assert idle["curtail_now"] is False
+    assert (
+        curtailment.command_now({"solver_curtailment_control": True}, held_now, [])[
+            "curtail_export_kw"
+        ]
+        is None
+    )
+    # A solve whose fields can't be worked out lets solar go.
+    assert curtailment.unknown_fields()["curtail_now"] is False
 
 
 def _period0_holds_and_imports(plan) -> bool:

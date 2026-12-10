@@ -1973,6 +1973,9 @@
       "solver_nowcast_measurement_enabled": {
         "name": "Nowcast Measurement"
       },
+      "solver_curtailment_control": {
+        "name": "Curtailment Control"
+      },
       "solver_offer_curve_enabled": {
         "name": "Offer Curve Enabled"
       },
