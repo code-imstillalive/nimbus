@@ -247,7 +247,14 @@ Settings → Devices & services → Helpers → Create helper:
    - **Arm switch:** `input_boolean.nimbus_dispatch_armed`;
    - **Maximum battery power:** your inverter's real limit or below;
    - your actions from step 2;
-   - **Mode helper:** `input_text.nimbus_dispatch_mode` (Behaviour section).
+   - **Mode helper:** `input_text.nimbus_dispatch_mode` (Behaviour section);
+   - **Hold solar back** (optional): if your inverter can curtail, give
+     *Start holding solar back* (turn its curtailment on, or limit its export
+     to `{{ curtail_export_kw }}`, the plan's grid export now) and *Stop
+     holding solar back* (turn it off, or put the limit back), plus an
+     `input_boolean` as the curtailment helper. Then turn the Solver's
+     **Curtailment Control** switch on, so the plan counts on it. Leave both
+     empty and the switch off if your inverter can't curtail.
 3. Save. With the arm switch off, it does nothing.
 
 ### Or fill it in as YAML

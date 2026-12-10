@@ -280,6 +280,45 @@ blueprint:
           default: []
           selector:
             action: {}
+    curtailment:
+      name: Hold solar back (optional)
+      icon: mdi:solar-power-variant-outline
+      collapsed: true
+      input:
+        curtail_start_actions:
+          name: Start holding solar back
+          description: >-
+            Runs when Nimbus's plan holds solar back now (its curtail_now is
+            true; that needs the Solver's Curtailment control switch on).
+            Turn on your inverter's curtailment, or limit its export: the
+            variable {{ curtail_export_kw }} is the plan's grid export now, kW,
+            0 or more. Leave empty and the plan's curtailment is never acted on;
+            then keep the Curtailment control switch off.
+          default: []
+          selector:
+            action: {}
+        curtail_stop_actions:
+          name: Stop holding solar back
+          description: >-
+            Runs when the plan stops holding solar back, when the plan cannot
+            be followed, and when the arm switch is turned off. Turn your
+            inverter's curtailment off, or put its export limit back.
+          default: []
+          selector:
+            action: {}
+        curtail_helper:
+          name: Curtailment helper (recommended)
+          description: >-
+            An input_boolean you create (for example "Nimbus holding solar
+            back"). The automation records here whether it is holding solar
+            back, so the start and stop actions run only when that changes
+            (and again with the mode re-send). Without it they run every
+            cycle.
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: input_boolean
     behaviour:
       name: Behaviour
       icon: mdi:tune
@@ -609,6 +648,19 @@ variables:
     {{ trigger.id == 'start' or (trigger.id == 'tick' and every > 0
        and (now().hour * 60 + now().minute) % every == 0) }}
   send_mode: "{{ mode_changed or resend }}"
+  # Curtailment step 2 (household, 10 Dec 2026): hold solar back only while
+  # armed, following the plan (no manual mode) and the plan says so now.
+  curtail_has_actions: !input curtail_start_actions
+  curtail_entity: !input curtail_helper
+  curtail_want: >-
+    {{ trigger.id != 'disarmed' and plan_ok and manual == ''
+       and state_attr(plan_entity, 'curtail_now') == true }}
+  curtail_export_kw: >-
+    {{ [state_attr(plan_entity, 'curtail_export_kw') | float(0), 0] | max | round(2) }}
+  curtail_was: "{{ is_state(curtail_entity, 'on') if curtail_entity != '' else none }}"
+  curtail_send: >-
+    {{ curtail_entity == '' or curtail_was != curtail_want or resend
+       or trigger.id == 'disarmed' }}
 
 conditions:
   - condition: or
@@ -695,6 +747,23 @@ actions:
           - condition: template
             value_template: "{{ send_mode }}"
         then: !input self_consume_actions
+  - alias: Hold solar back, or stop
+    if:
+      - condition: template
+        value_template: "{{ curtail_has_actions | length > 0 and curtail_send }}"
+    then:
+      - if:
+          - condition: template
+            value_template: "{{ curtail_want }}"
+        then: !input curtail_start_actions
+        else: !input curtail_stop_actions
+      - if:
+          - condition: template
+            value_template: "{{ curtail_entity != '' }}"
+        then:
+          - action: "input_boolean.turn_{{ 'on' if curtail_want else 'off' }}"
+            target:
+              entity_id: "{{ curtail_entity }}"
   - alias: Record the mode set
     if:
       - condition: template

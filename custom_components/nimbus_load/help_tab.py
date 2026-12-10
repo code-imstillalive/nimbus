@@ -2526,6 +2526,14 @@ SETTINGS: dict[str, tuple[str, str]] = {
         "Equal-cost plans go to the steadier one.",
         "On by default.",
     ),
+    "solver_curtailment_control": (
+        (
+            "On when the battery dispatch blueprint's Hold solar back actions, or your own "
+            "automation, carry out the plan's curtailment; the plan may then hold solar back "
+            "wherever that pays."
+        ),
+        "Off: the plan only counts on what your export limit clips.",
+    ),
     "solver_nowcast_measurement_enabled": (
         "Records how the first forecast period tracks reality.",
         "Measurement only.",

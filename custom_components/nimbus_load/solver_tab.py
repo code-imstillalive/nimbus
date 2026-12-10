@@ -255,6 +255,7 @@ _FEATURES: _Card = (
         ("solver_load_forecast_source_policy", "Load forecast source"),
         ("solver_auto_include_known_solar", "Auto-include solar"),
         ("solver_calibrated_objective_enabled", "Calibrated objective"),
+        ("solver_curtailment_control", "Curtailment control"),
         ("solver_nowcast_measurement_enabled", "Nowcast measurement"),
         ("solver_offer_curve_enabled", "Offer curve"),
         ("solver_flex_signals_enabled", "Flex signals (slower)"),

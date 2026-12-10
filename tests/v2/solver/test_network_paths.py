@@ -488,7 +488,7 @@ def test_a_circuit_naming_an_unknown_load_is_refused_by_name():
     cd_load = np.where((cd_hrs >= 17) & (cd_hrs < 23), 3.0, 1.0).astype(float)
     cd_imp = np.where((cd_hrs >= 17) & (cd_hrs < 21), 0.45, 0.30)
 
-    def _curtail_day(exp, export_limit, pool=False):
+    def _curtail_day(exp, export_limit, pool=False, can_curtail=True):
         return build_plan(
             periods=PeriodGrid(np.ones(24)),
             grid=GridConfig(
@@ -513,7 +513,7 @@ def test_a_circuit_naming_an_unknown_load_is_refused_by_name():
                     salvage_value=0.10,
                 )
             ],
-            solar=SolarConfig(forecast_kw=cd_solar),
+            solar=SolarConfig(forecast_kw=cd_solar, can_curtail=can_curtail),
             loads=[LoadConfig(name="house", forecast_kw=cd_load)],
             adequacy_loads=[
                 AdequacyLoadConfig(
@@ -604,6 +604,33 @@ def test_a_circuit_naming_an_unknown_load_is_refused_by_name():
     assert _cd_kwh(pool_kw[flexible < 0]) == pytest.approx(8.0, abs=1e-3)
     assert _cd_kwh(moved.solar_curtailed_kw) < 38.13 - 20.0
     assert _grid_money(moved, flexible) <= 3.122 + 1e-3
+
+    # test_a_site_without_curtailment_control_only_loses_what_its_limit_clips
+    # (curtailment step 2, household 10 Dec 2026): with nothing at the site
+    # to act on the plan's curtailment, the plan may not count on holding
+    # solar back. Under a 20 kW limit (above the 10.5 kW solar peak) nothing
+    # is held back, so the negative hours export what the battery can't take.
+    free_site = _curtail_day(predicted, 20.0, can_curtail=False)
+    assert free_site.status == "optimal"
+    assert _cd_kwh(free_site.solar_curtailed_kw) == pytest.approx(0.0, abs=1e-6)
+    assert _cd_kwh(free_site.grid_export_kw[negative]) > 5.0
+    # Under a 5 kW limit, only the solar above the limit, and only with the
+    # export at (its share of) the limit, as the inverter clips it.
+    clipped = _curtail_day(predicted, 5.0, can_curtail=False)
+    assert clipped.status == "optimal"
+    cap = np.maximum(cd_solar - 5.0, 0.0)
+    assert np.all(clipped.solar_curtailed_kw <= cap + 1e-6)
+    held = clipped.solar_curtailed_kw > 1e-4
+    assert np.all(
+        clipped.grid_export_kw[held]
+        >= 5.0 * clipped.solar_curtailed_kw[held] / cap[held] - 1e-6
+    )
+    # The site that can curtail holds back more than one that can't.
+    assert _cd_kwh(clipped.solar_curtailed_kw) < _cd_kwh(limited.solar_curtailed_kw)
+    assert network.solar_clip_bound(True, 9.0, 5.0) == float("inf")
+    assert network.solar_clip_bound(False, 9.0, 5.0) == pytest.approx(4.0)
+    assert network.solar_clip_bound(False, 3.0, 5.0) == 0.0
+    assert network.solar_clip_bound(False, 3.0, float("inf")) == 0.0
 
 
 def _tank_plan(n=24, **coupling):

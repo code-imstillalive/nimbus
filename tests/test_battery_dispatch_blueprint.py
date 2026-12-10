@@ -52,7 +52,7 @@ def _input_defaults(bp: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for section in bp["blueprint"]["input"].values():
         for name, spec in section["input"].items():
-            if "action" in spec.get("selector", {}):
+            if "action" in spec.get("selector", {}) and not name.startswith("curtail_"):
                 out[name] = [name]  # a non-empty action list, recorded by name
             elif "default" in spec:
                 out[name] = spec["default"]
@@ -94,6 +94,7 @@ class _Run:
                 self.states[e].attributes.get(a) if e in self.states else None
             ),
             is_number=lambda v: _is_number(v),
+            is_state=lambda e, v: e in self.states and self.states[e].state == v,
             as_datetime=lambda v: datetime.fromisoformat(v),
             now=lambda: now,
         )
@@ -629,6 +630,37 @@ def test_export_kw_follows_the_plans_grid_export_for_sell_power_inverters():
     sel = "input_select.dispatch_mode"
     _, ctx = run("tick", plan="0.0", mode_select=sel, extra={sel: "Discharge"})
     assert ctx["export_kw"] == 5.0
+
+    # test_curtailment_actions_follow_the_plans_curtail_now (curtailment step
+    # 2, household 10 Dec 2026): start while the plan holds solar back now,
+    # stop otherwise, on disarming and on a plan that can't be followed.
+    acts = {
+        "curtail_start_actions": [{"event": "start"}],
+        "curtail_stop_actions": [{"event": "stop"}],
+    }
+    holding = {"curtail_now": True, "curtail_export_kw": 3.2}
+    ran, ctx = run("tick", attrs=holding, **acts)
+    assert "curtail_start_actions" in ran and "curtail_stop_actions" not in ran
+    assert ctx["curtail_export_kw"] == 3.2
+    ran, _ = run("tick", attrs={"curtail_now": False}, **acts)
+    assert "curtail_stop_actions" in ran and "curtail_start_actions" not in ran
+    ran, _ = run("disarmed", armed=False, attrs=holding, **acts)
+    assert "curtail_stop_actions" in ran
+    ran, _ = run("tick", status="infeasible", attrs=holding, **acts)
+    assert "curtail_start_actions" not in ran
+    # With the helper, only on a change.
+    helper = "input_boolean.nimbus_holding_solar_back"
+    ran, _ = run(
+        "tick", attrs=holding, curtail_helper=helper, extra={helper: "on"}, **acts
+    )
+    assert not {"curtail_start_actions", "curtail_stop_actions"} & set(ran)
+    ran, _ = run(
+        "tick", attrs=holding, curtail_helper=helper, extra={helper: "off"}, **acts
+    )
+    assert "curtail_start_actions" in ran
+    # No actions given: nothing about curtailment runs.
+    ran, _ = run("tick", attrs=holding)
+    assert not [r for r in ran if "curtail" in r]
 
 
 def test_the_discharge_setpoint_option_sends_the_export_when_chosen():

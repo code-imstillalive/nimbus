@@ -400,7 +400,7 @@ tune these directly, no need to re-run the wizard. Every entry in
   says when a dispatcher should let the inverter soak up spare solar
   instead of holding the plan's exact charge rate (`absorb_surplus_reason`
   says why or why not); Nimbus itself commands nothing.
-- **Solar held back (curtailment)** has no setting. Solar the plan leaves
+- **Solar held back (curtailment).** Solar the plan leaves
   unused is energy lost, so it is not free in the plan: a held-back kWh costs
   it 2 c, and never as much as exporting it would cost (in a period with a
   negative export price the cost stays just under that price's size, so the
@@ -423,9 +423,19 @@ tune these directly, no need to re-run the wizard. Every entry in
     same two for the present period, `next_curtailment_from` and
     `expected_curtailment_kwh_tomorrow` are attributes of the plan sensor.
     The Solver tab's plan chart draws it as a dashed yellow line.
-  - Nimbus does not limit any inverter. Every site is planned as able to
-    hold solar back. On a site that cannot, the solar the plan shows as held
-    back is exported.
+  - **Curtailment Control** (`switch.nimbus_solver_curtailment_control`,
+    off by default). Nimbus never limits an inverter itself. Turn this on
+    once something at your site carries out the plan's curtailment: the
+    battery dispatch blueprint's *Hold solar back* actions (see
+    [going live](going-live.md)), or your own automation.
+    - **On:** the plan holds solar back wherever that pays, as above. The plan
+      sensor's `curtail_now` is true while it holds solar back in the present
+      period, and `curtail_export_kw` is its grid export then, for an inverter
+      limited by an export target rather than an on/off switch.
+    - **Off:** the plan only counts on what your export limit clips, which the
+      inverter does by itself: never more than the solar above the limit, and
+      only while the export runs at the limit. In a negative-price hour it
+      plans the export it can't avoid. `curtail_now` stays false.
   - `curtailment_record` on the plan sensor keeps the last 7 days: the kWh
     the plan expected to hold back (`expected_kwh`), what it expected the day
     before (`day_ahead_kwh`), and, where *Measured curtailment signal* is set

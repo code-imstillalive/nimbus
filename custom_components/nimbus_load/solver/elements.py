@@ -1425,6 +1425,14 @@ class SolarConfig:
     upper_kw: NDArray[np.float64] | None = None
     p10_kw: NDArray[np.float64] | None = None
     p90_kw: NDArray[np.float64] | None = None
+    # Curtailment step 2 (household, 10 Dec 2026): can this site hold solar
+    # back on Nimbus's say-so? True (the default for a direct caller, step 1's
+    # behaviour) lets the plan curtail wherever it pays. False (an install
+    # whose Curtailment control switch is off, the setting's default) means
+    # nothing acts on a plan's curtailment, so the plan may only hold back what
+    # the export limit itself clips: never more than the solar above the limit,
+    # and only while the export runs at that limit.
+    can_curtail: bool = True
 
     def __post_init__(self) -> None:
         if np.any(self.forecast_kw < 0):

@@ -2263,6 +2263,9 @@ def assemble_and_solve_plan(
         p90_kw=np.array(solar_p90_kw)
         if solar_p10_kw is not None and solar_p90_kw is not None
         else None,
+        # Curtailment step 2: can something at this site carry out the plan's
+        # curtailment? Off (the default) = only what the export limit clips.
+        can_curtail=bool(cfg.get("solver_curtailment_control", False)),
     )
     loads = [
         elements.LoadConfig(
