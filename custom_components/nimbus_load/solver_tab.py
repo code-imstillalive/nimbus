@@ -1266,10 +1266,11 @@ def _battery_soc_series(
             {
                 "entity": entity,
                 "name": name,
-                # Household, 10 Dec 2026: shaded like the one-battery chart's
-                # SoC, each battery lightly so one doesn't hide another.
-                "type": "area",
-                "opacity": 0.15,
+                # Household, 10 Dec 2026: the house battery (slot 0) shaded
+                # like the one-battery chart's SoC; a car or other participant
+                # stays a plain line ("house battery only").
+                "type": "area" if slot == 0 else "line",
+                **({"opacity": 0.15} if slot == 0 else {}),
                 "color": colour,
                 "stroke_width": 2,
                 "yaxis_id": "soc",
@@ -1280,8 +1281,8 @@ def _battery_soc_series(
             {
                 "entity": entity,
                 "name": name,
-                "type": "area",
-                "opacity": 0.5,
+                "type": "area" if slot == 0 else "line",
+                **({"opacity": 0.5} if slot == 0 else {}),
                 "color": colour,
                 "stroke_width": 2,
                 "stroke_dash": 4,
