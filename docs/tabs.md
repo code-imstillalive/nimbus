@@ -6,7 +6,7 @@ the new design is added beside yours.
 
 | Tab | What it shows | What it needs before it is not blank |
 |---|---|---|
-| **Forecaster** | Your load forecast against what really happened, with its confidence band. | A whole-house Power Signal (and optionally Loads), plus the **ApexCharts Card** from HACS → Frontend. |
+| **Forecaster** | Your load forecast against what really happened, with its confidence band. | A whole-house Power Signal (and optionally Loads). The charts come with Nimbus. |
 | **Solver** | The plan: money, battery, prices, the day-by-day summary, and every setting with its live value. | Solver settings (screens 1-3) and your real battery and grid numbers. |
 | **Topology** | A diagram of your switchboard, inverters, PV strings, batteries and loads. | Power Sources, PV strings and battery towers added on the integration page. |
 | **Control Panel** | What the battery is doing now and next, with the plan's reasons. | Solver settings. |

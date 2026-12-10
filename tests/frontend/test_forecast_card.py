@@ -53,11 +53,27 @@ def test_card_is_registered_with_a_matching_tag():
     )  # nimbus #1601
     assert 'type: "nimbus-forecast-card"' in src
 
-    # test_renders_through_apexcharts_and_says_so_when_missing
+    # test_renders_through_nimbus_chart_card_not_apexcharts (household, 10 Dec 2026)
     src = _card()
-    assert 'document.createElement("apexcharts-card")' in src
-    assert 'customElements.get("apexcharts-card")' in src
-    assert "Nimbus Forecaster needs ApexCharts Card" in src
+    assert 'document.createElement("nimbus-chart-card")' in src
+    assert 'customElements.get("nimbus-chart-card")' in src
+    assert 'apexcharts-card")' not in src
+    assert "needs ApexCharts" not in src
+
+    # test_chart_card_ships_with_echarts_and_is_registered
+    chart = (PKG / "frontend" / "nimbus-chart-card.js").read_text(encoding="utf-8")
+    assert '_CardAsset("nimbus-chart-card.js", "nimbus-chart-card")' in frontend_py
+    assert '_LIBRARIES: tuple[str, ...] = ("echarts.min.js",)' in frontend_py
+    assert (PKG / "frontend" / "echarts.min.js").stat().st_size > 500_000
+    assert (PKG / "frontend" / "ECHARTS_LICENSE.txt").is_file()
+    assert 'nimbusChartRegisterCard("nimbus-chart-card", NimbusChartCard)' in chart
+    # card-mod styles written for apexcharts-card keep their element ids
+    for eid in ("header", "header__title", "header__states", "graph-wrapper"):
+        assert eid in chart
+    # history is read once, then only what is new since the last read
+    assert "cache.to ? Math.max(cache.to - 6e4, win.start)" in chart
+    # text from series names goes in as text, never markup
+    assert "innerHTML" not in chart.split("_build()", 1)[1].split("_start()", 1)[1]
 
     # test_every_nimbus_attribute_the_card_reads_is_published
     src = _card()
@@ -129,14 +145,14 @@ def test_card_is_registered_with_a_matching_tag():
     assert 'rows: "auto"' in body
     assert ":host{display:block;width:100%}" in src
 
-    # test_charts_refresh_once_a_minute_not_on_every_state_change: nimbus #1602: with no update_interval, apexcharts-card refreshes on
+    # test_charts_refresh_once_a_minute_not_on_every_state_change: nimbus #1602: with no update_interval, the chart refreshes on
     src = _card()
     base = src[src.index("_base(title, height) {") :]
     base = base[: base.index("\n  }\n")]
     assert 'update_interval: "1min"' in base
     # Both charts are built from _base(): nothing builds a chart config
     # that could skip it.
-    assert src.count('type: "custom:apexcharts-card"') == 1
+    assert src.count('type: "custom:nimbus-chart-card"') == 1
     assert src.count("this._base(") >= 2
 
     # test_no_loading_spinner_on_each_refresh: The household still saw the spinner on every one-minute refresh with
