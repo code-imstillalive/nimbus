@@ -199,8 +199,6 @@ def test_the_sliders_are_sliders():
     soc = js[js.index('name: "Solver SoC % (proposed)"') :][:400]
     assert "(p.hours || 0) * 3600000, p.soc_pct" in soc
 
-
-def test_a_day_whose_regret_cannot_be_read_is_drawn_grey():
     # test_a_day_whose_regret_cannot_be_read_is_drawn_grey (Forgejo
     # nimbus-issues #34): the Score by day chart drew every day's regret
     # bare, including a day the meter disagreed with by 30 kWh.
