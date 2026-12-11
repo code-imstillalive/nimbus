@@ -39,7 +39,7 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from . import device_observation
+from . import device_observation, temp_forecast_store
 from .anomaly import ResidualDriftStatus, detect_residual_drift, residual_drift_status
 from .const import (
     CONF_BATTERY_SENSOR,
@@ -1709,6 +1709,11 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         cache = self._temp_forecast_cache_store()
         if out:
             cache[entity_id] = out
+            # Forgejo nimbus-issues #33: and on disk, so a restart during a
+            # provider outage still has the forecast's remaining hours.
+            temp_forecast_store.schedule_save(self.hass, cache)
+        elif entity_id not in cache:
+            await temp_forecast_store.async_load_into(self.hass, cache)
         cached: list[tuple[datetime, float]] = []
         if not out:
             now = dt_util.utcnow()
@@ -1718,15 +1723,16 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # #269 B: warn on success->failure, INFO on recovery. Unlike the sketch, a first
         # fetch that fails still warns, so a never-working sensor is visible.
         now_ok = bool(effective)
-        was_ok = self._last_temp_forecast_ok
-        if (
-            was_ok is None
-            and not now_ok
-            and not getattr(self, "_temp_forecast_empty_once", False)
-        ):
+        # Forgejo nimbus-issues #33: the outage state is per weather entity,
+        # shared by every load reading it, so one outage logs one warning and
+        # one recovery line rather than one per load.
+        state = self._temp_forecast_state(entity_id)
+        was_ok = state["ok"]
+        if was_ok is None and not now_ok and id(self) not in state["asked_again"]:
             # #2442 (Mark Purcell): the first fetch of a new coordinator (a
             # restart or any entry reload) can meet a weather integration that
             # has not answered yet. Ask once more before calling it dead weight.
+            state["asked_again"].add(id(self))
             self._temp_forecast_empty_once = True
             _LOGGER.debug(
                 "temperature_forecast_sensor '%s' gave no forecast on its first "
@@ -1761,8 +1767,34 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 entity_id,
                 len(effective),
             )
+        state["ok"] = now_ok
         self._last_temp_forecast_ok = now_ok
         return effective
+
+    def _temp_forecast_state(self, entity_id: str) -> dict[str, Any]:
+        """Forgejo nimbus-issues #33: one outage record per weather entity,
+        shared by every load reading it (`hass.data`, beside the forecast
+        cache). `ok` is the last result (None: never fetched); `asked_again`
+        holds the loads whose first fetch came back empty and were given one
+        more cycle (#2442). A hass without a data dict keeps it on this
+        coordinator, seeded from the coordinator's own flags."""
+        data = getattr(self.hass, "data", None)
+        if isinstance(data, dict):
+            states = data.setdefault(DOMAIN, {}).setdefault("temp_forecast_state", {})
+        else:
+            states = self.__dict__.setdefault("_temp_forecast_state_local", {})
+        state = states.get(entity_id)
+        if state is None:
+            state = {
+                "ok": getattr(self, "_last_temp_forecast_ok", None),
+                "asked_again": (
+                    {id(self)}
+                    if getattr(self, "_temp_forecast_empty_once", False)
+                    else set()
+                ),
+            }
+            states[entity_id] = state
+        return state
 
     def _temp_forecast_cache_store(self) -> dict[str, list[tuple[datetime, float]]]:
         """#2442 (Mark Purcell): the last good forecast per entity_id, in
