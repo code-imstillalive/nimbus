@@ -54,6 +54,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -1809,6 +1810,19 @@ def _compute_report_for_window(
             meter_reconciliation["status"],
             price_stale["price_stale_unusable"],
         ),
+        # Forgejo nimbus-issues #34 (Mark Purcell, 11 Dec 2026): regret shares
+        # j_ach with EPR, so a day whose achieved side is wrong (the meter or
+        # the SoC disagrees, or the prices were stale) is wrong in dollars too.
+        # `regret_reliable` keeps its narrower meaning (the oracle was not
+        # beaten); this names why the dollar figure should not be read, or
+        # None when it can be.
+        "regret_reason": _regret_reason(
+            achieved_feasibility,
+            soc_discrepancy["soc_discrepancy_reliable"],
+            soc_discrepancy.get("soc_discrepancy_reason"),
+            meter_reconciliation["status"],
+            price_stale["price_stale_unusable"],
+        ),
         **achieved_feasibility,
     }
 
@@ -2253,6 +2267,12 @@ def _carry_forward_quality_history(
         for key, value in prior.items():
             if isinstance(key, str) and isinstance(value, dict):
                 history[key] = value
+    # Forgejo nimbus-issues #34 (Mark Purcell, 11 Dec 2026): the table held 3
+    # days on a site whose durable archive (quality_history_store.py, #1355)
+    # keeps 120. Any day the archive has and the table lost comes back from
+    # the archive, so a truncated read can no longer shorten the table for
+    # good. Rows already in the table are never replaced.
+    _refill_history_from_archive(history, day_key)
     # nimbus issue #1219: keep the row as it was BEFORE rebuilding it, so
     # a re-push can carry its original stamp forward rather than claiming
     # the running release produced it.
@@ -2347,6 +2367,75 @@ def _carry_forward_quality_history(
     if sw._quality_history_cache_active():
         sw._LAST_KNOWN_QUALITY_HISTORY = dict(history)
     return history
+
+
+def _history_row_from_archive(record: dict) -> dict[str, float | str] | None:
+    """A history row rebuilt from one archived day, or None when the record
+    has none of the row's figures."""
+    sw = _solver_writer()
+    row: dict[str, float | str] = {
+        field: record[field]
+        for field in sw._QUALITY_HISTORY_FIELDS
+        if isinstance(record.get(field), (int, float))
+    }
+    if not row:
+        return None
+    version = record.get("nimbus_version")
+    if isinstance(version, str) and version:
+        row[sw._QUALITY_HISTORY_VERSION_FIELD] = version
+    code = _epr_reliability_code(record)
+    if code is not None:
+        row[sw._QUALITY_HISTORY_RELIABILITY_FIELD] = code
+    if record.get("provisional") is True:
+        row[sw._QUALITY_HISTORY_PROVISIONAL_FIELD] = 1
+    return row
+
+
+def _archived_quality_records() -> dict:
+    """The durable archive's days already in memory, or `{}`.
+
+    Read from the loaded module rather than imported: the archive needs Home
+    Assistant, which the standalone/cron path has none of, and the integration
+    has already loaded it by the time a report publishes (the first capture
+    after a start loads the store).
+    """
+    for name, module in list(sys.modules.items()):
+        if name.endswith("quality_history_store"):
+            reader = getattr(module, "cached_records", None)
+            if callable(reader):
+                return reader()
+    return {}
+
+
+def _refill_history_from_archive(history: dict, day_key: str) -> list[str]:
+    """Add each archived day the table is missing, within the table's own
+    window. Returns the days added. Never raises: the archive is a backstop,
+    and the standalone/cron path has none."""
+    try:
+        sw = _solver_writer()
+        archived = _archived_quality_records()
+        if not archived:
+            return []
+        window = sorted({*history, *archived, day_key})[-sw._QUALITY_HISTORY_MAX_DAYS :]
+        added: list[str] = []
+        for day in window:
+            if day == day_key or day in history or day not in archived:
+                continue
+            row = _history_row_from_archive(archived[day])
+            if row is not None:
+                history[day] = row
+                added.append(day)
+        if added:
+            solver_shared._LOGGER.info(
+                "Nimbus: refilled %d day(s) of the quality report's history "
+                "from its archive (%s)",
+                len(added),
+                ", ".join(added),
+            )
+        return added
+    except Exception:  # noqa: BLE001 -- a backstop must never cost the publish
+        solver_shared._LOGGER.debug("Nimbus: history refill skipped", exc_info=True)
+        return []
 
 
 def rescore_quality_history(
@@ -2602,13 +2691,17 @@ _QUALITY_HOLD_WARNED: set[str] = set()
 #      the grid meter; a disagreement makes epr_reliable false)
 #   4  #1825's price_stale_* (periods priced from a stale source, re-priced
 #      from AEMO plus the learned markup)
+#   5  #2653's delivery_limits
+#   6  Forgejo nimbus-issues #34's regret_reason (why the day's regret
+#      dollars should not be read, carried from the meter, SoC and price
+#      verdicts EPR already had)
 #
 # Why it is needed: the "already scored" fast path below re-pushes a day's
 # published attributes verbatim on every later cycle. Measured on a real
 # install (Mark Purcell, #1496): 30 Sep was scored before v0.94.433 reached it,
 # and after the upgrade its sensor still read j_star_path_delta_explained=None
 # while a fresh compute_quality_report for the identical window returned 1.2357.
-QUALITY_REPORT_SCHEMA = 5
+QUALITY_REPORT_SCHEMA = 6
 
 # When each day was last re-scored for an older schema, as time.monotonic().
 # A failed re-score is RETRIED, but no more often than
@@ -4056,6 +4149,41 @@ def _epr_soc_reason(
         # the two fields cannot drift into disagreeing about the same
         # finding, and so a reader lands on the right attribute.
         return f"achieved_soc_unreliable:{reason}"
+    return None
+
+
+def _regret_reason(
+    achieved_feasibility: dict,
+    soc_discrepancy_reliable: object,
+    soc_discrepancy_reason: object,
+    meter_reconciliation_status: object,
+    price_stale_unusable: object,
+) -> str | None:
+    """Why the day's `regret_dollars` should not be read as a measurement,
+    or None when it can be (Forgejo nimbus-issues #34).
+
+    Regret is `j_ach - j_star_evaluator`. Every signal that makes EPR
+    unreliable through `j_ach` -- the oracle beaten, stale prices, the
+    reconstructed grid exchange disagreeing with the meter, the
+    reconstructed SoC disagreeing with the sensor -- makes the dollars
+    unreliable too. EPR's denominator is not part of regret, so its reason
+    is not carried here. Same precedence as the history row's code: stale
+    prices first (they are the cause of the rest), then the oracle, then the
+    SoC, then the meter.
+    """
+    if price_stale_unusable is True:
+        return "price_source_stale"
+    if not achieved_feasibility.get("regret_reliable", True):
+        reason = achieved_feasibility.get("epr_reason")
+        return reason if isinstance(reason, str) else "oracle_beaten"
+    if soc_discrepancy_reliable is False:
+        return (
+            soc_discrepancy_reason
+            if isinstance(soc_discrepancy_reason, str) and soc_discrepancy_reason
+            else "achieved_soc_disagrees"
+        )
+    if meter_reconciliation_status == "disagrees":
+        return "grid_meter_disagrees"
     return None
 
 

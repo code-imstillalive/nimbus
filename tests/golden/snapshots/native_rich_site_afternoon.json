@@ -2453,8 +2453,9 @@
       "real_p2p_volume_kwh": 10.0,
       "regret_dollars": 7.015,
       "regret_path_delta_share": 0.0885,
+      "regret_reason": "grid_meter_disagrees",
       "regret_reliable": true,
-      "report_schema": 5,
+      "report_schema": 6,
       "scored_participants": [
        "home"
       ],

@@ -1064,6 +1064,27 @@ def _history(field: str, scale: float = 1.0) -> str:
     )
 
 
+# A history row's `r` code naming a day whose dollars should not be read:
+# the SoC or the meter disagreed, the oracle was beaten, the prices were
+# stale, or the row was flagged without a cause (Forgejo nimbus-issues #34).
+# "d" (EPR's denominator) and "u" (the SoC half not computed) leave the
+# regret dollars standing.
+_REGRET_UNRELIABLE_CODES = "smof?"
+
+
+def _history_regret(reliable: bool) -> str:
+    """`_history("regret_dollars")`, split by the row's reliability code:
+    the reliable days, or only the days whose regret should not be read."""
+    test = "!" if reliable else ""
+    return (
+        "const r = hass.states['${@nimbus_solver_quality_report}']; "
+        "const h = (r && r.attributes.history) || {}; "
+        f"const bad = d => '{_REGRET_UNRELIABLE_CODES}'.includes(h[d].r || 'y'); "
+        f"return Object.keys(h).sort().filter(d => {test}bad(d)).map(d => "
+        "[new Date(d + 'T12:00:00').getTime(), h[d].regret_dollars]);"
+    )
+
+
 def _zero_line(axis_index: int = 0) -> dict[str, Any]:
     """A solid line at 0 on axis `axis_index`: every chart has its zero as a
     horizon (household, 12 Oct 2026)."""
@@ -1102,7 +1123,9 @@ def _mirror(field: str, scale: float = 1.0) -> str:
 def _score_chart() -> dict[str, Any]:
     return _apex(
         "Score by day",
-        "Each settled day: EPR (line) and regret in dollars (bars).",
+        "Each settled day: EPR (line) and regret in dollars (bars). A grey bar "
+        "is a day the meter or the battery reading disagreed with what was "
+        "reconstructed, so its dollars are not a measurement.",
         [
             {
                 "entity": "@nimbus_quality_regret_dollars",
@@ -1110,7 +1133,16 @@ def _score_chart() -> dict[str, Any]:
                 "type": "column",
                 "color": "#E8615F",
                 "yaxis_id": "aud",
-                "data_generator": _history("regret_dollars"),
+                "data_generator": _history_regret(True),
+            },
+            {
+                "entity": "@nimbus_quality_regret_dollars",
+                "name": "Regret, not reliable",
+                "type": "column",
+                "color": "#8A8F98",
+                "yaxis_id": "aud",
+                "data_generator": _history_regret(False),
+                "show": {"in_header": False},
             },
             {
                 "entity": "@nimbus_quality_epr",

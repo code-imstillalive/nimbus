@@ -172,6 +172,31 @@ def test_a_canonical_forecast_is_read_in_kw_with_its_bands(ha, monkeypatch, tmp_
         )
         assert got is out
 
+    # test_regret_names_why_its_dollars_cannot_be_read (Forgejo nimbus-issues
+    # #34: regret_reliable stayed true on a day the meter disagreed by 30 kWh)
+    ok = {"regret_reliable": True}
+    for args, want in [
+        ((ok, True, None, "agrees", False), None),
+        ((ok, None, None, "not_checked", False), None),
+        ((ok, True, None, "disagrees", False), "grid_meter_disagrees"),
+        ((ok, False, "achieved_soc_low", "agrees", False), "achieved_soc_low"),
+        ((ok, False, None, "agrees", False), "achieved_soc_disagrees"),
+        ((ok, False, None, "disagrees", False), "achieved_soc_disagrees"),
+        ((ok, True, None, "disagrees", True), "price_source_stale"),
+        (
+            (
+                {"regret_reliable": False, "epr_reason": "oracle_beaten"},
+                True,
+                None,
+                "agrees",
+                False,
+            ),
+            "oracle_beaten",
+        ),
+        (({"regret_reliable": False}, True, None, "agrees", False), "oracle_beaten"),
+    ]:
+        assert quality_reports._regret_reason(*args) == want, args
+
     # test_each_stored_day_carries_the_first_reason_it_cannot_be_trusted
     for entry, code in [
         ({}, None),
