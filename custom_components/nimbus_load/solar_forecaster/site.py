@@ -31,6 +31,9 @@ SLOT_S = 300.0  # measured output arrives as 5-minute means, labelled by their s
 CLIP_MIN_SLOTS = 24
 CLIP_NEAR = 0.98
 CLIP_OVER = 1.05
+# A string spending at least this share of its clear readings on its top is on a plateau
+# (a 7.1 kW inverter under about 9 kW of panels: about a third), not just at a sunny peak.
+PLATEAU_SHARE = 0.10
 
 
 def local_offset(t, tz) -> np.ndarray:
@@ -133,6 +136,18 @@ def fit(site: Site, arrays: list[Array], t, measured: dict, tz, air_c=None):
     )
     clear = clear_points(t, total, zen, tz)
     m = clear & (zen < 80) & ~np.isnan(total)
+    # Forgejo nimbus-issues #34, finding 4: the haze is fitted on the site's total, so a
+    # string sitting on its inverter's limit for hours flattens the total and pulls the
+    # haze to its clearest value; the limit then looks like the panels' own shape and is
+    # never found. Moments any string spends on a long plateau are left out of the haze.
+    for k in keys:
+        yk = np.asarray(measured[k], dtype=float)
+        ck = clear_points(t, yk, zen, tz) & ~np.isnan(yk)
+        if ck.sum() < 100:
+            continue
+        on_top = ck & (yk >= CLIP_NEAR * float(np.nanpercentile(yk[ck], 99.5)))
+        if on_top.sum() >= CLIP_MIN_SLOTS and on_top.sum() >= PLATEAU_SHARE * ck.sum():
+            m &= ~on_top
     if m.sum() > 50:  # haze: the clear-sky shape that best matches the clear moments
         best = None
         for tl in np.arange(2.0, 6.01, 0.25):
@@ -185,20 +200,30 @@ def fit(site: Site, arrays: list[Array], t, measured: dict, tz, air_c=None):
         flat = mk & (y >= CLIP_NEAR * top)
         below = mk & ~flat
         if flat.sum() >= CLIP_MIN_SLOTS and below.sum() >= 100:
-            fit_args = (g, dni, dhi, zen, az, tilt, azim, tc, air)
+            # A learned direction is judged from the readings below the top: fitted on
+            # every clear reading, the direction swings until the curve's top flattens
+            # into the plateau (a tester's east and west strings moved about 30 degrees,
+            # 11 Dec 2026), and that shape then never asks more than the top, so the
+            # limit is never found (Forgejo nimbus-issues #34, finding 4).
+            below_fit = None if owner else orient(below)
+            if below_fit is not None:
+                tilt_b, azim_b = below_fit[3], below_fit[4]
+            else:
+                tilt_b, azim_b = tilt, azim
+            fit_args = (g, dni, dhi, zen, az, tilt_b, azim_b, tc, air)
             xd, xs = _unit(*fit_args)
             _, k_b, g_b = _score(
                 y[below],
                 *(v[below] for v in fit_args[:5]),
-                tilt,
-                azim,
+                tilt_b,
+                azim_b,
                 tc[below],
                 air[below],
             )
             asked = k_b * (xd[flat] + g_b * xs[flat])
             if float(np.median(asked)) >= CLIP_OVER * top:
                 # the size and direction come from the readings below the limit only
-                e, kwp, gain, tilt, azim = orient(below)
+                e, kwp, gain, tilt, azim = below_fit or orient(below)
                 a.learned["limit_kw"] = round(top, 3)
         a.tilt, a.azimuth = tilt, azim
         a.kwp, a.diffuse_gain = round(kwp, 3), round(gain, 3)
