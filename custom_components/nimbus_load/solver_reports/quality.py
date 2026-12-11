@@ -655,7 +655,7 @@ def _compute_report_for_window(
     delivery_limits: list[dict] = []
     try:
         planned_hist = sw.fetch_entity_history_range(
-            "sensor.nimbus_solver_current_battery_kw", day_start, day_end
+            _home_planned_power_entity(), day_start, day_end
         )
         if planned_hist and soc_hist:
             planned_net_kw = np.array(
@@ -1811,6 +1811,26 @@ def _compute_report_for_window(
         ),
         **achieved_feasibility,
     }
+
+
+# Forgejo nimbus-issues #34 (Mark Purcell): on a site with battery
+# participants the plan sensor's `current_battery_kw` is the whole fleet's
+# planned power (home battery plus cars), so setting it against the home
+# battery's measured power reported "asked for up to 33.4 kW" on a 24 kW
+# battery. The home battery's own planned power is slot 0 of the per-battery
+# planned-power sensors (#2573), which exist only on such a site.
+HOME_PLANNED_POWER_ENTITY = "sensor.nimbus_solver_battery_0_kw"
+FLEET_PLANNED_POWER_ENTITY = "sensor.nimbus_solver_current_battery_kw"
+
+
+def _home_planned_power_entity() -> str:
+    """The home battery's own planned-power sensor where the site has battery
+    participants, else the plan sensor (which is the home battery's there)."""
+    try:
+        solver_shared.ha_get(HOME_PLANNED_POWER_ENTITY)
+    except Exception:  # noqa: BLE001 -- not there: a home-battery-only site
+        return FLEET_PLANNED_POWER_ENTITY
+    return HOME_PLANNED_POWER_ENTITY
 
 
 def _find_delivery_limits(**kwargs) -> list[dict]:
