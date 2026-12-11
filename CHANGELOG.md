@@ -18,6 +18,12 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - "Where the plan's cost comes from": the bar labels round when the bars are narrow, so they never run into each other.
 - Internal: tests 1020 -> 1020 (presentation only).
 - Install shapes (#2394): every install's Forecaster and Solver charts (test box, reference household, Mark Purcell's install); the plan and dispatch are unchanged.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.1) at 1f256530** (`release/0.133.1`, installed untagged through Home Assistant's marketplace by branch and restarted at 10:39 AEST, 11 Dec; read through 10:41).
+  - 127 of the 131 Nimbus entities carrying a version read 0.133.1; the other four are the daily reports. Plan `optimal` (solved 10:40). All 65 Solver numbers present and unchanged from a read before the install. No Nimbus integration entity unavailable (the two unavailable entities with "nimbus" in their name are BaaBaa's test sensors). No Nimbus ERROR in the log and no Nimbus repair; the warnings since the restart are the usual long-term-statistics sanity warning, the flex telemetry clamp and the first solve's time-limited phase, none from this release's code.
+  - The served `nimbus-chart-card.js` is this release's (it carries the fill-the-slot and resize changes).
+  - Layout checked in a page running this card with the reference household's data, at 1700, 1505 and 1249 px wide: every chart card in the Solver tab's performance row equals its slot (504 of 504 px), nothing is drawn outside any card, the rings are whole and the bar labels do not touch.
+  - Not looked at on screen by the household on devhub.
+- Consumer check: no entity ids, names, attributes or card options change. Only how the chart card lays itself out inside its dashboard slot.
 
 ## [0.133.0] - 2026-12-10
 
