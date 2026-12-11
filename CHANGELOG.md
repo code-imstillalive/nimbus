@@ -8,6 +8,17 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.133.1] - 2026-12-11
+
+**Chart cards line up and stay inside their box.**
+
+- **Every Nimbus chart card fills the space the dashboard gives it.** Cards in a row now end at the same height, the chart fills what is left, and nothing is drawn outside a card. Before, each card sized itself to its own content, so cards in one row ended at different heights and a card with many numbers ran into the next one (the Solver tab's "At a glance", "Score by day" and "Where the plan's cost comes from", seen at a 1505 px window).
+- Header numbers shrink with the card's width, and a long name is cut short instead of spilling.
+- "At a glance": the rings are sized to fit the card, with the legend beside them when there is room and above them when not, redone whenever the window changes size.
+- "Where the plan's cost comes from": the bar labels round when the bars are narrow, so they never run into each other.
+- Internal: tests 1020 -> 1020 (presentation only).
+- Install shapes (#2394): every install's Forecaster and Solver charts (test box, reference household, Mark Purcell's install); the plan and dispatch are unchanged.
+
 ## [0.133.0] - 2026-12-10
 
 **Nimbus draws its own charts: nothing to install from HACS for the Forecaster or Solver tabs.**
@@ -19,6 +30,12 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - To get the new Solver tab, press the Nimbus tabs card's button: it adds the updated tab beside yours. A saved tab keeps working if apexcharts-card stays installed; Nimbus itself no longer needs it.
 - Internal: tests 1020 -> 1020 (the new checks are named parts of the existing forecast card and Solver tab tests).
 - Install shapes (#2394): every install's Forecaster and Solver charts (test box, reference household, Mark Purcell's install); seen live on the test box only. The plan and dispatch are unchanged.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.1) at 1b93b8c8** (`release/0.133.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 16:54 AEST, 10 Dec; read through 16:56).
+  - 127 of the 131 Nimbus entities carrying a version read 0.133.0; the other four are the daily reports. Plan `optimal` (solved 16:55). All 65 Solver numbers present and unchanged from a read before the install (16:53). No Nimbus integration entity unavailable (the two unavailable entities with "nimbus" in their name are BaaBaa's test sensors). No Nimbus ERROR in the log, no Nimbus repair.
+  - The served `nimbus-chart-card.js` is this release's (it works on a copy of the frozen card config); `echarts.min.js` is served (1,121,883 bytes).
+  - On screen (the household, on devhub, 10 Dec, the same card code as this release): the Forecaster's charts draw, temperature and humidity history held up to now; every Solver chart draws after adding the updated Solver tab with the Nimbus tabs card; the prices chart is correct; the house battery's state of charge is shaded ("shading is there now").
+  - Not exercised on devhub: a single-battery Solver chart (devhub has two batteries); it was checked against the reference household's recorded data beside apexcharts-card.
+- Consumer check: no entity ids or names change. New card type `custom:nimbus-chart-card` and a served `echarts.min.js`. The Forecaster card now renders through `nimbus-chart-card`; a Solver tab saved before this release keeps its `custom:apexcharts-card` charts until the updated tab is added with the Nimbus tabs card.
 
 ## [0.132.0] - 2026-12-09
 

@@ -225,6 +225,16 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.133.1",
+        "11 Dec 2026",
+        (
+            (
+                "Chart cards line up: each fills its space on the dashboard, and "
+                "nothing is drawn outside a card at any window width."
+            ),
+        ),
+    ),
+    (
         "0.133.0",
         "10 Dec 2026",
         (
