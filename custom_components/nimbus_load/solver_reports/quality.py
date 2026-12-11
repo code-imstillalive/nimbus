@@ -1829,6 +1829,9 @@ def _home_planned_power_entity() -> str:
     try:
         solver_shared.ha_get(HOME_PLANNED_POWER_ENTITY)
     except Exception:  # noqa: BLE001 -- not there: a home-battery-only site
+        solver_shared._LOGGER.debug(
+            "Nimbus quality: no per-battery planned power; using the plan sensor"
+        )
         return FLEET_PLANNED_POWER_ENTITY
     return HOME_PLANNED_POWER_ENTITY
 
