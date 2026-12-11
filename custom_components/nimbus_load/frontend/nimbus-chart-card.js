@@ -182,18 +182,18 @@ class NimbusChartCard extends HTMLElement {
     const h = ncNum((((c.apex_config || {}).chart) || {}).height) || 300;
     this.shadowRoot.innerHTML =
       "<style>" +
-      ":host{display:block}" +
-      "ha-card{height:100%;box-sizing:border-box;overflow:hidden;display:flex;flex-direction:column;padding:0 0 8px}" +
+      ":host{display:block;height:100%}" +
+      "ha-card{height:100%;box-sizing:border-box;overflow:hidden;display:flex;flex-direction:column;padding:0 0 8px;container-type:inline-size}" +
       "#header{padding:12px 16px 2px}" +
       "#header__title{font-size:var(--ha-card-header-font-size,20px);line-height:1.3;color:var(--secondary-text-color);font-weight:500;margin:0 0 6px}" +
-      "#header__states{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 22px}" +
+      "#header__states{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px clamp(10px,4cqw,22px)}" +
       ".st{display:flex;flex-direction:column;min-width:0}" +
-      ".st .v{font-size:28px;font-weight:500;line-height:1.1;white-space:nowrap}" +
-      ".st .v small{font-size:15px;font-weight:400;opacity:.85;margin-left:1px}" +
-      ".st .n{font-size:13px;color:var(--primary-text-color);opacity:.9;white-space:nowrap}" +
+      ".st .v{font-size:clamp(17px,7cqw,28px);font-weight:500;line-height:1.1;white-space:nowrap}" +
+      ".st .v small{font-size:.55em;font-weight:400;opacity:.85;margin-left:1px}" +
+      ".st .n{font-size:clamp(11px,3.4cqw,13px);color:var(--primary-text-color);opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
       "#graph-wrapper{flex:1 1 auto;display:flex;flex-direction:column;min-height:0}" +
       ".sub{margin:4px 16px 0;color:var(--secondary-text-color);font-size:12px;line-height:1.4}" +
-      "#graph{width:100%;height:" + h + "px;flex:1 1 auto}" +
+      "#graph{width:100%;height:" + h + "px;flex:1 1 auto;min-height:120px}" +
       ".lg{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 14px;padding:4px 14px 0;font-size:12.5px;color:var(--primary-text-color)}" +
       ".lg span{cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}" +
       ".lg span.off{opacity:.35}" +
@@ -231,7 +231,12 @@ class NimbusChartCard extends HTMLElement {
       const el = this.shadowRoot.getElementById("graph");
       if (!this._ec) {
         this._ec = echarts.init(el, null, { renderer: "canvas" });
-        this._ro = new ResizeObserver(() => this._ec && this._ec.resize());
+        this._ro = new ResizeObserver(() => {
+          if (!this._ec) return;
+          this._ec.resize();
+          // ring and breakdown layouts are computed from the size: redo them
+          if (this._last) this._ec.setOption(this._option(...this._last), { notMerge: true, lazyUpdate: true });
+        });
         this._ro.observe(el);
       }
       await this._refresh();
@@ -395,6 +400,7 @@ class NimbusChartCard extends HTMLElement {
       }
       this._header(list);
       this._legend(list);
+      this._last = [list, win];
       this._ec.setOption(this._option(list, win), { notMerge: true, lazyUpdate: true });
     } catch (err) {
       console.warn("nimbus-chart-card:", err);
@@ -481,15 +487,26 @@ class NimbusChartCard extends HTMLElement {
         const lo = ncNum(x.s.min) ?? 0, hi = ncNum(x.s.max) ?? 100;
         return x.value === null ? 0 : Math.max(0, Math.min(100, ((x.value - lo) / (hi - lo)) * 100));
       });
-      const right = ((apex.legend || {}).position || "right") === "right" && (apex.legend || {}).show !== false;
+      const want = (apex.legend || {}).show !== false;
+      const W = this._ec ? this._ec.getWidth() : 400, H = this._ec ? this._ec.getHeight() : 280;
+      const labels = drawn.map((x) => x.s.name + ":  " + x.text + (x.unit ? " " + x.unit : " %"));
+      const fs = 13, rowH = 22, legW = want ? Math.max(...labels.map((l) => l.length)) * fs * 0.56 + 26 : 0;
+      // legend beside the rings only when the rings stay at least as big as with it on top
+      const besideR = (Math.min(W - legW - 24, H - 16)) / 2;
+      const aboveR = (Math.min(W - 16, H - drawn.length * rowH - 20)) / 2;
+      const beside = want && besideR >= aboveR;
+      const R = Math.max(30, beside ? besideR : want ? aboveR : Math.min(W - 16, H - 16) / 2);
+      const cx = beside ? 8 + (W - legW - 16) / 2 : W / 2;
+      const cy = beside || !want ? H / 2 : drawn.length * rowH + 12 + (H - drawn.length * rowH - 12) / 2;
+      const bw = Math.max(6, Math.min(16, R * 0.11));
       return { ...base, tooltip: { trigger: "item", formatter: (p) => drawn[p.dataIndex].s.name + ": " + drawn[p.dataIndex].text },
-        graphic: right ? drawn.map((x, i) => ({ type: "group", right: 16, top: 12 + i * 24, children: [
+        graphic: want ? drawn.map((x, i) => ({ type: "group", ...(beside ? { right: 12 } : { left: Math.max(8, (W - legW) / 2) }), top: 8 + i * rowH, children: [
           { type: "circle", shape: { cx: 0, cy: 8, r: 6 }, style: { fill: x.color } },
-          { type: "text", left: 12, top: 0, style: { text: x.s.name + ":  " + x.text + (x.unit ? " " + x.unit : " %"), fill: col.ink, font: "13px Roboto, sans-serif" } }] })) : [],
-        polar: { radius: ["28%", "90%"], center: [right ? "36%" : "50%", "52%"] },
+          { type: "text", left: 12, top: 0, style: { text: labels[i], fill: col.ink, font: fs + "px Roboto, sans-serif" } }] })) : [],
+        polar: { radius: [R * 0.3, R], center: [cx, cy] },
         angleAxis: { max: 100, startAngle: 90, show: false },
         radiusAxis: { type: "category", data: drawn.map((x) => x.s.name), inverse: true, show: false },
-        series: [{ type: "bar", coordinateSystem: "polar", roundCap: true, barWidth: 16, showBackground: true,
+        series: [{ type: "bar", coordinateSystem: "polar", roundCap: true, barWidth: bw, showBackground: true,
           backgroundStyle: { color: "rgba(127,127,127,.15)" }, data: pct.map((v, i) => ({ value: v, itemStyle: { color: drawn[i].color } })) }] };
     }
     // axes: one per configured yaxis (by id), several on a side sit side by side
@@ -565,7 +582,19 @@ class NimbusChartCard extends HTMLElement {
         o.data = [o.data.length ? o.data[o.data.length - 1][1] : null];
         o.barMaxWidth = 80;
         o.barGap = "18%";
-        if (o.label) { const f = o.label.formatter; o.label.formatter = (p) => f({ value: [0, p.value] }); }
+        if (o.label) {
+          const f = o.label.formatter;
+          const slot = (this._ec ? this._ec.getWidth() - 90 : 300) / Math.max(1, series.length);
+          // narrow bars: whole dollars past 10, so neighbouring labels never touch
+          const tight = slot < 62;
+          o.label.fontSize = tight ? 10 : 11;
+          o.label.formatter = (p) => {
+            const v = p.value;
+            if (!tight || v === null) return f({ value: [0, v] });
+            if (Math.abs(v) < 10) return String(f({ value: [0, Math.round(v * 10) / 10] })).replace(/(\.\d)0(?=\D*$)/, "$1");
+            return String(f({ value: [0, Math.round(v)] })).replace(/\.0+(?=\D*$)/, "");
+          };
+        }
       }
     }
     const bars = series.some((o) => o.type === "bar");
