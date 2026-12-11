@@ -2399,12 +2399,15 @@ def _archived_quality_records() -> dict:
     has already loaded it by the time a report publishes (the first capture
     after a start loads the store).
     """
+    merged: dict = {}
     for name, module in list(sys.modules.items()):
         if name.endswith("quality_history_store"):
             reader = getattr(module, "cached_records", None)
             if callable(reader):
-                return reader()
-    return {}
+                records = reader()
+                if isinstance(records, dict):
+                    merged.update(records)
+    return merged
 
 
 def _refill_history_from_archive(history: dict, day_key: str) -> list[str]:
