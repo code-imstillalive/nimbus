@@ -16,6 +16,15 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **Every row of the plan says why.** Each row of the plan's `forecast` carries a `reason` code: `p2p_block`, `sell_now`, `charge_to_sell_later` (a later sale pays for the grid charge), `charge_for_later_need` (no later sale does), `curtailing`, `solar_charge`, `solar_export`, `battery_covers_house`, `hold`, `grid_covers_house` or `idle`. The plan sensor also has `reason_now_code` and `reason_now`, the same for now in words. Until now the reasons were written only by the dispatch card, for now only, so an automation or the diagnostics couldn't read them (Mark Purcell's audit of the golden rules, rule 12). It describes the plan and changes nothing it does.
 - Internal: tests 1020 -> 1020 (named parts added to existing tests).
 - Install shapes (#2394): every install with a learned load forecast (test box, reference household, Mark Purcell's install, testers); a load marked "Part of" a signal is taken out of it. The plan rows' reasons touch every install and change no plan value.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.1) at fc88da3c** (`release/0.136.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 09:12 AEST, 13 Dec; read through 09:17).
+  - 127 of the 131 Nimbus entities carrying a version read 0.136.0; the other four are the daily reports. Plan `optimal`. All 65 Solver numbers present and unchanged since 08:30. No Nimbus integration entity unavailable (the two with "nimbus" in their name are BaaBaa's test sensors). No Nimbus ERROR and no Nimbus repair.
+  - Every one of the plan's 202 rows carries a `reason`; `reason_now` read "Charging from the grid at 10.6c/kWh (42.0 kW) to sell later for up to 61.9c/kWh."
+  - The load learner filled its history in the background within about 3 minutes of the restart, staggered by subentry (13 forecasts at 09:15, all 18 eligible by 09:17), each publishing `pattern: on` with a summary of about 1 KB; the 17 forecasts it leaves alone (weather, battery, grid, fixed schedules) publish none.
+  - Warnings since the restart: the test box's known stochastic note and flex telemetry clamp, and one residual-drift warning on the pool pump circuit (its one-step error 0.371 against a usual 0.047 kW). The pool pump runs on a fixed daytime schedule, so a switch-on is the likely cause; not ruled out that the learner moved its first step.
+  - The learner's accuracy was measured offline on the reference household's history (see the line above), not on devhub, whose loads are copies of production's readings.
+  - Not looked at on screen by the household on devhub.
+- Consumer check: each learned load forecast gains a `pattern` attribute (kept out of the recorder); the plan gains `reason` on every row and `reason_now_code` / `reason_now`. No entity ids, names or settings change. A load marked "Part of" a signal now changes that signal's forecast (it was display only).
+
 
 ## [0.135.0] - 2026-12-12
 
