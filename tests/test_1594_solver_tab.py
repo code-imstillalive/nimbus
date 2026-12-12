@@ -199,6 +199,20 @@ def test_the_sliders_are_sliders():
     soc = js[js.index('name: "Solver SoC % (proposed)"') :][:400]
     assert "(p.hours || 0) * 3600000, p.soc_pct" in soc
 
+    # test_a_day_whose_regret_cannot_be_read_is_drawn_grey (Forgejo
+    # nimbus-issues #34): the Score by day chart drew every day's regret
+    # bare, including a day the meter disagreed with by 30 kWh.
+    chart = solver_tab._score_chart()
+    regret = [s for s in chart["series"] if s["name"].startswith("Regret")]
+    assert [s["name"] for s in regret] == ["Regret", "Regret, not reliable"]
+    good, bad = regret
+    assert good["color"] != bad["color"]
+    for s in regret:
+        assert "h[d].regret_dollars" in s["data_generator"]
+        assert "'smof?'.includes(h[d].r || 'y')" in s["data_generator"]
+    assert "filter(d => !bad(d))" in good["data_generator"]
+    assert "filter(d => bad(d))" in bad["data_generator"]
+
 
 def _row(title_or_header: str) -> list[dict]:
     """The sections from the one whose first card is `title_or_header` to
