@@ -8,6 +8,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **Every row of the plan says why.** Each row of the plan's `forecast` carries a `reason` code: `p2p_block`, `sell_now`, `charge_to_sell_later` (a later sale pays for the grid charge), `charge_for_later_need` (no later sale does), `curtailing`, `solar_charge`, `solar_export`, `battery_covers_house`, `hold`, `grid_covers_house` or `idle`. The plan sensor also has `reason_now_code` and `reason_now`, the same for now in words. Until now the reasons were written only by the dispatch card, for now only, so an automation or the diagnostics couldn't read them (Mark Purcell's audit of the golden rules, rule 12). It describes the plan and changes nothing it does.
+
 ## [0.135.0] - 2026-12-12
 
 **A small spike before a P2P block can sell what the evening won't use; four fixes.**
