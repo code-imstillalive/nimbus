@@ -198,5 +198,82 @@ def test_weather_domain_entity_not_in_response_returns_empty(caplog):
     hass.services.async_call = AsyncMock(return_value={})
     assert asyncio.run(other._async_fetch_temperature_forecast()) == []
 
+    # -- #269 mitigation B: warn on state-change, not just the first-ever tick ---
 
-# -- #269 mitigation B: warn on state-change, not just the first-ever tick ---
+    # test_one_outage_warns_once_for_every_load_reading_the_entity (Forgejo
+    # nimbus-issues #33: four loads logged the same warning in 0.6 s)
+    hass = MagicMock()
+    hass.data = {}
+    hass.services.async_call = AsyncMock(return_value={"weather.bom": {"forecast": []}})
+    loads = []
+    for _ in range(4):
+        c = _make_bare_coordinator()
+        c.entry = MagicMock(options={CONF_TEMPERATURE_FORECAST_SENSOR: "weather.bom"})
+        c.hass = hass
+        loads.append(c)
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        for c in loads:  # first cycle: every load is given one more cycle
+            asyncio.run(c._async_fetch_temperature_forecast())
+        assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+        for c in loads:  # second cycle: one warning for the entity
+            asyncio.run(c._async_fetch_temperature_forecast())
+    assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 1
+    hass.services.async_call = AsyncMock(
+        return_value={
+            "weather.bom": {
+                "forecast": [
+                    {"datetime": "2099-01-01T10:00:00+00:00", "temperature": 18.0}
+                ]
+            }
+        }
+    )
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        for c in loads:
+            asyncio.run(c._async_fetch_temperature_forecast())
+    assert len([r for r in caplog.records if "recovered" in r.getMessage()]) == 1
+
+    # test_the_last_good_forecast_outlives_a_restart (Forgejo nimbus-issues #33)
+    from custom_components.nimbus_load import temp_forecast_store as tfs
+
+    class _Disk:
+        saved = None
+
+        def async_delay_save(self, data_func, _delay):
+            _Disk.saved = data_func()
+
+        async def async_load(self):
+            return _Disk.saved
+
+    original = tfs._store
+    tfs._store = lambda _hass, _data: _Disk()
+    try:
+        hass = MagicMock()
+        hass.data = {}
+        hass.services.async_call = AsyncMock(
+            return_value={
+                "weather.bom": {
+                    "forecast": [
+                        {"datetime": "2000-01-01T10:00:00+00:00", "temperature": 9.0},
+                        {"datetime": "2099-01-01T10:00:00+00:00", "temperature": 17.5},
+                    ]
+                }
+            }
+        )
+        c = _make_bare_coordinator()
+        c.entry = MagicMock(options={CONF_TEMPERATURE_FORECAST_SENSOR: "weather.bom"})
+        c.hass = hass
+        asyncio.run(c._async_fetch_temperature_forecast())
+        assert _Disk.saved and len(_Disk.saved["weather.bom"]) == 2
+
+        restarted = MagicMock()
+        restarted.data = {}  # a new start: nothing in memory
+        restarted.services.async_call = AsyncMock(side_effect=RuntimeError("403"))
+        c2 = _make_bare_coordinator()
+        c2.entry = c.entry
+        c2.hass = restarted
+        got = asyncio.run(c2._async_fetch_temperature_forecast())
+        assert [t for _, t in got] == [17.5]  # the past hour is never served
+    finally:
+        tfs._store = original
