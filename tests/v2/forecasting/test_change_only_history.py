@@ -322,7 +322,7 @@ def test_training_fetch_marks_unavailable_and_unknown_as_gaps(caplog):
     for k in range(8):  # charging at 10 kW for the last two hours
         charger[origin - step * (k + 1)] = 10.0
     total = {k: v + charger[k] for k, v in past.items()}
-    with_sub, info2 = P.adapt_forecast(
+    with_sub, _info2 = P.adapt_forecast(
         base, stamps, total, _profile, sub_meters={"charger": charger}
     )
     # The running charge carries on for about the two hours a typical one has

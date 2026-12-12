@@ -2139,9 +2139,19 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 )
                 self._pattern_state = "empty"
 
-        self.entry.async_create_background_task(
-            self.hass, fill(), f"nimbus pattern fill {self.subentry.subentry_id}"
-        )
+        coro = fill()
+        try:
+            self.entry.async_create_background_task(
+                self.hass, coro, f"nimbus pattern fill {self.subentry.subentry_id}"
+            )
+        except Exception:
+            coro.close()
+            _LOGGER.debug(
+                "%s: pattern history fill not started",
+                self.subentry.title,
+                exc_info=True,
+            )
+            self._pattern_state = "empty"
 
     async def _async_pattern_extend(self, quarter: datetime) -> None:
         """Add the quarter hours completed since the last call to each
@@ -2244,27 +2254,29 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "%s: pattern adjustment skipped", self.subentry.title, exc_info=True
                 )
                 self._pattern_cache = (quarter, [], {"pattern": "error"})
-        _, deltas, _ = self._pattern_cache
+        cached = self._pattern_cache
+        deltas = cached[1] if cached is not None else []
         if not deltas:
             return result
 
         # Reused between quarter hours: step i keeps its own change; a longer
         # forecast keeps the last one's.
-        def shift(values: list[float] | None) -> list[float] | None:
-            if values is None:
-                return None
+        def shifted(values: list[float]) -> list[float]:
             out = []
             for i, v in enumerate(values):
-                d = deltas[min(i, len(deltas) - 1)]
-                w = v + d
+                w = v + deltas[min(i, len(deltas) - 1)]
                 out.append(w if self._allow_negative else max(0.0, w))
             return out
 
         return dataclasses.replace(
             result,
-            values=shift(preds),
-            model_lower=shift(result.model_lower),
-            model_upper=shift(result.model_upper),
+            values=shifted(preds),
+            model_lower=(
+                None if result.model_lower is None else shifted(result.model_lower)
+            ),
+            model_upper=(
+                None if result.model_upper is None else shifted(result.model_upper)
+            ),
         )
 
     # -- coordinator tick (cheap: inference only) ------------------------------
