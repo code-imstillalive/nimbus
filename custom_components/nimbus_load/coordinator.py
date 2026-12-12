@@ -15,6 +15,8 @@ never directly on the event loop.
 
 from __future__ import annotations
 
+import asyncio
+import dataclasses
 import hashlib
 import json
 import logging
@@ -54,6 +56,7 @@ from .const import (
     CONF_OCCUPANCY_ENTITY,
     CONF_OCCUPANCY_ON_MEANS_AWAY,
     CONF_OCCUPANCY_RETURN,
+    CONF_PART_OF,
     CONF_RETRAIN_HOUR_LOCAL,
     CONF_RUN_HOLD_HOURS,
     CONF_RUN_HOLD_LEARNED_WHEN_OFF,
@@ -96,6 +99,7 @@ from .const import (
     UPDATE_INTERVAL_MINUTES,
 )
 from .ml import occupancy as occupancy_model
+from .ml import pattern as load_pattern
 from .ml.features import FEATURE_NAMES
 from .ml.model import (
     DEFAULT_RUN_HOURS,
@@ -268,6 +272,16 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
         )
         self._residuals: list[float] = []
+        # The pattern learner's own history (ml/pattern.py): the load's
+        # 15-minute means up to _pattern_grid_end (UTC quarter hours), the
+        # last raw reading before it (it carries into the next quarter),
+        # whether the first fill has run, and the last adjustment, reused
+        # until the next quarter hour.
+        self._pattern_grids: dict[str, dict[datetime, float]] = {}
+        self._pattern_grid_end: datetime | None = None
+        self._pattern_tails: dict[str, tuple[datetime, float] | None] = {}
+        self._pattern_state = "empty"  # empty / filling / ready
+        self._pattern_cache: tuple[datetime, list[float], dict] | None = None
         # Alert-fatigue guardrail for the anomaly layer's residual-drift
         # check (2026-08-25) -- log once when drift STARTS, not every
         # single tick while it remains ongoing. Reset to False the
@@ -2050,6 +2064,202 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
             self._residual_drift_flagged = True
 
+    @property
+    def _pattern_eligible(self) -> bool:
+        """Whether the pattern learner adjusts this forecast: a learned
+        forecast of household usage. Not a fixed rule, a weather signal, or
+        the battery, grid or solar reading the hub uses as a feature."""
+        if self._mode == "deterministic" or self._expected_load_kw is not None:
+            return False
+        if self._signal_role != SIGNAL_ROLE_OTHER:
+            return False
+        options = self.entry.options
+        for key in (CONF_BATTERY_SENSOR, CONF_GRID_SENSOR, CONF_SOLAR_SENSOR):
+            if options.get(key) and options.get(key) == self._load_sensor:
+                return False
+        return True
+
+    @property
+    def _pattern_sub_meters(self) -> list[str]:
+        """The sensors of the loads marked "part of" this one (nimbus #2293),
+        such as a car charger inside a whole-house total. The learner takes
+        them out of the total and forecasts them as their own part."""
+        own = self.subentry.subentry_id
+        subs = getattr(self.entry, "subentries", None) or {}
+        out = []
+        for sub in subs.values():
+            data = getattr(sub, "data", None) or {}
+            if data.get(CONF_PART_OF) == own and data.get(CONF_LOAD_SENSOR):
+                out.append(data[CONF_LOAD_SENSOR])
+        return sorted(out)
+
+    def _pattern_sensors(self) -> list[str]:
+        return [self._load_sensor, *self._pattern_sub_meters]
+
+    def _pattern_start_fill(self) -> None:
+        """Start the first fill of the learner's history in the background,
+        staggered by subentry, so a restart is never held up by it and the
+        subentries don't all read the recorder at once."""
+        if self._pattern_state != "empty":
+            return
+        self._pattern_state = "filling"
+        delay = 30 + 7 * (self._retrain_minute % 20)
+
+        async def fill() -> None:
+            try:
+                await asyncio.sleep(delay)
+                end = dt_util.utcnow()
+                end = end.replace(
+                    minute=end.minute - end.minute % 15, second=0, microsecond=0
+                )
+                start = end - timedelta(days=load_pattern.HISTORY_DAYS)
+                grids: dict[str, dict[datetime, float]] = {}
+                tails: dict[str, tuple[datetime, float] | None] = {}
+                for sensor in self._pattern_sensors():
+                    events = await self._async_fetch_change_only_history(
+                        sensor,
+                        start,
+                        end,
+                        convert_power=self._convert_power_for_target,
+                    )
+                    grids[sensor] = await self.hass.async_add_executor_job(
+                        load_pattern.grid_means, events, start, end
+                    )
+                    tails[sensor] = _last_before(events, end)
+                self._pattern_grids = grids
+                self._pattern_tails = tails
+                self._pattern_grid_end = end
+                self._pattern_state = "ready"
+                self._pattern_cache = None
+            except Exception:
+                _LOGGER.debug(
+                    "%s: pattern history fill failed",
+                    self.subentry.title,
+                    exc_info=True,
+                )
+                self._pattern_state = "empty"
+
+        self.entry.async_create_background_task(
+            self.hass, fill(), f"nimbus pattern fill {self.subentry.subentry_id}"
+        )
+
+    async def _async_pattern_extend(self, quarter: datetime) -> None:
+        """Add the quarter hours completed since the last call to each
+        sensor's 15-minute means. The fetch overlaps the last one by two
+        minutes, so a change the recorder committed late is not lost. A
+        sub-meter added since the fill starts a new fill."""
+        end0 = self._pattern_grid_end
+        if end0 is None or quarter <= end0:
+            return
+        if set(self._pattern_sensors()) != set(self._pattern_grids):
+            self._pattern_state = "empty"
+            self._pattern_start_fill()
+            return
+        updates: dict[str, tuple[dict[datetime, float], tuple | None]] = {}
+        for sensor in self._pattern_sensors():
+            new = await self._async_fetch_recorder_history(
+                sensor,
+                end0 - timedelta(minutes=2),
+                quarter,
+                convert_power=self._convert_power_for_target,
+                gap_markers=True,
+            )
+            events = sorted({e[0]: e for e in new if e[0] >= end0}.values())
+            tail = self._pattern_tails.get(sensor)
+            if tail is not None:
+                events.insert(0, (end0, tail[1]))
+            grid = await self.hass.async_add_executor_job(
+                load_pattern.grid_means, events, end0, quarter
+            )
+            updates[sensor] = (grid, _last_before(events, quarter))
+        if self._pattern_grid_end != end0:
+            return  # a fill replaced the history meanwhile
+        cutoff = quarter - timedelta(days=load_pattern.HISTORY_DAYS + 1)
+        for sensor, (grid, tail) in updates.items():
+            store = self._pattern_grids.setdefault(sensor, {})
+            store.update(grid)
+            for k in [k for k in store if k < cutoff]:
+                del store[k]
+            if tail is not None:
+                self._pattern_tails[sensor] = tail
+        self._pattern_grid_end = quarter
+
+    async def _async_pattern_adjust(
+        self,
+        timestamps: list[datetime],
+        result: PredictionResult,
+        now_utc: datetime,
+    ) -> PredictionResult:
+        """The forecast adjusted by the house's recent usage
+        (ml/pattern.py), with the model's band moved by the same amount.
+        Recomputed once per quarter hour; between, the last adjustment is
+        reused by position. Never raises: on any error the model's own
+        forecast is returned."""
+        preds = list(result.values)
+        if self._pattern_state != "ready":
+            self._pattern_start_fill()
+            return result
+        quarter = now_utc.replace(
+            minute=now_utc.minute - now_utc.minute % 15, second=0, microsecond=0
+        )
+        cache = self._pattern_cache
+        if cache is None or cache[0] != quarter:
+            try:
+                await self._async_pattern_extend(quarter)
+                lookup = getattr(self._trained, "seasonal_lookup", {}) or {}
+
+                def profile(ts: datetime) -> float | None:
+                    local = dt_util.as_local(ts)
+                    return lookup.get(
+                        (local.weekday(), local.hour, (local.minute // 15) * 15)
+                    )
+
+                series = dict(self._pattern_grids.get(self._load_sensor, {}))
+                subs = {
+                    sensor: dict(self._pattern_grids.get(sensor, {}))
+                    for sensor in self._pattern_sub_meters
+                }
+                stamps = [dt_util.as_utc(t) for t in timestamps]
+
+                def job() -> tuple[list[float], dict]:
+                    return load_pattern.adapt_forecast(
+                        preds, stamps, series, profile, sub_meters=subs or None
+                    )
+
+                adjusted, info = await self.hass.async_add_executor_job(job)
+                deltas = [a - b for a, b in zip(adjusted, preds, strict=True)]
+                # "now" (off the quarter hour) takes the first step's change.
+                if len(deltas) > 1:
+                    deltas[0] = deltas[1]
+                self._pattern_cache = (quarter, deltas, info)
+            except Exception:
+                _LOGGER.debug(
+                    "%s: pattern adjustment skipped", self.subentry.title, exc_info=True
+                )
+                self._pattern_cache = (quarter, [], {"pattern": "error"})
+        _, deltas, _ = self._pattern_cache
+        if not deltas:
+            return result
+
+        # Reused between quarter hours: step i keeps its own change; a longer
+        # forecast keeps the last one's.
+        def shift(values: list[float] | None) -> list[float] | None:
+            if values is None:
+                return None
+            out = []
+            for i, v in enumerate(values):
+                d = deltas[min(i, len(deltas) - 1)]
+                w = v + d
+                out.append(w if self._allow_negative else max(0.0, w))
+            return out
+
+        return dataclasses.replace(
+            result,
+            values=shift(preds),
+            model_lower=shift(result.model_lower),
+            model_upper=shift(result.model_upper),
+        )
+
     # -- coordinator tick (cheap: inference only) ------------------------------
 
     async def _async_update_data(self) -> dict[str, Any]:
@@ -2244,6 +2454,9 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _predict_now_then_clock, _predict, len(timestamps)
         )
         preds = result.values
+        if self._pattern_eligible:
+            result = await self._async_pattern_adjust(timestamps, result, now_utc)
+            preds = result.values
         # nimbus #1847: away times take the away profile.
         preds, away = self._occupancy_adjust(timestamps, preds)
         has_model_bounds = (
@@ -2352,6 +2565,10 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "training_span_days": getattr(self._trained, "training_span_days", 0.0),
             # nimbus #2129: the runs a bursty load was learned to make.
             "run_profile": _run_profile_attr(self._trained),
+            # What the pattern learner did (ml/pattern.py).
+            "pattern": self._pattern_cache[2]
+            if self._pattern_cache
+            else {"pattern": self._pattern_state},
             "residual_drift_status": asdict(self._residual_drift_status),
             # nimbus issue #373 (Mark Purcell, codebase review): operator-
             # visible signal that this is an older-schema model being
@@ -2509,6 +2726,18 @@ def _predict_now_then_clock(
             model_upper=list(head.model_upper) + list(tail.model_upper),
         )
     return PredictionResult(values=values)
+
+
+def _last_before(
+    events: list[tuple[datetime, float]], t: datetime
+) -> tuple[datetime, float] | None:
+    """The last event before `t` (events sorted by time), or None."""
+    last = None
+    for e in events:
+        if e[0] >= t:
+            break
+        last = e
+    return last
 
 
 def _model_age_days(trained_at: datetime | None) -> float | None:

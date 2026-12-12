@@ -196,6 +196,141 @@ def test_training_fetch_marks_unavailable_and_unknown_as_gaps(caplog):
     assert [t for t, _ in ev] == [START, down, down + timedelta(hours=4)]
     assert math.isnan(ev[1][1])
 
+    # test_the_pattern_learner_moves_the_forecast_and_its_band (13 Dec 2026:
+    # the house forecast learns its recent usage, ml/pattern.py). The
+    # adjustment is computed once per quarter hour and reused by position;
+    # a failure is cached for the quarter; the band moves with the value.
+    from custom_components.nimbus_load.ml.model import PredictionResult
+
+    class _Coord(NimbusCoordinator):
+        _allow_negative = False
+        _load_sensor = "sensor.x"
+        _convert_power_for_target = False
+
+    coord = _bare()
+    coord.__class__ = _Coord
+
+    async def _job(func, *args):
+        return func(*args)
+
+    coord.hass.async_add_executor_job = AsyncMock(side_effect=_job)
+    coord._trained = MagicMock()
+    coord._trained.seasonal_lookup = {}
+    q = datetime(2026, 12, 13, 1, 0, tzinfo=UTC)
+    coord._pattern_state = "ready"
+    coord._pattern_grids = {"sensor.x": {q - timedelta(minutes=15): 2.0}}
+    coord.entry.subentries = {}
+    coord._pattern_grid_end = q
+    coord._pattern_tails = {"sensor.x": (q - timedelta(minutes=5), 2.0)}
+    coord._pattern_cache = None
+    _states([])
+    calls = []
+
+    def _adapt(base, stamps, series, profile, **_kw):
+        calls.append(stamps[0])
+        return [b + 1.0 for b in base], {"pattern": "on"}
+
+    real_adapt = coordinator_module.load_pattern.adapt_forecast
+    coordinator_module.load_pattern.adapt_forecast = _adapt
+    try:
+        stamps = [q + timedelta(minutes=3)] + [
+            q + timedelta(minutes=15 * k) for k in range(1, 4)
+        ]
+        res = PredictionResult(
+            values=[1.0, 1.0, 1.0, 1.0],
+            model_lower=[0.5] * 4,
+            model_upper=[1.5] * 4,
+        )
+        out = asyncio.run(
+            coord._async_pattern_adjust(stamps, res, q + timedelta(minutes=3))
+        )
+        assert out.values == [2.0, 2.0, 2.0, 2.0]
+        assert out.model_lower == [1.5] * 4 and out.model_upper == [2.5] * 4
+        # Two minutes later, same quarter: reused, not recomputed.
+        out2 = asyncio.run(
+            coord._async_pattern_adjust(stamps, res, q + timedelta(minutes=5))
+        )
+        assert out2.values == out.values and len(calls) == 1
+
+        def _boom(*a, **k):
+            raise RuntimeError("bad")
+
+        coordinator_module.load_pattern.adapt_forecast = _boom
+        nxt = q + timedelta(minutes=16)
+        out3 = asyncio.run(coord._async_pattern_adjust(stamps, res, nxt))
+        assert out3.values == res.values  # the model's own forecast
+        assert coord._pattern_cache[2] == {"pattern": "error"}
+        coordinator_module.load_pattern.adapt_forecast = _adapt
+        asyncio.run(
+            coord._async_pattern_adjust(stamps, res, nxt + timedelta(minutes=2))
+        )
+        assert len(calls) == 1  # the failed quarter is not retried
+        # Not filled yet: the model's forecast, and the fill starts in the
+        # background (never inline).
+        coord._pattern_state = "empty"
+        coord.subentry.subentry_id = "01ABC"
+        coord.entry.async_create_background_task = MagicMock(
+            side_effect=lambda hass, c, name: c.close()
+        )
+        out4 = asyncio.run(coord._async_pattern_adjust(stamps, res, nxt))
+        assert out4 is res and coord._pattern_state == "filling"
+        assert coord.entry.async_create_background_task.call_count == 1
+    finally:
+        coordinator_module.load_pattern.adapt_forecast = real_adapt
+
+    # test_the_learner_follows_a_new_usage_pattern (13 Dec 2026). Synthetic:
+    # 20 days at 1.3 kW overnight, then three nights at 2.7 kW (guests, heat,
+    # anything). A model still saying 1.3 kW is pulled most of the way up;
+    # nothing at or after the forecast start is read; with too little history
+    # the model's forecast comes back unchanged; and a sub-meter (a car
+    # charger inside the total) that is charging now carries on.
+    from custom_components.nimbus_load.ml import pattern as P
+
+    step = timedelta(minutes=15)
+    origin = datetime(2026, 12, 12, 10, 0, tzinfo=UTC)  # 20:00 at UTC+10
+    first = origin - timedelta(days=23)
+
+    def _night(t):
+        return (t.hour + 10) % 24 < 6  # 00:00-06:00 at UTC+10
+
+    grid = {}
+    t = first
+    while t < origin + timedelta(days=1):
+        hot = t >= origin - timedelta(days=3)
+        grid[t] = (2.7 if hot else 1.3) if _night(t) else 1.8
+        t += step
+    stamps = [origin + step * k for k in range(48)]
+    base = [1.3 if _night(s) else 1.8 for s in stamps]
+
+    def _profile(ts):
+        return 1.3 if _night(ts) else 1.8
+
+    past = {k: v for k, v in grid.items() if k < origin}
+    out, info = P.adapt_forecast(base, stamps, past, _profile)
+    nights = [o for o, s in zip(out, stamps, strict=True) if _night(s)]
+    assert info["pattern"] == "on"
+    assert sum(nights) / len(nights) > 2.2  # 1.3 from the model alone
+    same, _ = P.adapt_forecast(base, stamps, grid, _profile)  # future values present
+    assert same == out
+    short = {k: v for k, v in past.items() if k >= origin - timedelta(days=1)}
+    assert P.adapt_forecast(base, stamps, short, _profile)[0] == base
+
+    charger = {k: 0.0 for k in past}
+    for d in (3, 6, 9):  # earlier charges lasted four hours
+        for k in range(16):
+            charger[origin - timedelta(days=d) - step * (k + 1)] = 10.0
+    for k in range(8):  # charging at 10 kW for the last two hours
+        charger[origin - step * (k + 1)] = 10.0
+    total = {k: v + charger[k] for k, v in past.items()}
+    with_sub, info2 = P.adapt_forecast(
+        base, stamps, total, _profile, sub_meters={"charger": charger}
+    )
+    # The running charge carries on for about the two hours a typical one has
+    # left, then stops.
+    assert with_sub[6] > base[6] + 5.0
+    assert with_sub[12] < base[12] + 2.0
+    assert len(with_sub) == len(base)
+
     # test_a_failing_retrain_flags_a_stale_model_once
     caplog.clear()
     coord = _bare()
