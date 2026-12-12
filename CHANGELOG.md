@@ -19,6 +19,12 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **Delivery limits compare the home battery with its own plan.** On a site with a battery participant (an EV), the check read the whole fleet's planned power against the home battery's measured power.
 - Internal: tests 1020 -> 1020 (named parts added to existing tests).
 - Install shapes (#2394): the P2P opening credit touches sites with P2P blocks (the reference household; the test box with its test blocks); the weather, training and regret fixes touch every install; the delivery-limits fix only sites with a participant (the test box, a tester's install, Mark Purcell's install).
+- Devhub validation: **confirmed live on devhub (HA 2026.12.1) at b7636c5b** (`release/0.135.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 15:58 AEST, 12 Dec; read through 15:59).
+  - 127 of the 131 Nimbus entities carrying a version read 0.135.0; the other four are the daily reports. Plan `optimal` (solved 15:59:13). All 65 Solver numbers present and unchanged from their history since 15:20. No Nimbus integration entity unavailable (the two unavailable entities with "nimbus" in their name are BaaBaa's test sensors). No Nimbus ERROR in the log and no Nimbus repair; the one Nimbus warning since the restart is the test box's known stochastic note, not from this release's code.
+  - The quality report carries the new regret reason fields. The P2P opening credit cap was not seen acting: it changes the plan only before a block opens with a spike above the evening's price, and none fell in the minutes read.
+  - Not looked at on screen by the household on devhub.
+- Consumer check: the quality report gains `regret_reason` per day and the Score by day chart draws an unreliable day grey; no entity ids, names or settings change. The weather, training and delivery-limits fixes change no published names.
+
 
 ## [0.134.0] - 2026-12-12
 
