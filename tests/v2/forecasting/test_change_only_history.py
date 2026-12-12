@@ -337,12 +337,11 @@ def test_training_fetch_marks_unavailable_and_unknown_as_gaps(caplog):
     # not predictions; their drift is published but not warned about.
     climbing = [0.1] * 10 + [0.5] * 10
 
-    def _drift_coord(mode, expected, sensor, options, role="other"):
+    def _drift_coord(mode, expected, sensor, options):
         class _Coord(NimbusCoordinator):
             _mode = mode
             _expected_load_kw = expected
             _load_sensor = sensor
-            _signal_role = role
 
         coord = _bare(options)
         coord.__class__ = _Coord
@@ -355,11 +354,9 @@ def test_training_fetch_marks_unavailable_and_unknown_as_gaps(caplog):
         ("unscheduled", None, "sensor.house", True),
         ("deterministic", 1.0, "sensor.pool", False),
         ("unscheduled", None, "sensor.batt", False),
-        ("unscheduled", None, "sensor.temp", False),
     ]:
         caplog.clear()
-        role = "temperature" if sensor == "sensor.temp" else "other"
-        coord = _drift_coord(mode, expected, sensor, hub, role)
+        coord = _drift_coord(mode, expected, sensor, hub)
         with caplog.at_level("WARNING"):
             coord._check_residual_drift()
         drift = [

@@ -2068,18 +2068,13 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _drift_warning_applies(self) -> bool:
         """Whether a residual-drift WARNING means anything for this forecast.
         Not for a fixed rule (the household's own setting, not a prediction:
-        a pump drawing other than its configured power is not drift), a weather signal, nor
+        a pump drawing other than its configured power is not drift), nor for
         the battery, grid or solar reading the hub uses as a feature (it
         follows the plan, so its "error" is the plan changing, not the model
         degrading). The drift status is still computed and published for
         both; only the warning is not logged (13 Dec 2026: 73 such warnings
         on the reference household's battery in 18 hours)."""
         if self._mode == "deterministic" or self._expected_load_kw is not None:
-            return False
-        # A weather signal: the plan takes its temperature from the weather
-        # provider; this one's error says the weather turned, not that a
-        # load model broke.
-        if self._signal_role != SIGNAL_ROLE_OTHER:
             return False
         options = self.entry.options
         for key in (CONF_BATTERY_SENSOR, CONF_GRID_SENSOR, CONF_SOLAR_SENSOR):
