@@ -8,7 +8,17 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.135.0] - 2026-12-12
+
+**A small spike before a P2P block can sell what the evening won't use; four fixes.**
+
 - **A small spike before a P2P block can sell what the block won't use.** With P2P blocks, stored energy is credited where the day's first block opens. That credit was paid on every stored kWh, so a spike a few cents above the evening's price lost to it: from a full battery, a 20 c spike before a 5 kW block sold 8.7 kWh and kept 4.6 kWh the block could never use. The opening now credits only what the evening needs from the battery (the blocks, and the house until the last block closes, counted at the load forecast's upper band so an evening that uses more than forecast doesn't leave the block short). So the same spike sells 13.3 kWh, as a clear spike does, and the block is still delivered in full.
+- **Regret says when it can't be read.** Each day carries a reason (stale price, oracle, battery level, meter) when its regret is not reliable, the Score by day chart draws such a day grey, and the history table refills from the 120-day archive after a restart.
+- **The last good weather forecast survives a restart.** During a weather provider outage, a restart kept no forecast; the last good one per weather entity is now saved, and the outage logs one warning and one recovery line, not one per load.
+- **Training leaves out hours with no temperature or humidity reading.** They were trained as 22 C and 50 %; they are now left out, unless that leaves too few hours to train.
+- **Delivery limits compare the home battery with its own plan.** On a site with a battery participant (an EV), the check read the whole fleet's planned power against the home battery's measured power.
+- Internal: tests 1020 -> 1020 (named parts added to existing tests).
+- Install shapes (#2394): the P2P opening credit touches sites with P2P blocks (the reference household; the test box with its test blocks); the weather, training and regret fixes touch every install; the delivery-limits fix only sites with a participant (the test box, a tester's install, Mark Purcell's install).
 
 ## [0.134.0] - 2026-12-12
 
@@ -18,6 +28,12 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **EV charger blueprint: the charging current is set before the charger starts.** Before, it started the charger and then set the current, so a charger that starts at its own last setting (a Wattpilot, up to 22 kW) ran at full power until the new current landed. The current is now set first, and once more just after the start for a charger that ignores a setting sent while it is idle. Re-import the blueprint to get it.
 - Internal: tests 1020 -> 1020 (a named part added to an existing test).
 - Install shapes (#2394): sites with a battery participant (an EV) only: the reference household and the test box have one; a tester's install, where it was seen, has one. Sites without a participant are unchanged; the golden master did not move.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.1) at f2ed1df9** (`release/0.134.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 14:11 AEST, 12 Dec; read through 14:13).
+  - 127 of the 131 Nimbus entities carrying a version read 0.134.0; the other four are the daily reports. Plan `optimal` (solved 14:12:57). All 65 Solver numbers present and unchanged from their history before the install. No Nimbus integration entity unavailable (the two unavailable entities with "nimbus" in their name are BaaBaa's test sensors). No Nimbus ERROR in the log and no Nimbus repair; the one Nimbus warning since the restart is the test box's known stochastic note (its main plan is too slow for the drive budget), not from this release's code.
+  - The participant keep rule acts only when a participant changes state between two solves; it was not seen acting in the two minutes read. The golden master, which includes sites with an EV, did not move.
+  - Not looked at on screen by the household on devhub.
+- Consumer check: no entity ids, names, attributes or settings change. The plan's own `participant_hysteresis` field is new and not published. The EV charger blueprint's inputs are unchanged; only the order of its actions.
+
 
 ## [0.133.1] - 2026-12-11
 

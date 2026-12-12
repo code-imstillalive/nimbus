@@ -225,6 +225,22 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.135.0",
+        "12 Dec 2026",
+        (
+            (
+                "With P2P blocks, only the energy the evening needs is kept "
+                "for it, so a small spike before the first block can sell the rest."
+            ),
+            (
+                "Fixes: regret says when it can't be read; the last good "
+                "weather forecast survives a restart; training leaves out hours "
+                "with no temperature reading; delivery limits use the home "
+                "battery's own plan."
+            ),
+        ),
+    ),
+    (
         "0.134.0",
         "12 Dec 2026",
         (
