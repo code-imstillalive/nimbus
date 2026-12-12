@@ -225,6 +225,21 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.134.0",
+        "12 Dec 2026",
+        (
+            (
+                "An EV keeps charging, or keeps off, for up to 15 minutes "
+                "unless switching saves more than the period-0 margin, so the "
+                "charger is no longer started and stopped every few minutes."
+            ),
+            (
+                "EV charger blueprint: the charging current is set before the "
+                "charger starts. Re-import the blueprint to get it."
+            ),
+        ),
+    ),
+    (
         "0.133.1",
         "11 Dec 2026",
         (

@@ -1022,6 +1022,12 @@ class Plan:
     # True only on a record-only Hold check flip that the switch backstop
     # would have refused had the check acted (solver_plan.period0_hold_check).
     period0_hold_check_would_cap: bool | None = None
+    # A participant's (an EV's) period-0 keep rule (solver_plan.
+    # period0_participant_hysteresis; a tester's car, 12 Dec 2026): per
+    # participant name, "kept" (its previous setting kept: switching saved no
+    # more than the margin), "switched", or "failed" (the pinned re-solve did
+    # not solve). {} when no participant changed state.
+    participant_hysteresis: dict = field(default_factory=dict)
     # nimbus issue #788 (Mark Purcell, real live finding: a ~$34 credit
     # leaking into terminal_value_credit that #781's own soc_penalty fix
     # didn't touch). Root cause: grid_import_excess[t]'s own LP cost is

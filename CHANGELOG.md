@@ -8,6 +8,15 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.134.0] - 2026-12-12
+
+**An EV stays on, or off, instead of switching every couple of minutes; the EV charger blueprint sets the current before starting.**
+
+- **An EV no longer switches between charging and idle every couple of minutes.** When charging the car now and selling now were worth almost the same, each new plan could tip the other way, starting and stopping the charger (seen on a tester's car at 11 kW). A participant now keeps what it was doing for up to 15 minutes unless switching saves more than the period-0 margin (`solver_period0_hysteresis`, 1 c by default), the same rule the home battery already follows. A setting it can't keep (the car unplugged) is dropped at once.
+- **EV charger blueprint: the charging current is set before the charger starts.** Before, it started the charger and then set the current, so a charger that starts at its own last setting (a Wattpilot, up to 22 kW) ran at full power until the new current landed. The current is now set first, and once more just after the start for a charger that ignores a setting sent while it is idle. Re-import the blueprint to get it.
+- Internal: tests 1020 -> 1020 (a named part added to an existing test).
+- Install shapes (#2394): sites with a battery participant (an EV) only: the reference household and the test box have one; a tester's install, where it was seen, has one. Sites without a participant are unchanged; the golden master did not move.
+
 ## [0.133.1] - 2026-12-11
 
 **Chart cards line up and stay inside their box.**
@@ -18,6 +27,13 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - "Where the plan's cost comes from": the bar labels round when the bars are narrow, so they never run into each other.
 - Internal: tests 1020 -> 1020 (presentation only).
 - Install shapes (#2394): every install's Forecaster and Solver charts (test box, reference household, Mark Purcell's install); the plan and dispatch are unchanged.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.1) at 1f256530** (`release/0.133.1`, installed untagged through Home Assistant's marketplace by branch and restarted at 10:39 AEST, 11 Dec; read through 10:41).
+  - 127 of the 131 Nimbus entities carrying a version read 0.133.1; the other four are the daily reports. Plan `optimal` (solved 10:40). All 65 Solver numbers present and unchanged from a read before the install. No Nimbus integration entity unavailable (the two unavailable entities with "nimbus" in their name are BaaBaa's test sensors). No Nimbus ERROR in the log and no Nimbus repair; the warnings since the restart are the usual long-term-statistics sanity warning, the flex telemetry clamp and the first solve's time-limited phase, none from this release's code.
+  - The served `nimbus-chart-card.js` is this release's (it carries the fill-the-slot and resize changes).
+  - Layout checked in a page running this card with the reference household's data, at 1700, 1505 and 1249 px wide: every chart card in the Solver tab's performance row equals its slot (504 of 504 px), nothing is drawn outside any card, the rings are whole and the bar labels do not touch.
+  - Not looked at on screen by the household on devhub.
+- Consumer check: no entity ids, names, attributes or card options change. Only how the chart card lays itself out inside its dashboard slot.
+
 
 ## [0.133.0] - 2026-12-10
 
