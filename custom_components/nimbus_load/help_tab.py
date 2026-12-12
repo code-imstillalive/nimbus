@@ -225,6 +225,22 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.136.0",
+        "13 Dec 2026",
+        (
+            (
+                "Load forecasts keep up with how your house is used now: a new "
+                "pattern (guests, heat, a busy week) shows within a day or two. "
+                "Mark a load as Part of a signal (a car charger inside the whole "
+                "house) to have it forecast on its own."
+            ),
+            (
+                "Every row of the plan says why (selling now, a P2P block, "
+                "charging to sell later, and more)."
+            ),
+        ),
+    ),
+    (
         "0.135.0",
         "12 Dec 2026",
         (
