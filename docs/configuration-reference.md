@@ -41,6 +41,16 @@ filled in.
 | Training data source | Where each retrain reads history from. **Recorder history** (default) is full-resolution but bounded by your own `purge_keep_days` — a low purge setting can leave far less than Training window asks for. **Long-term statistics** is hour-bucketed and kept indefinitely, so a 90- or 365-day retrain is always possible, at the cost of blurring a load that switches on and off within an hour. **Hybrid** takes recent days at full resolution and the rest from statistics. |
 | Hybrid mode: recent days from full-resolution history | Only used when Training data source is **Hybrid** — how many of the most recent days come from Recorder history; the remainder of Training window is filled from long-term statistics. |
 
+### How a load forecast keeps up with your house
+
+Each learned load forecast (a Load, or a Power Signal whose role is Other) is adjusted every quarter hour by what the load has done lately, on top of the nightly model:
+
+- **Several forecasters, scored against each other.** The model, the same time yesterday and over the last few days, a match of the last 24 hours against earlier days, and a few more. Each is re-run on earlier moments and scored by how far ahead and at what time of day; the forecast follows the ones that have been right lately. A new pattern (guests, a hot spell, a busy week) shows within a day or two and fades when it stops.
+- **Its own recent misses** are added back in part, by time of day.
+- **Loads marked "Part of" it** (in the Load's settings) are taken out and forecast on their own: a running charge carries on for a typical length, and a habit at a time of day is kept; a one-off isn't learned as usage.
+- It needs three days of history and most of the last 24 hours; until then the model's forecast is used as it is. Its history fills in the background after a restart.
+- What it did is on the forecast sensor's `pattern` attribute (the weights, and the 10th and 90th percentiles).
+
 ### Solver settings (3-step sub-wizard)
 
 **Mandatory if you want the Solver at all** — see the top-level README's

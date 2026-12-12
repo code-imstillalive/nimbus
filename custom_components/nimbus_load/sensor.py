@@ -1515,7 +1515,7 @@ class NimbusForecastSensor(CoordinatorEntity[NimbusCoordinator], SensorEntity):
     # warning #77 was meant to close everywhere. Same reasoning as the
     # sibling class: the forecast is a projection, not a historical
     # fact worth keeping in the long-term stats database.
-    _unrecorded_attributes = frozenset({"forecast"})
+    _unrecorded_attributes = frozenset({"forecast", "pattern"})
     # nimbus issue #740: see the matching comment on
     # _consecutive_unavailable_source_ticks in __init__ below for why
     # this exists and how the value was chosen.
@@ -1703,6 +1703,8 @@ class NimbusForecastSensor(CoordinatorEntity[NimbusCoordinator], SensorEntity):
             ATTR_TRAINING_SPAN_DAYS: data.get("training_span_days", 0.0),
             # nimbus #2129: a bursty load's learned runs (None otherwise).
             "run_profile": data.get("run_profile"),
+            # What the pattern learner did (ml/pattern.py, 13 Dec 2026).
+            "pattern": data.get("pattern"),
             ATTR_SUBENTRY_TYPE: self._subentry_type,
             ATTR_SIGNAL_ROLE: self._signal_role,
             ATTR_SOURCE_SENSOR: self._source_sensor,
