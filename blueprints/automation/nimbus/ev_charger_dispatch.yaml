@@ -346,11 +346,17 @@ actions:
           - condition: template
             value_template: "{{ want in ['CHARGING', 'HOLDING'] }}"
         sequence:
+          # The current goes first, so the charger never starts at whatever it
+          # was last left on (a Wattpilot starts at its own setting, up to
+          # 22 kW, until a later set-current lands), and again after the start
+          # for a charger that ignores a current sent while it is idle.
+          - sequence: !input set_current_actions
           - if:
               - condition: template
                 value_template: "{{ starting }}"
-            then: !input start_actions
-          - sequence: !input set_current_actions
+            then:
+              - sequence: !input start_actions
+              - sequence: !input set_current_actions
     default:
       - alias: Stop
         if:
