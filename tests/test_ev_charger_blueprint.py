@@ -84,10 +84,12 @@ def run(
 
 
 def test_the_charger_follows_the_cars_plan_and_stops_safely():
-    # A 7.36 kW planned charge on 230 V single phase: start, then 32 A.
+    # A 7.36 kW planned charge on 230 V single phase: 32 A set before the start (a
+    # Wattpilot otherwise starts at its own last setting, up to 22 kW; a tester,
+    # 12 Dec 2026), then again after it for a charger that ignores an idle setting.
     ran, ctx = run("plan", car="-7.36")
     assert ctx["want"] == "CHARGING" and ctx["amps"] == 32
-    assert ran[:2] == ["start_actions", "set_current_actions"]
+    assert ran[:3] == ["set_current_actions", "start_actions", "set_current_actions"]
     assert ran[-1] == "input_text.set_value=CHARGING"
     # Already charging: only the current is set, no second start.
     ran, ctx = run("tick", car="-3.0", helper="CHARGING")
