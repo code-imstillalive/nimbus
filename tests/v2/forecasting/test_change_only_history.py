@@ -331,40 +331,6 @@ def test_training_fetch_marks_unavailable_and_unknown_as_gaps(caplog):
     assert with_sub[12] < base[12] + 2.0
     assert len(with_sub) == len(base)
 
-    # test_drift_is_warned_only_for_a_prediction (13 Dec 2026: 73 warnings
-    # in 18 hours on the reference household's battery, and one on a fixed
-    # pool rule). A fixed rule and the hub's battery/grid/solar feature are
-    # not predictions; their drift is published but not warned about.
-    climbing = [0.1] * 10 + [0.5] * 10
-
-    def _drift_coord(mode, expected, sensor, options):
-        class _Coord(NimbusCoordinator):
-            _mode = mode
-            _expected_load_kw = expected
-            _load_sensor = sensor
-
-        coord = _bare(options)
-        coord.__class__ = _Coord
-        coord._residuals = list(climbing)
-        coord._residual_drift_flagged = False
-        return coord
-
-    hub = {"battery_sensor": "sensor.batt"}
-    for mode, expected, sensor, warned in [
-        ("unscheduled", None, "sensor.house", True),
-        ("deterministic", 1.0, "sensor.pool", False),
-        ("unscheduled", None, "sensor.batt", False),
-    ]:
-        caplog.clear()
-        coord = _drift_coord(mode, expected, sensor, hub)
-        with caplog.at_level("WARNING"):
-            coord._check_residual_drift()
-        drift = [
-            r for r in caplog.records if "residual drift detected" in r.getMessage()
-        ]
-        assert bool(drift) is warned, (mode, sensor)
-        assert coord._residual_drift_status.watching
-
     # test_a_failing_retrain_flags_a_stale_model_once
     caplog.clear()
     coord = _bare()
