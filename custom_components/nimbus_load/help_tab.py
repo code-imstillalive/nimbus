@@ -104,7 +104,7 @@ _START_HERE = (
     + " | **3. A whole-house Power Signal**, then Loads | Forecaster, Topology | "
     "Nimbus integration page → **+ Add power signal** (your measured "
     "whole-house load), then **+ Add load** per circuit you want learned. "
-    "Needs **ApexCharts Card** (HACS → Frontend). |\n"
+    "The charts come with Nimbus; nothing to install. |\n"
     + "| "
     + _TICK % "real_sources | count > 0"
     + " | **4. Topology entries** | Topology | Nimbus integration page → "
@@ -224,6 +224,67 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: entry: tests/v2/entities/test_help_tab.py fails when manifest.json's version is
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    (
+        "0.134.0",
+        "12 Dec 2026",
+        (
+            (
+                "An EV keeps charging, or keeps off, for up to 15 minutes "
+                "unless switching saves more than the period-0 margin, so the "
+                "charger is no longer started and stopped every few minutes."
+            ),
+            (
+                "EV charger blueprint: the charging current is set before the "
+                "charger starts. Re-import the blueprint to get it."
+            ),
+        ),
+    ),
+    (
+        "0.133.1",
+        "11 Dec 2026",
+        (
+            (
+                "Chart cards line up: each fills its space on the dashboard, and "
+                "nothing is drawn outside a card at any window width."
+            ),
+        ),
+    ),
+    (
+        "0.133.0",
+        "10 Dec 2026",
+        (
+            (
+                "Nimbus draws its own charts (ECharts, shipped with Nimbus): the "
+                "Forecaster and Solver tabs no longer need apexcharts-card from HACS."
+            ),
+            (
+                "Charts read only new history each minute and redraw once a minute, "
+                "so they are lighter on the browser."
+            ),
+            (
+                "With more than one battery, the house battery's charge is shaded on "
+                "the Solver chart; a car stays a plain line."
+            ),
+        ),
+    ),
+    (
+        "0.132.0",
+        "9 Dec 2026",
+        (
+            (
+                "The solar forecast learns when an inverter caps a string's output, "
+                "and its forecast and likely range stop at that limit."
+            ),
+            (
+                "Each day's solar P10 to P90 total is the day's own range, not the sum "
+                "of every 5-minute range, so it no longer comes out far too wide."
+            ),
+            (
+                "Battery allowed charge reads off, not unavailable, when the Site "
+                "Import Limit is 0."
+            ),
+        ),
+    ),
     (
         "0.131.0",
         "6 Dec 2026",
@@ -1685,7 +1746,7 @@ _TABS = (
     "| Tab | What it shows | Blank until |\n|:---|:---|:---|\n"
     "| **Forecaster** | Each Power Signal's measured history, forecast and "
     "band, and each Load's forecast; the Solver's planned battery, grid and SoC "
-    "on top. | Step 3, plus ApexCharts Card, plus the first nightly retrain. |\n"
+    "on top. | Step 3, plus the first nightly retrain. |\n"
     "| **Solver** | *Performance:* how yesterday scored and what the plan ahead "
     "should earn. *Money:* the figures behind it. *Plan:* the battery plan "
     "against measured, prices ahead, the price guards, the whole plan table and "
@@ -1977,7 +2038,7 @@ FEATURES: tuple[tuple[str, str, str | tuple[str, ...] | None], ...] = (
             "night at the retrain hour (default 3 am).\n\n"
             "**How.** Integration page → **+ Add power signal** for your measured "
             "whole-house load, then **+ Add load** per circuit you want learned. "
-            "Needs ApexCharts Card from HACS for the chart.\n\n"
+            "The chart comes with Nimbus.\n\n"
             "**Reading the band.** A load's lower edge never goes below 0; a "
             "battery's or grid's can, because they really do."
         ),

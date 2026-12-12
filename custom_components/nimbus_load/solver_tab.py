@@ -25,8 +25,9 @@ title inside it and its one-line note inside it, under a divider (an
 entities card's `section` row), or as the chart's subtitle; sliders are real
 sliders. A fee block's hours appear in its card only once its rate is set.
 
-Plain Home Assistant cards (markdown, entities, tile), plus ApexCharts Card
-for the charts -- the same card the Forecaster tab already needs. A
+Plain Home Assistant cards (markdown, entities, tile), plus Nimbus's own
+chart card (nimbus-chart-card, ECharts, shipped with Nimbus) for the charts,
+the same card the Forecaster tab draws with. Nothing to install from HACS. A
 household can move, resize or remove any of it.
 
 Entities are written into the template by **unique-id key**, as `@<key>`,
@@ -918,7 +919,11 @@ def _card(card: _Card) -> dict[str, Any]:
 def _apex(
     title: str, note: str, series: list[dict[str, Any]], height: int = 280, **extra: Any
 ) -> dict[str, Any]:
-    """An ApexCharts Card with its note as the chart's subtitle."""
+    """A Nimbus chart card with its note as the chart's subtitle.
+
+    The settings keep apexcharts-card's names (header, apex_config, series),
+    the ones Nimbus has always written: nimbus-chart-card reads them and
+    draws with ECharts (household, 10 Dec 2026)."""
     apex_config = {
         "chart": {"height": height},
         "legend": {"show": True, "position": "bottom"},
@@ -930,7 +935,7 @@ def _apex(
         **extra.pop("apex_config", {}),
     }
     return {
-        "type": "custom:apexcharts-card",
+        "type": "custom:nimbus-chart-card",
         "header": {
             "show": True,
             "title": title,
@@ -1261,7 +1266,11 @@ def _battery_soc_series(
             {
                 "entity": entity,
                 "name": name,
-                "type": "line",
+                # Household, 10 Dec 2026: the house battery (slot 0) shaded
+                # like the one-battery chart's SoC; a car or other participant
+                # stays a plain line ("house battery only").
+                "type": "area" if slot == 0 else "line",
+                **({"opacity": 0.15} if slot == 0 else {}),
                 "color": colour,
                 "stroke_width": 2,
                 "yaxis_id": "soc",
@@ -1272,7 +1281,8 @@ def _battery_soc_series(
             {
                 "entity": entity,
                 "name": name,
-                "type": "line",
+                "type": "area" if slot == 0 else "line",
+                **({"opacity": 0.5} if slot == 0 else {}),
                 "color": colour,
                 "stroke_width": 2,
                 "stroke_dash": 4,
@@ -2077,7 +2087,7 @@ def resolve(value: Any, lookup: Callable[[str], str | None]) -> Any:
             not node.get("row") or not node.get("conditions")
         ):
             return None
-        if node.get("type") == "custom:apexcharts-card" and not node.get("series"):
+        if node.get("type") == "custom:nimbus-chart-card" and not node.get("series"):
             return None
         if isinstance(node.get("entities"), list):
             node["entities"] = [

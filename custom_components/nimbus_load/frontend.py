@@ -92,7 +92,14 @@ _CARDS: tuple[_CardAsset, ...] = (
     _CardAsset("nimbus-flow-card.js", "nimbus-flow-card"),
     # Nimbus's own solar forecast (sensor.nimbus_solar_forecast) on one phone-friendly card.
     _CardAsset("nimbus-solar-card.js", "nimbus-solar-card"),
+    # Household, 10 Dec 2026: Nimbus's own chart card, drawn with ECharts, in
+    # place of apexcharts-card (HACS) on the Forecaster and Solver tabs.
+    _CardAsset("nimbus-chart-card.js", "nimbus-chart-card"),
 )
+
+# Served beside the cards but not loaded at startup: the chart card loads
+# ECharts (Apache-2.0, ~1.1 MB) itself, the first time a chart is shown.
+_LIBRARIES: tuple[str, ...] = ("echarts.min.js",)
 
 
 def _file_digest(path: Path) -> str:
@@ -121,6 +128,20 @@ async def async_register_frontend(hass: HomeAssistant, version: str) -> None:
     # suite at collection time.
     from homeassistant.components.frontend import add_extra_js_url
     from homeassistant.components.http import StaticPathConfig
+
+    for lib in _LIBRARIES:
+        lib_flag = f"{DOMAIN}_frontend_registered_{lib}"
+        lib_path = _FRONTEND_DIR / lib
+        if hass.data.get(lib_flag) or not lib_path.is_file():
+            continue
+        await hass.http.async_register_static_paths(
+            [
+                StaticPathConfig(
+                    url_path=f"/{DOMAIN}/{lib}", path=str(lib_path), cache_headers=True
+                )
+            ]
+        )
+        hass.data[lib_flag] = True
 
     for card in _CARDS:
         url_path = f"/{DOMAIN}/{card.filename}"

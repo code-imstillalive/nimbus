@@ -376,6 +376,8 @@ class SolarForecasterRuntime:
             if a.learned.get("owner_set")
             else ("learned" if a.kwp else "not learned yet"),
             "scattered_light_gain": a.diffuse_gain,
+            # its inverter's output limit, learned from flat clear middays; None: never clips
+            "inverter_limit_kw": a.learned.get("limit_kw"),
         }
 
     # --- lifecycle ----------------------------------------------------------------------------
@@ -1115,6 +1117,8 @@ class SolarForecasterRuntime:
                     "daily_error_pct",
                     "p10_p90_cover",
                     "band_scale",
+                    "day_p10_p90_cover",  # share of scored days whose total fell in its range
+                    "day_band_scale",
                     "lead",  # what it learned 2-4 days ahead (factor, days scored, error)
                     "days",  # days with weather and measured output; the scoreboard needs:
                     "needed_days",

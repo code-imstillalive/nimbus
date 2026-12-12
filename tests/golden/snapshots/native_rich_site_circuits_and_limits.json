@@ -17840,6 +17840,11 @@
      "query": ""
     },
     {
+     "method": "NATIVE_GET",
+     "path": "/api/states/sensor.nimbus_solver_battery_0_kw",
+     "query": ""
+    },
+    {
      "method": "NATIVE_HISTORY",
      "path": "/recorder/sensor.nimbus_solver_current_battery_kw",
      "query": "start=2026-09-20T00:00:00+10:00&end=2026-09-21T00:00:00+10:00"
