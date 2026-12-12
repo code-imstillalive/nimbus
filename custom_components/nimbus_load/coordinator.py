@@ -2047,7 +2047,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 exc_info=True,
             )
             return
-        if anomaly is None:
+        if anomaly is None or not self._drift_warning_applies:
             self._residual_drift_flagged = False
             return
         if not self._residual_drift_flagged:
@@ -2063,6 +2063,24 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 anomaly.baseline_mean_error,
             )
             self._residual_drift_flagged = True
+
+    @property
+    def _drift_warning_applies(self) -> bool:
+        """Whether a residual-drift WARNING means anything for this forecast.
+        Not for a fixed rule (the household's own setting, not a prediction:
+        a pump drawing other than its configured power is not drift), nor for
+        the battery, grid or solar reading the hub uses as a feature (it
+        follows the plan, so its "error" is the plan changing, not the model
+        degrading). The drift status is still computed and published for
+        both; only the warning is not logged (13 Dec 2026: 73 such warnings
+        on the reference household's battery in 18 hours)."""
+        if self._mode == "deterministic" or self._expected_load_kw is not None:
+            return False
+        options = self.entry.options
+        for key in (CONF_BATTERY_SENSOR, CONF_GRID_SENSOR, CONF_SOLAR_SENSOR):
+            if options.get(key) and options.get(key) == self._load_sensor:
+                return False
+        return True
 
     @property
     def _pattern_eligible(self) -> bool:
