@@ -2231,7 +2231,14 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 # "now" (off the quarter hour) takes the first step's change.
                 if len(deltas) > 1:
                     deltas[0] = deltas[1]
-                self._pattern_cache = (quarter, deltas, info)
+                # Only a short summary is published (the per-step lists would
+                # pass the recorder's attribute limit).
+                summary = {
+                    k: info[k]
+                    for k in ("pattern", "pattern_weights", "sub_meters", "temperature")
+                    if k in info
+                }
+                self._pattern_cache = (quarter, deltas, summary)
             except Exception:
                 _LOGGER.debug(
                     "%s: pattern adjustment skipped", self.subentry.title, exc_info=True
