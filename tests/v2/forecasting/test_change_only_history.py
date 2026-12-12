@@ -228,3 +228,35 @@ def test_training_fetch_marks_unavailable_and_unknown_as_gaps(caplog):
     assert age is not None and 2.99 < age < 3.01
     assert coordinator_module._model_age_days(None) is None
     assert coordinator_module._model_age_days(datetime(2026, 1, 1)) is None  # noqa: DTZ001 -- naive on purpose
+
+    # test_hours_with_no_temperature_reading_are_left_out (Forgejo
+    # nimbus-issues #33): a 2-day temperature outage trained as 22 C. Those
+    # rows are now left out, unless that leaves too few to train on.
+    load = [(START + timedelta(hours=h), 1.0 + (h % 24) / 10) for h in range(30 * 24)]
+    temps = [(START + timedelta(hours=h), 20.0 + (h % 24) / 4) for h in range(30 * 24)]
+    gap_from, gap_to = START + timedelta(days=10), START + timedelta(days=12)
+    with_gap = [e for e in temps if not gap_from <= e[0] < gap_to]
+    with_gap.append((gap_from, NAN))
+    with_gap.sort(key=lambda e: e[0])
+
+    def _fit(temp_events, minimum):
+        return M.train_model(
+            load_events=load,
+            temp_events=temp_events,
+            humidity_events=[],
+            curtailment_events=[],
+            start=START,
+            end=END,
+            resample_minutes=15,
+            min_training_points=minimum,
+            change_only_from=START,
+        )
+
+    full = _fit(temps, 500)
+    gapped = _fit(with_gap, 500)
+    assert full is not None and gapped is not None
+    lost = full.training_points - gapped.training_points
+    assert 180 <= lost <= 2 * 24 * 4  # about two days of 15-minute rows
+    # Too few left to train: the stand-in rows are kept, as before.
+    kept = _fit(with_gap, full.training_points - 10)
+    assert kept is not None and kept.training_points == full.training_points
