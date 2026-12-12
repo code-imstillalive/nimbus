@@ -16,6 +16,12 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **EV charger blueprint: the charging current is set before the charger starts.** Before, it started the charger and then set the current, so a charger that starts at its own last setting (a Wattpilot, up to 22 kW) ran at full power until the new current landed. The current is now set first, and once more just after the start for a charger that ignores a setting sent while it is idle. Re-import the blueprint to get it.
 - Internal: tests 1020 -> 1020 (a named part added to an existing test).
 - Install shapes (#2394): sites with a battery participant (an EV) only: the reference household and the test box have one; a tester's install, where it was seen, has one. Sites without a participant are unchanged; the golden master did not move.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.1) at f2ed1df9** (`release/0.134.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 14:11 AEST, 12 Dec; read through 14:13).
+  - 127 of the 131 Nimbus entities carrying a version read 0.134.0; the other four are the daily reports. Plan `optimal` (solved 14:12:57). All 65 Solver numbers present and unchanged from their history before the install. No Nimbus integration entity unavailable (the two unavailable entities with "nimbus" in their name are BaaBaa's test sensors). No Nimbus ERROR in the log and no Nimbus repair; the one Nimbus warning since the restart is the test box's known stochastic note (its main plan is too slow for the drive budget), not from this release's code.
+  - The participant keep rule acts only when a participant changes state between two solves; it was not seen acting in the two minutes read. The golden master, which includes sites with an EV, did not move.
+  - Not looked at on screen by the household on devhub.
+- Consumer check: no entity ids, names, attributes or settings change. The plan's own `participant_hysteresis` field is new and not published. The EV charger blueprint's inputs are unchanged; only the order of its actions.
+
 
 ## [0.133.1] - 2026-12-11
 
