@@ -704,6 +704,15 @@ class BatteryConfig:
     # actual problem found.
     terminal_value_period_indices: list[int] | None = None
 
+    # The most kWh above the floor the curve may credit at a checkpoint
+    # ({period index: kWh}; a checkpoint not listed, and the horizon's last
+    # period, are not capped). With P2P blocks (5 Dec 2026, a reviewer's
+    # note on #2748): the checkpoint where a block opens credits only what
+    # that evening needs, so a small spike a few cents above the evening
+    # can sell what the block would never use. None (the default) caps
+    # nothing, byte-identical to before this field existed.
+    terminal_value_period_caps_kwh: dict[int, float] | None = None
+
     # SoC-dependent max power curves (2026-08-21, direct household ask --
     # two real physical phenomena, precisely named: real lithium charge
     # current genuinely tapers as SoC approaches full (the CC->CV curve
@@ -1262,6 +1271,15 @@ class BatteryConfig:
             ):
                 msg = f"terminal_value_period_indices contains duplicates (got {self.terminal_value_period_indices}) -- the same period would be double-priced"
                 raise ValueError(msg)
+        if self.terminal_value_period_caps_kwh:
+            listed = set(self.terminal_value_period_indices or [])
+            for idx, cap in self.terminal_value_period_caps_kwh.items():
+                if idx not in listed:
+                    msg = f"terminal_value_period_caps_kwh names period {idx}, which is not a checkpoint in terminal_value_period_indices"
+                    raise ValueError(msg)
+                if not cap >= 0.0:
+                    msg = f"terminal_value_period_caps_kwh must be >= 0 kWh (got {cap} at period {idx})"
+                    raise ValueError(msg)
         if self.charge_power_curve is not None:
             _validate_power_curve(
                 "charge_power_curve",
