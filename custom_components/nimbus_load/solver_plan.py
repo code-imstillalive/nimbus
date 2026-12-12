@@ -221,6 +221,64 @@ def block_opening_period_indices(
     return sorted(set(indices))
 
 
+def block_need_caps_kwh(
+    cfg: dict,
+    grid_times: list[datetime],
+    checkpoints: list[int],
+    period_hours: list[float],
+    load_kw: list[float],
+    discharge_efficiency: float,
+    load_upper_kw: list[float] | None = None,
+) -> dict[int, float] | None:
+    """What each block-opening checkpoint may credit: the kWh that evening
+    needs from the battery, the blocks' energy and the house until the
+    evening's last block closes, at the battery's discharge efficiency
+    (5 Dec 2026, a reviewer's note on #2748: a credit on every stored kWh
+    held back energy a small spike a few cents above the evening would
+    have paid for, though the block could never use it). The horizon's last
+    period is not capped. None without blocks.
+
+    The house part uses the load forecast's upper band where there is one
+    (`load_upper_kw`), never below the central forecast: a block is a
+    commitment, so the cap must not leave the battery short of it on an
+    evening the house uses more than forecast (6 Dec 2026, review).
+    Evening solar is not counted, which overstates the need slightly: the
+    safe side. A block always ends by midnight, since a block whose end is
+    not after its start is not configured (`_configured_p2p_blocks`).
+    """
+    blocks = solver_shared._configured_p2p_blocks(cfg)
+    if not blocks:
+        return None
+    n = len(grid_times)
+    opening_minute = min(start for _rate, start, _end in blocks)
+    closing_minute = max(end for _rate, _start, end in blocks)
+    eff = max(min(discharge_efficiency, 1.0), 1e-6)
+    caps: dict[int, float] = {}
+    for idx in checkpoints:
+        if idx >= n - 1:
+            continue
+        opened = _local(grid_times[idx + 1])
+        day = opened.replace(hour=0, minute=0, second=0, microsecond=0)
+        if (opened - day).total_seconds() / 60 < opening_minute:
+            day -= timedelta(
+                days=1
+            )  # a period spanning the opening ends a little after it
+        closes = day + timedelta(minutes=closing_minute)
+        need = 0.0
+        for t in range(idx + 1, n):
+            start = _local(grid_times[t])
+            if start >= closes:
+                break
+            minute = (start - day).total_seconds() / 60
+            rate = sum(r for r, s, e in blocks if s <= minute < e)
+            house = float(load_kw[t])
+            if load_upper_kw is not None and t < len(load_upper_kw):
+                house = max(house, float(load_upper_kw[t]))
+            need += (rate + max(house, 0.0)) * float(period_hours[t])
+        caps[idx] = need / eff
+    return caps
+
+
 def midnight_boundary_period_indices(grid_times: list[datetime]) -> list[int]:
     """Real, direct fix for the 2026-08-22 finding (shadow-mode chart
     evidence): the Solver's own plan kept discharging for ~1hr PAST the
@@ -1734,6 +1792,130 @@ def _period0_direction_hysteresis(
     )
 
 
+# A participant (an EV) is "charging" or "discharging" in period 0 beyond this
+# many kW, else idle.
+_PARTICIPANT_STATE_KW = 0.05
+
+
+def _participant_state(kw: float | None) -> str | None:
+    if kw is None:
+        return None
+    if kw < -_PARTICIPANT_STATE_KW:
+        return "charging"
+    if kw > _PARTICIPANT_STATE_KW:
+        return "discharging"
+    return "idle"
+
+
+def _battery_net_kw(plan, name: str, idx: int) -> float | None:
+    """One battery's net kW (+ discharge, - charge) in period `idx`."""
+    for b in getattr(plan, "batteries", None) or []:
+        if getattr(b, "name", None) == name:
+            try:
+                return float(b.discharge_kw[idx]) - float(b.charge_kw[idx])
+            except (AttributeError, IndexError, TypeError, ValueError):
+                return None
+    return None
+
+
+def _cover_periods(plan, cap_h: float) -> int:
+    """Periods from period 0 that cover `cap_h` hours. At least 1."""
+    try:
+        hours = [float(h) for h in plan.periods.hours]
+    except (AttributeError, TypeError, ValueError):
+        return 1
+    k, spent = 0, 0.0
+    for h in hours:
+        if spent >= cap_h - 1e-9:
+            break
+        k += 1
+        spent += h
+    return max(k, 1)
+
+
+_HOME_PERIOD0_FIELDS = (
+    "period0_hysteresis",
+    "period0_hysteresis_delta",
+    "period0_hold_check",
+    "period0_hold_check_delta",
+    "period0_hold_check_would_cap",
+)
+
+
+def period0_participant_hysteresis(
+    plan, previous_plan, participants, resolve_pinned, margin
+):
+    """A participant's period-0 keep rule (a tester's EV, 12 Dec 2026).
+
+    The plan switched a car between charging at 11 kW and idle every couple of
+    minutes, because charging it now and selling now were worth almost the same.
+    Each switch starts or stops the charger. For each participant whose
+    period-0 state (charging, idle, discharging) differs from what the previous
+    plan had it doing now, the problem is re-solved with that participant
+    pinned at its previous kW for up to PERIOD0_DWELL_CAP_H
+    (`resolve_pinned(name, kw, periods)`), and the pinned plan is kept when it
+    costs at most `margin` more. A pin that cannot hold (the car unplugged, a
+    commitment) does not solve, and the new plan stands. Never raises.
+    Returns the plan to publish, with `participant_hysteresis` set.
+    """
+    if (
+        margin <= 0
+        or previous_plan is None
+        or getattr(plan, "status", None) != "optimal"
+    ):
+        return plan
+    try:
+        mapping = network._align_previous_periods(plan.periods, previous_plan)
+    except Exception:  # noqa: BLE001 - a stability aid must not fail a solve
+        solver_shared._LOGGER.debug(
+            "Nimbus participant hysteresis: alignment unavailable", exc_info=True
+        )
+        return plan
+    idx = mapping.get(0)
+    if idx is None:
+        return plan
+    verdicts: dict = {}
+    for b in participants:
+        name = getattr(b, "name", None)
+        if name is None or getattr(b, "period0_pin_net_kw", None) is not None:
+            continue
+        prev_kw = _battery_net_kw(previous_plan, name, idx)
+        new_kw = _battery_net_kw(plan, name, 0)
+        if prev_kw is None or new_kw is None:
+            continue
+        if _participant_state(prev_kw) == _participant_state(new_kw):
+            continue
+        try:
+            pinned = resolve_pinned(
+                name, prev_kw, _cover_periods(plan, PERIOD0_DWELL_CAP_H)
+            )
+        except Exception:  # noqa: BLE001 - a stability aid must not fail a solve
+            solver_shared._LOGGER.debug(
+                "Nimbus participant hysteresis: pinned re-solve raised", exc_info=True
+            )
+            pinned = None
+        if (
+            pinned is None
+            or getattr(pinned, "status", None) != "optimal"
+            or pinned.total_cost is None
+            or plan.total_cost is None
+        ):
+            verdicts[name] = "failed"
+            continue
+        delta = float(pinned.total_cost) - float(plan.total_cost)
+        if delta <= margin:
+            verdicts[name] = "kept"
+            # the home battery's own period-0 verdicts stay as they were
+            plan = dataclasses.replace(
+                pinned, **{f: getattr(plan, f) for f in _HOME_PERIOD0_FIELDS}
+            )
+        else:
+            verdicts[name] = "switched"
+    if not verdicts:
+        return plan
+    return dataclasses.replace(plan, participant_hysteresis=verdicts)
+
+
 def period0_crossing_delta(
     plan,
     previous_plan,
@@ -2165,7 +2347,19 @@ def assemble_and_solve_plan(
         ),
         # The true final period; every real day boundary too while a P2P
         # block is configured -- see terminal_value_checkpoints().
-        terminal_value_period_indices=terminal_value_checkpoints(cfg, grid_times),
+        terminal_value_period_indices=(
+            checkpoints := terminal_value_checkpoints(cfg, grid_times)
+        ),
+        # with P2P blocks, the opening credits only what that evening needs
+        terminal_value_period_caps_kwh=block_need_caps_kwh(
+            cfg,
+            grid_times,
+            checkpoints,
+            period_hours_arr,
+            load_kw,
+            soc_envelope.charge_discharge_efficiency,
+            load_upper_kw,
+        ),
         # Real economic cycle-wear cost (Track B2, 2026-08-22). 0.0
         # (unconfigured, the default) is a genuine no-op -- see
         # BatteryConfig's own degradation_cost_per_kwh docstring.
@@ -2557,6 +2751,38 @@ def assemble_and_solve_plan(
             max_discharge_kw=float(home.max_discharge_kw),
             now_s=now_s,
             day=_local(grid_times[0]).date().isoformat(),
+        )
+    # A participant's (an EV's) period-0 keep rule, with the home battery held
+    # at what the plan above already chose for period 0.
+    if len(all_batteries) > 1 and getattr(plan, "status", None) == "optimal":
+        home_now = _period0_net_kw(plan)
+
+        def _pin_participant(name, pin_kw, pin_periods=1):
+            batteries = []
+            for i, b in enumerate(all_batteries):
+                if b.name == name:
+                    b = dataclasses.replace(
+                        b, period0_pin_net_kw=pin_kw, period0_pin_periods=pin_periods
+                    )
+                elif i == 0 and b.period0_pin_net_kw is None and home_now is not None:
+                    b = dataclasses.replace(b, period0_pin_net_kw=home_now)
+                batteries.append(b)
+            return _build(
+                batteries,
+                compute_offer_curve=offer_curve,
+                compute_signals=flex_signals_enabled,
+            )
+
+        plan = period0_participant_hysteresis(
+            plan,
+            previous_plan,
+            all_batteries[1:],
+            _pin_participant,
+            _cfg_num(
+                cfg,
+                "solver_period0_hysteresis",
+                0.01,  # const.DEFAULT_SOLVER_PERIOD0_HYSTERESIS
+            ),
         )
     # The mode each period means for the site, carried on the plan so the
     # publication and the keep rule read the same one.

@@ -942,7 +942,7 @@ The Regret view compares actual performance with modelled alternatives.
 The Forecaster view shows two charts: Power Signals, and Load Forecasts.
 It is the **Forecaster** tab of the standard dashboard, which Nimbus returns when you run
 **Get the Nimbus dashboard** (see [Dashboards](dashboards.md); Nimbus never writes a dashboard itself).
-It needs **ApexCharts Card**, installed from HACS under Frontend.
+Its charts come with Nimbus (Nimbus's own chart card, drawn with ECharts); nothing else to install.
 Each series is found automatically from your Loads and Power Signals.
 A Load you add later appears without any change.
 

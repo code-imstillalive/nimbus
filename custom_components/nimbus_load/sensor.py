@@ -4876,9 +4876,11 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
 
     Read from the live meter, not the plan: the Forecaster's grid sensor and
     the Solver's battery power sensor, recomputed on every change of either.
-    Unavailable while the limit is 0 (off) or a reading is missing, so a
-    dispatch automation never reads a guessed 0. The readings it used are
-    attributes, so a household can check the grid meter's sign."""
+    No number while the limit is 0 (off) or a reading is missing, so a
+    dispatch automation never reads a guessed 0: `unknown` with status "off"
+    when the limit is switched off, `unavailable` when a reading is missing
+    (Forgejo #26). The readings it used are attributes, so a household can
+    check the grid meter's sign."""
 
     _attr_has_entity_name = True
     _attr_translation_key = "battery_allowed_charge"
@@ -4973,12 +4975,25 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
             if battery is None
             else max(0.0, battery if positive_is_charge else -battery)
         )
-        self._attr_available = allowed is not None
+        # Mark Purcell, Forgejo #26: a limit set to 0 is a feature switched
+        # off, not a fault, so it reads `unknown` with a reason rather than
+        # `unavailable`. A dispatch automation still sees no number and adds no
+        # cap. `unavailable` stays for a real fault: the limit, the grid meter or
+        # the battery reading missing while the limit is on.
+        state = site_limit.limit_state(limit, allowed)
+        off = state == "off"
+        self._attr_available = state != "no reading"
         # Attributes stay live every tick (the site import guard reads them);
         # the value moves only by a step (site_limit.stepped_allowed_kw).
-        self._published = site_limit.stepped_allowed_kw(self._published, allowed)
+        self._published = (
+            None if off else site_limit.stepped_allowed_kw(self._published, allowed)
+        )
         self._attr_native_value = self._published
         self._attr_extra_state_attributes = {
+            "status": {
+                "off": "off: the Site Import Limit is 0, so there is no cap",
+                "on": "on",
+            }.get(state, "no reading: the grid meter or the battery power is missing"),
             "site_import_limit_kw": limit,
             "grid_kw": grid,
             "grid_positive_is_import": grid_positive_is_import,

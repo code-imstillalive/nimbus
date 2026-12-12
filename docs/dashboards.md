@@ -40,7 +40,7 @@ It holds eight tabs, in this order:
 
 | Tab | Card | What it shows |
 |---|---|---|
-| **Forecaster** | `custom:nimbus-forecast-card` ×2 | Power Signals and Load Forecasts (needs ApexCharts Card) |
+| **Forecaster** | `custom:nimbus-forecast-card` ×2 | Power Signals and Load Forecasts |
 | **Solar Lab** | `custom:nimbus-solar-card` | Nimbus's own [solar forecast](solar-forecaster.md): power now, today and the next days with their likely range, what it learned about each array and its own score (with the forecaster off, where to switch it on) |
 | **Solver** | standard Home Assistant cards | solve status, plan against the measured battery, money, EPR and regret, the risk sliders, and every Solver setting grouped into **Basic settings**, **P2P (optional)** and **Advanced settings** (issue #1594) |
 | **Topology** | `custom:nimbus-topology-card` | the site diagram, discovered from your Nimbus config |
@@ -358,8 +358,11 @@ sections:
 
 The Forecaster's own charts (issue #1529): **"Nimbus Power Signals"** and
 **"Nimbus Load Forecasts"**, the reference household's own Forecaster view,
-built automatically for any install. Needs **ApexCharts Card**
-(`apexcharts-card`, from HACS → Frontend); without it the card says so.
+built automatically for any install. Drawn by Nimbus's own chart card
+(`custom:nimbus-chart-card`, Apache ECharts, shipped with Nimbus), so nothing
+needs installing from HACS. The Solver tab's charts use the same card. It reads
+the chart settings Nimbus wrote for apexcharts-card before (header, graph_span,
+span, now, yaxis, apex_config, series), so a copied chart keeps working.
 
 With a Battery Participant, the battery and SoC lines follow the same
 **House / EV / All** chips as the Control Panel table (House by default).

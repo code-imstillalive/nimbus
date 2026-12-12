@@ -73,6 +73,11 @@ PARAMS = {
 }
 QUANTILES = (0.1, 0.5, 0.9)
 TARGET_COVER = 0.80
+#: A day's likely range is not the sum of its 5-minute ranges: that assumes every slot misses the
+#: same way at once, so a day's P10/P90 came out far too wide (Forgejo nimbus-issues #15). The day
+#: gets its own factor on the distance from its P50 to those sums, the smallest that keeps
+#: TARGET_COVER of the cross-validated days' totals inside.
+DAY_SCALES = tuple(round(0.05 + 0.025 * k, 3) for k in range(39))  # 0.05 .. 1.0
 #: The most a forecast may be, as a share of a clear sky, its likely range included. A tester's
 #: P90 day was 157 kWh against a 148 kWh clear day (Forgejo nimbus-issues #15); a cloud edge can
 #: lift a few minutes above clear, never a 15-minute or hourly forecast.
@@ -174,6 +179,8 @@ class Trained:
     band_scale: float
     trained_at: float
     report: dict = field(default_factory=dict)
+    #: the day total's own factor (DAY_SCALES); 1.0 = the plain sum of the slots' ranges
+    day_scale: float = 1.0
 
 
 #: A day is scored only when at least this share of its daylight slots (sun above 3 degrees) was
@@ -210,7 +217,7 @@ def train(site, arrays, t, measured_total, weather, tz, folds: int = 6) -> Train
     days = np.unique(day)
     # "days": the days with both weather and measured output; the scoreboard needs `needed_days`
     report: dict = {"days": len(days), "needed_days": folds * 2}
-    scale = 1.2
+    scale, day_scale = 1.2, 1.0
     if len(days) >= folds * 2:
         fold_of = {d: k * folds // len(days) for k, d in enumerate(days)}
         fid = np.array([fold_of[d] for d in day])
@@ -237,19 +244,30 @@ def train(site, arrays, t, measured_total, weather, tz, folds: int = 6) -> Train
             np.maximum(p50 - scale * (p50 - lo), 0),
             np.minimum(p50 + scale * (hi - p50), cap),
         )
-        rows = []
+        sums = []  # (day, actual, p50, summed P10, summed P90) kWh per fully measured day
         for d in days:
             k = day == d
             if full_days.get(d, False):
-                rows.append(
-                    {
-                        "date": str(dt.date(1970, 1, 1) + dt.timedelta(days=int(d))),
-                        "actual_kwh": round(float(y[k].sum() / 12), 1),
-                        "forecast_kwh": round(float(p50[k].sum() / 12), 1),
-                        "p10_kwh": round(float(l2[k].sum() / 12), 1),
-                        "p90_kwh": round(float(h2[k].sum() / 12), 1),
-                    }
-                )
+                sums.append((d, *(float(v[k].sum() / 12) for v in (y, p50, l2, h2))))
+        if sums:
+            act, mid, lo_d, hi_d = (np.array([r[i] for r in sums]) for i in range(1, 5))
+            for s in DAY_SCALES:
+                lo_s, hi_s = day_range(mid, lo_d, hi_d, s)
+                if np.mean((act >= lo_s) & (act <= hi_s)) >= TARGET_COVER:
+                    day_scale = s
+                    break
+        rows = []
+        for d, a, m50, l10, h90 in sums:
+            l10, h90 = day_range(m50, l10, h90, day_scale)
+            rows.append(
+                {
+                    "date": str(dt.date(1970, 1, 1) + dt.timedelta(days=int(d))),
+                    "actual_kwh": round(a, 1),
+                    "forecast_kwh": round(m50, 1),
+                    "p10_kwh": round(float(l10), 1),
+                    "p90_kwh": round(float(h90), 1),
+                }
+            )
         if rows:
             act = np.mean([r["actual_kwh"] for r in rows])
             report.update(
@@ -271,16 +289,38 @@ def train(site, arrays, t, measured_total, weather, tz, folds: int = 6) -> Train
                         ),
                         3,
                     ),
+                    "day_p10_p90_cover": round(
+                        float(
+                            np.mean(
+                                [
+                                    r["p10_kwh"] <= r["actual_kwh"] <= r["p90_kwh"]
+                                    for r in rows
+                                ]
+                            )
+                        ),
+                        3,
+                    ),
                     "rows": rows,
                 }
             )
     report["band_scale"] = scale
+    report["day_band_scale"] = day_scale
     tiers = {name: _fit3(X[sun][:, cols], target[sun]) for name, cols in TIERS.items()}
     return Trained(
         tiers=tiers,
         band_scale=scale,
+        day_scale=day_scale,
         trained_at=dt.datetime.now(dt.UTC).timestamp(),
         report=report,
+    )
+
+
+def day_range(p50, lo_sum, hi_sum, scale):
+    """A day's P10 and P90 kWh: `scale` of the distance from its P50 to the sums of its slots'
+    P10 and P90 (scale 1.0 = the plain sums)."""
+    return (
+        np.maximum(p50 - scale * (p50 - lo_sum), 0),
+        p50 + scale * (hi_sum - p50),
     )
 
 

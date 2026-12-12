@@ -1022,6 +1022,12 @@ class Plan:
     # True only on a record-only Hold check flip that the switch backstop
     # would have refused had the check acted (solver_plan.period0_hold_check).
     period0_hold_check_would_cap: bool | None = None
+    # A participant's (an EV's) period-0 keep rule (solver_plan.
+    # period0_participant_hysteresis; a tester's car, 12 Dec 2026): per
+    # participant name, "kept" (its previous setting kept: switching saved no
+    # more than the margin), "switched", or "failed" (the pinned re-solve did
+    # not solve). {} when no participant changed state.
+    participant_hysteresis: dict = field(default_factory=dict)
     # nimbus issue #788 (Mark Purcell, real live finding: a ~$34 credit
     # leaking into terminal_value_credit that #781's own soc_penalty fix
     # didn't touch). Root cause: grid_import_excess[t]'s own LP cost is
@@ -3671,9 +3677,24 @@ def _build_plan_once(
                 # infeasible. overfill[idx], pinned to max(0, soc - max_soc)
                 # by the same dominant penalty, takes the excess off; raising
                 # it further only shrinks the credit and adds penalty.
+                # A capped checkpoint (terminal_value_period_caps_kwh) credits at
+                # most `cap` kWh above the floor; the rest goes to an uncredited
+                # slack that earns nothing. The segments still fill highest rate
+                # first, so the kWh the cap keeps are the most valuable ones.
+                cap = (
+                    (b.terminal_value_period_caps_kwh or {}).get(idx)
+                    if idx != n - 1
+                    else None
+                )
+                uncredited = (
+                    {p.add_variable(f"terminal_uncredited_{b.name}_{idx}", lb=0.0): 1.0}
+                    if cap is not None
+                    else {}
+                )
                 p.add_eq_constraint(
                     {
                         **{seg: 1.0 for seg in seg_vars},
+                        **uncredited,
                         soc_vars[b.name][idx]: -1.0,
                         underfill_vars[b.name][idx]: -1.0,
                         overfill_vars[b.name][idx]: 1.0,
@@ -3681,6 +3702,12 @@ def _build_plan_once(
                     -b.min_soc_kwh,
                     name=f"terminal_value_segments_fill_{b.name}_{idx}",
                 )
+                if cap is not None:
+                    p.add_ub_constraint(
+                        {seg: 1.0 for seg in seg_vars},
+                        cap,
+                        name=f"terminal_value_cap_{b.name}_{idx}",
+                    )
                 for seg, (_width, rate) in zip(
                     seg_vars, b.terminal_value_breakpoints, strict=True
                 ):

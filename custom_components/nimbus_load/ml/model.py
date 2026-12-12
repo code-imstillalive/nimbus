@@ -1023,6 +1023,11 @@ def train_model(
     # lines up with grid index i (it doesn't, once any rows are skipped).
     grid_indices: list[int] = []
     lag_long_vals: list[float] = []
+    # Forgejo nimbus-issues #33 (Mark Purcell): True where a CONFIGURED
+    # temperature or humidity input had no reading (an outage), so the row
+    # was built with the 22 C / 50 % stand-in. Dropped below when enough real
+    # rows remain.
+    weather_missing: list[bool] = []
     # Start at LAG_LONG_STEPS so every row has real lag history behind it
     # from this same grid -- no separate fetch needed at training time,
     # unlike at forecast time where the lag has to come from somewhere.
@@ -1068,6 +1073,10 @@ def train_model(
         _sv_raw = solar_vals[i]
         tv = _tv_raw if _tv_raw is not None else 22.0
         hv = _hv_raw if _hv_raw is not None else 50.0
+        weather_missing.append(
+            (bool(temp_events) and _tv_raw is None)
+            or (bool(humidity_events) and _hv_raw is None)
+        )
         cv = _cv_raw if _cv_raw is not None else 0.0
         bv = _bv_raw if _bv_raw is not None else 0.0
         gv = _gv_raw if _gv_raw is not None else 0.0
@@ -1090,6 +1099,34 @@ def train_model(
         y_vals.append(lv)
         grid_indices.append(i)
         lag_long_vals.append(lag_long_v)
+
+    # Forgejo nimbus-issues #33: an hour whose configured temperature or
+    # humidity input was down is not real weather. Training on the 22 C / 50 %
+    # stand-in teaches the model that a 50-hour provider outage was 50 hours
+    # of mild weather. Leave those rows out, unless that would leave too few
+    # to train on (a new sensor with little history keeps the old behaviour).
+    n_missing = sum(weather_missing)
+    if n_missing and len(x_rows) - n_missing >= min_training_points:
+        keep = [k for k, m in enumerate(weather_missing) if not m]
+        x_rows = [x_rows[k] for k in keep]
+        y_vals = [y_vals[k] for k in keep]
+        grid_indices = [grid_indices[k] for k in keep]
+        lag_long_vals = [lag_long_vals[k] for k in keep]
+        _LOGGER.info(
+            "%sLeft %d training points out: their temperature or humidity "
+            "input had no reading.",
+            _pre,
+            n_missing,
+        )
+    elif n_missing:
+        _LOGGER.info(
+            "%s%d training points have no temperature or humidity reading; "
+            "kept with stand-in values, since leaving them out would leave "
+            "fewer than %d.",
+            _pre,
+            n_missing,
+            min_training_points,
+        )
 
     if len(x_rows) < min_training_points:
         _LOGGER.warning(
