@@ -2573,9 +2573,13 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # nimbus #2129: the runs a bursty load was learned to make.
             "run_profile": _run_profile_attr(self._trained),
             # What the pattern learner did (ml/pattern.py).
-            "pattern": self._pattern_cache[2]
-            if self._pattern_cache
-            else {"pattern": self._pattern_state},
+            "pattern": (
+                None
+                if not self._pattern_eligible
+                else self._pattern_cache[2]
+                if self._pattern_cache
+                else {"pattern": self._pattern_state}
+            ),
             "residual_drift_status": asdict(self._residual_drift_status),
             # nimbus issue #373 (Mark Purcell, codebase review): operator-
             # visible signal that this is an older-schema model being
