@@ -492,6 +492,36 @@ def test_the_ordinary_paths_grow_rewrite_and_skip_a_malformed_row_quietly(
         and _warnings(caplog) == []
     )
 
+    # test_a_day_the_table_lost_comes_back_from_the_archive (Forgejo
+    # nimbus-issues #34: 3 rows on a site whose archive keeps 120 days)
+    archive = {
+        "2026-09-20": {
+            "epr": 0.5,
+            "j_ref": 1.0,
+            "j_ach": -1.0,
+            "j_star": -2.0,
+            "regret_dollars": 1.0,
+            "epr_reliable": False,
+            "epr_reason": "grid_meter_disagrees",
+            "nimbus_version": "0.1.0",
+            "provisional": False,
+        },
+        "2026-09-24": {"epr": 0.1, "regret_dollars": 9.0},
+        "2026-09-23": {"captured_at": "only metadata"},
+    }
+    sys.modules["quality_history_store"] = type(sys)("quality_history_store")
+    sys.modules["quality_history_store"].cached_records = lambda: archive
+    try:
+        out = _carry(two, "2026-09-26", 55.0)
+    finally:
+        del sys.modules["quality_history_store"]
+    assert set(out) == {"2026-09-20", "2026-09-24", "2026-09-25", "2026-09-26"}
+    assert out["2026-09-24"] == two["2026-09-24"]  # a row already there stays
+    assert out["2026-09-20"]["regret_dollars"] == 1.0
+    assert out["2026-09-20"]["r"] == "m" and out["2026-09-20"]["v"] == "0.1.0"
+    assert "p" not in out["2026-09-20"]
+    assert len(_carry(two, "2026-09-26", 55.0)) == 3  # no archive, nothing added
+
     # test_the_cap_holds_after_recovery_and_the_cache_is_a_trimmed_copy
     cap = sw._QUALITY_HISTORY_MAX_DAYS
     full = {
