@@ -8,6 +8,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **An EV no longer switches between charging and idle every couple of minutes.** When charging the car now and selling now were worth almost the same, each new plan could tip the other way, starting and stopping the charger (seen on a tester's car at 11 kW). A participant now keeps what it was doing for up to 15 minutes unless switching saves more than the period-0 margin (`solver_period0_hysteresis`, 1 c by default), the same rule the home battery already follows. A setting it can't keep (the car unplugged) is dropped at once.
+
 - **EV charger blueprint: the charging current is set before the charger starts.** Before, it started the charger and then set the current, so a charger that starts at its own last setting (a Wattpilot, up to 22 kW) ran at full power until the new current landed. The current is now set first, and once more just after the start for a charger that ignores a setting sent while it is idle. Re-import the blueprint to get it.
 
 ## [0.133.1] - 2026-12-11

@@ -153,6 +153,92 @@ def test_hysteresis_survives_a_failing_re_solve(
     charging, discharging, pin_logger_on, monkeypatch
 ):
     # test_hysteresis_survives_a_failing_re_solve
+    # test_a_participant_keeps_its_previous_setting_within_the_margin (a tester's EV,
+    # 12 Dec 2026: the plan switched the car between 11 kW and idle every couple of
+    # minutes). Small stand-in plans; the alignment maps new period 0 to old period 0.
+    @dataclasses.dataclass
+    class _P:
+        status: str
+        total_cost: float
+        ev_kw: float
+        period0_hysteresis: str = "same_mode"
+        period0_hysteresis_delta: float | None = None
+        period0_hold_check: str = "not_holding"
+        period0_hold_check_delta: float | None = None
+        period0_hold_check_would_cap: bool | None = None
+        participant_hysteresis: dict = dataclasses.field(default_factory=dict)
+        periods: object = dataclasses.field(
+            default_factory=lambda: SimpleNamespace(hours=[1 / 60] * 30)
+        )
+
+        @property
+        def batteries(self):
+            n = 30
+            return [
+                SimpleNamespace(
+                    name="ev",
+                    charge_kw=np.full(n, max(0.0, -self.ev_kw)),
+                    discharge_kw=np.full(n, max(0.0, self.ev_kw)),
+                )
+            ]
+
+    monkeypatch.setattr(
+        solver_plan.network, "_align_previous_periods", lambda periods, prev: {0: 0}
+    )
+    ev = SimpleNamespace(name="ev", period0_pin_net_kw=None)
+    prev = _P("optimal", 10.0, -11.0)  # charging at 11 kW
+    new = _P("optimal", 10.0, 0.0, period0_hysteresis="kept")  # stops it
+    pins = []
+
+    def pinned_at(cost):
+        def resolve(name, kw, periods):
+            pins.append((name, kw, periods))
+            return _P("optimal", cost, kw)
+
+        return resolve
+
+    out = solver_plan.period0_participant_hysteresis(
+        new, prev, [ev], pinned_at(10.004), 0.01
+    )
+    assert out.participant_hysteresis == {"ev": "kept"} and out.ev_kw == -11.0
+    assert pins == [("ev", -11.0, 15)]  # 15 one-minute periods: a quarter hour
+    assert out.period0_hysteresis == "kept"  # the home battery's verdict carried over
+    out = solver_plan.period0_participant_hysteresis(
+        new, prev, [ev], pinned_at(10.05), 0.01
+    )
+    assert out.participant_hysteresis == {"ev": "switched"} and out.ev_kw == 0.0
+    out = solver_plan.period0_participant_hysteresis(
+        new,
+        prev,
+        [ev],
+        lambda *a: _P("infeasible", 0.0, -11.0),
+        0.01,
+    )
+    assert out.participant_hysteresis == {"ev": "failed"} and out.ev_kw == 0.0
+    # Same state, margin 0 or a pinned participant: nothing is re-solved.
+    pins.clear()
+    same = _P("optimal", 9.0, -10.5)
+    assert (
+        solver_plan.period0_participant_hysteresis(
+            same, prev, [ev], pinned_at(9.0), 0.01
+        )
+        is same
+    )
+    assert (
+        solver_plan.period0_participant_hysteresis(
+            new, prev, [ev], pinned_at(10.0), 0.0
+        )
+        is new
+    )
+    pinned_ev = SimpleNamespace(name="ev", period0_pin_net_kw=-5.0)
+    assert (
+        solver_plan.period0_participant_hysteresis(
+            new, prev, [pinned_ev], pinned_at(10.0), 0.01
+        )
+        is new
+    )
+    assert pins == []
+
     def boom(kw):
         raise RuntimeError("re-solve failed")
 
