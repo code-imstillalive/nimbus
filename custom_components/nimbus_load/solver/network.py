@@ -2795,9 +2795,12 @@ def _build_plan_once(
         # period0_pin_net_kw. Equality ROWS rather than bounds, so a pin the
         # other constraints cannot meet shows up as a non-optimal status on
         # the diagnostic re-solve instead of an lb > ub ValueError.
+        # Any battery (13 Dec 2026): this was the home battery only, so the
+        # pin the cars' keep rule (#2794) set on a car was never applied. Its
+        # "pinned" re-solve was the free plan again, judged "kept" at no
+        # cost, and the car switched all the same.
         if (
-            b_idx == 0
-            and b.available
+            b.available
             and b.period0_pin_net_kw is not None
             and n > 0
             and 0 not in gated_periods

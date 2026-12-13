@@ -12,15 +12,26 @@ only the far end is fake. Covers what lived in #216, #220, #239, #631, #1537,
 from __future__ import annotations
 
 import importlib
+import json
 import logging
 from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pytest
+import solver_plan
+import solver_publish
 import solver_shared
 import solver_writer as sw
 from golden.fake_ha import FakeHA, HistoryPoint
 from native_transport import use_native_fake
+from solver import lp, network
+from solver.elements import (
+    BatteryConfig,
+    GridConfig,
+    LoadConfig,
+    PeriodGrid,
+    SolarConfig,
+)
 from solver_inputs import p2p, price_blend, prices
 from solver_inputs import prices as price_inputs
 from solver_reports import quality as quality_reports
@@ -668,6 +679,134 @@ def test_a_stored_plan_that_did_not_solve_is_no_previous_plan(
         assert sw.load_previous_plan() is None
         path.write_text("not json", encoding="utf-8")
         assert sw.load_previous_plan() is None
+
+    # test_a_cars_plan_survives_the_store_so_the_next_solve_knows_it_was_charging
+    # (13 Dec 2026). The stored plan kept only the home battery, so the next
+    # solve never knew a car was charging: its start cost charged for
+    # carrying on, and the 12 Dec keep rule for cars never acted. Through the
+    # real save and load: the car's charging survives; a ~3 c gain no longer
+    # stops it; a real 20 c/kWh step still does; and the keep rule sees it.
+    n = 24
+    start = datetime(2026, 12, 13, 2, 0, tzinfo=UTC)
+    periods = PeriodGrid(np.full(n, 5.0 / 60.0), start=start)
+
+    def _cell(name, **over):
+        return BatteryConfig(
+            **{
+                "name": name,
+                "capacity_kwh": 120.0,
+                "initial_soc_kwh": 120.0,
+                "min_soc_kwh": 2.4,
+                "max_soc_kwh": 120.0,
+                "max_charge_kw": 0.0,
+                "max_discharge_kw": 0.0,
+                "charge_efficiency": 0.95,
+                "discharge_efficiency": 0.95,
+                "charge_cost": 0.005,
+                "discharge_cost": 0.01,
+                "salvage_value": 0.1,
+                **over,
+            }
+        )
+
+    def _car(cost, **over):
+        return _cell(
+            "car",
+            capacity_kwh=60.0,
+            initial_soc_kwh=52.0,
+            max_soc_kwh=60.0,
+            max_charge_kw=11.0,
+            salvage_value=0.12,
+            charge_start_cost=cost,
+            charge_min_kw=1.4 if cost else 0.0,
+            **over,
+        )
+
+    def _car_plan(export, cost, previous=None, live=True, **car):
+        return network.build_plan(
+            periods=periods,
+            grid=GridConfig(
+                import_price=np.full(n, 0.30),
+                export_price=export,
+                import_limit_kw=40.0,
+                export_limit_kw=40.0,
+            ),
+            batteries=[_cell("home"), _car(cost, **car)],
+            solar=SolarConfig(forecast_kw=np.full(n, 12.0)),
+            loads=[LoadConfig(name="load", forecast_kw=np.full(n, 1.0))],
+            previous_plan=previous,
+            # as the live solve; the first plan only has to charge now
+            solve_options=lp.CalibratedOptions() if live else None,
+        )
+
+    def _car_kw(plan):
+        return float(next(b for b in plan.batteries if b.name == "car").charge_kw[0])
+
+    flat = np.full(n, 0.08)
+    small, step = flat.copy(), flat.copy()
+    small[:6] = 0.085  # ~3 c for stopping now and starting half an hour on
+    step[:6] = 0.28
+    tmp_1 = tmp_path / "test_a_cars_plan_survives_the_store"
+    tmp_1.mkdir()
+    with monkeypatch.context() as mp:
+        path = tmp_1 / "plan_state.json"
+        mp.setattr(sw, "PLAN_STATE_PATH", str(path))
+        for cost, stays in ((0.0, False), (0.10, True)):
+            before = _car_plan(flat, cost, live=False)
+            assert _car_kw(before) == pytest.approx(11.0)
+            solver_publish.save_plan_state(before, list(periods.hours), start)
+            stored = sw.load_previous_plan()
+            assert [b.name for b in stored.batteries] == ["home", "car"]
+            kept = next(b for b in stored.batteries if b.name == "car")
+            assert np.allclose(kept.charge_kw, before.batteries[1].charge_kw)
+            after = _car_plan(small, cost, previous=stored)
+            assert after.status == "optimal"
+            assert (_car_kw(after) > 0.05) is stays, cost
+        assert _car_kw(_car_plan(step, 0.10, previous=stored)) < 0.05
+        # The keep rule: the car charged at 11 kW, the new plan stops it for
+        # ~3 c. With the stored plan it is re-solved pinned and judged; with
+        # a state file from before (home only) it was never even looked at.
+        stopped = _car_plan(small, 0.0, previous=stored)
+        assert _car_kw(stopped) < 0.05
+        pins = []
+
+        def _pinned(name, kw, pin_periods):
+            pins.append((name, round(kw, 3), pin_periods))
+            return _car_plan(
+                small,
+                0.0,
+                previous=stored,
+                period0_pin_net_kw=kw,
+                period0_pin_periods=pin_periods,
+            )
+
+        car_cfg = _car(0.0)
+        judged = solver_plan.period0_participant_hysteresis(
+            stopped, stored, [car_cfg], _pinned, 0.05
+        )
+        assert pins == [("car", -11.0, 3)]  # a quarter hour of 5-minute periods
+        assert judged.participant_hysteresis == {"car": "kept"}
+        assert _car_kw(judged) == pytest.approx(11.0)
+        old_file = json.loads(path.read_text(encoding="utf-8"))
+        del old_file["batteries"]
+        path.write_text(json.dumps(old_file), encoding="utf-8")
+        before_fix = sw.load_previous_plan()
+        assert [b.name for b in before_fix.batteries] == ["home"]
+        pins.clear()
+        assert (
+            solver_plan.period0_participant_hysteresis(
+                stopped, before_fix, [car_cfg], _pinned, 0.05
+            )
+            is stopped
+        )
+        assert pins == []
+        # A stored battery whose arrays are not the plan's length is left out.
+        old_file["batteries"] = [
+            {"name": "home", "charge_kw": [0.0] * n, "discharge_kw": [0.0] * n},
+            {"name": "car", "charge_kw": [1.0], "discharge_kw": [0.0]},
+        ]
+        path.write_text(json.dumps(old_file), encoding="utf-8")
+        assert [b.name for b in sw.load_previous_plan().batteries] == ["home"]
 
     # test_state_of_health_derates_the_pack_and_a_nonsense_value_is_ignored_once
     caplog.clear()
