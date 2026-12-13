@@ -1601,7 +1601,7 @@ class NimbusParticipantRequiredCharge(NumberEntity):
     _attr_native_max_value = 100.0
     _attr_native_step = 1.0
     _attr_native_unit_of_measurement = "%"
-    _attr_mode = NumberMode.SLIDER
+    _attr_mode = NumberMode.BOX
 
     def __init__(
         self, entry: Any, subentry: Any, sw_version: str | None, store: Any
