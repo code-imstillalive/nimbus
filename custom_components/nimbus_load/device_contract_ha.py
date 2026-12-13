@@ -722,6 +722,13 @@ async def async_keep(
         )
         if kept.conflicts or kept.problems:
             return "keep_not_possible"
+        # The new revision must give back the value being kept; one the
+        # document can't hold would otherwise be written back as something
+        # else, after the household was told it was kept (13 Dec 2026).
+        if not device_import.keeps_value(
+            kept.document, snapshot(hass, entry), part, subentry_id, key
+        ):
+            return "keep_not_possible"
         result = await _async_commit_active(
             hass, entry, state["revision"], kept.document, f"drift_keep:{key}"
         )
