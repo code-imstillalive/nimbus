@@ -415,6 +415,45 @@ def test_a_forecast_swapped_with_its_own_band_cannot_build(
         # Every solve was tied to the home battery's own previous plan only.
         assert tied_to and all(t == [("home", pytest.approx(10.0))] for t in tied_to)
 
+        # House battery first, through the live path (household, 13 Dec
+        # 2026), and the size of its weight: 8 kW of spare solar for four
+        # hours, a home battery that takes 5 kW and a car that takes 7 kW.
+        # Both fill either way, so who goes first is a tie: the home battery
+        # does, at its full rate. At a quarter of the weight
+        # (network.HOME_FIRST_EARLINESS_FACTOR 10) the smoothness term holds
+        # it at 3.7 kW.
+        def _spare():
+            flat = dict.fromkeys(("export_price", "export_price_lower"), [0.04] * N)
+            return _inputs(
+                import_price=[0.30] * N,
+                import_price_upper=[0.30] * N,
+                export_bonus_price=[0.0] * N,
+                solar_kw=[11.0] * N,
+                solar_lower_kw=[11.0] * N,
+                solar_upper_kw=[11.0] * N,
+                load_kw=[3.0] * N,
+                load_lower_kw=[3.0] * N,
+                load_upper_kw=[3.0] * N,
+                max_charge_kw=5.0,
+                **flat,
+            )
+
+        car = dataclasses.replace(car, initial_soc_kwh=30.0)
+        spare = solver_plan.assemble_and_solve_plan(dict(cfg), **_spare()).plan
+        assert _charge0(spare, "home") == pytest.approx(5.0, abs=1e-3)
+        assert _charge0(spare, "car") == pytest.approx(3.0, abs=1e-3)
+        # A car that is away for this solve does not count: the plan is the
+        # one a site with no car gets, whatever the weight.
+        car = dataclasses.replace(car, available=False)
+        away = solver_plan.assemble_and_solve_plan(dict(cfg), **_spare()).plan
+        mp.setattr(solver_plan.network, "HOME_FIRST_EARLINESS_FACTOR", 0.0)
+        away_unweighted = solver_plan.assemble_and_solve_plan(
+            dict(cfg), **_spare()
+        ).plan
+        assert np.array_equal(away.battery_charge_kw, away_unweighted.battery_charge_kw)
+        assert np.array_equal(away.grid_export_kw, away_unweighted.grid_export_kw)
+        assert away.total_cost == away_unweighted.total_cost
+
     # test_the_first_solve_of_each_wall_clock_interval_ranges_and_the_rest_defer
     first = _at(ON)
     assert first.plan.grid_signals is not None and not first.flex_ranging_deferred

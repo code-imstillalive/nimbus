@@ -1720,7 +1720,8 @@ def _previous_batteries(
     2026), so the next solve knows what each was doing. `summed` is the sum
     over all of them under the primary battery's name: all a state file from
     before this holds, and what is used for it. A stored battery that cannot
-    be read, or whose arrays are not the plan's length, is left out: it gets
+    be read, or whose arrays are not the plan's length or hold a value that
+    is not a number, is left out: it gets
     no continuity for one solve, as a new participant does."""
     if not isinstance(saved, list) or not saved:
         return [summed]
@@ -1734,6 +1735,8 @@ def _previous_batteries(
         except (KeyError, TypeError, ValueError):
             continue
         if charge.shape != (n,) or discharge.shape != (n,):
+            continue
+        if not (np.isfinite(charge).all() and np.isfinite(discharge).all()):
             continue
         out.append(
             network.BatteryPlan(

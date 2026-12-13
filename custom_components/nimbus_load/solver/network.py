@@ -425,8 +425,8 @@ DEFAULT_BATTERY_CHARGE_EARLINESS_BUDGET_KW: float = MIN_CHARGE_DISCHARGE_COST_SP
 # On a site with participants (a car, a second battery), spare energy that
 # can go to the home battery or to a participant for the same money goes to
 # the home battery first; a participant takes what the home battery cannot
-# (it is full, or at its charge rate). All of it only with more than one
-# battery and only in the tie-break (secondary) objective, so a site with
+# (it is full, or at its charge rate). All of it only beside a participant
+# that is there for this solve (plugged in) and only in the tie-break (secondary) objective, so a site with
 # one battery is unchanged and no real price is outbid:
 # - WHEN: the home battery's charge-earliness budget is this many times the
 #   others' (0.2 against 0.005 $/kWh across the whole horizon), so of two
@@ -435,11 +435,13 @@ DEFAULT_BATTERY_CHARGE_EARLINESS_BUDGET_KW: float = MIN_CHARGE_DISCHARGE_COST_SP
 #   $/kWh, more than charging the home battery costs at any time in the
 #   plan, so when there is not enough for both the home battery gets it
 #   (without this the earliness cost alone sent it to the participant);
-# - the home battery doing MORE than its previous plan said, charging or
-#   carrying the house, is not held back by the plan-to-plan anchor
-#   (proximal_weight). Measured without it: after a car's departure
-#   charge had taken all the spare solar, the home battery's plan of 0 kW
-#   held it idle while 4.4 kW was sold;
+# - the home battery is tied to its previous plan (proximal_weight) for
+#   period 0 only, and there doing MORE than that plan said, charging or
+#   carrying the house, is free. Measured with the tie as it was: after a
+#   car's departure charge had taken all the spare solar, the home
+#   battery's plan of 0 kW held it idle while 4.4 kW was sold; and on a
+#   morning with more sun than the previous plan expected it stayed on
+#   that plan's slow ramp;
 # - a kWh taken OUT of a participant that can discharge (a second battery)
 #   carries the same 0.2 $/kWh. Without this and the line above the second
 #   battery picked up every wobble of the house's use at night (measured:
@@ -448,9 +450,9 @@ DEFAULT_BATTERY_CHARGE_EARLINESS_BUDGET_KW: float = MIN_CHARGE_DISCHARGE_COST_SP
 # $/kW and 0.005 $/kWh a step) still held a 5 kW home battery at 2.6 kW
 # beside a car; at 40x it charges at 5 kW. These are tie-break weights, not
 # prices: whatever their size they cannot move the plan's real cost by more
-# than the calibrated objective's tolerance (lp.CalibratedOptions, 1e-4 of
-# the plan's cost: about 0.1 c on a $13 plan; the smallest real price step
-# is 0.1 c/kWh). A car's required charge by its departure is a constraint,
+# than the slack the tie-break solve is given on it (lp.py's
+# _LEX_PRIMARY_TIE_ABS_SLACK, $1e-7, and $1e-5 on its one retry: a
+# thousandth of a cent). A car's required charge by its departure is a constraint,
 # above every cost. With the calibrated objective off there is no tie-break
 # objective and none of this is added: as real costs they would outbid
 # prices.
@@ -1484,6 +1486,7 @@ def _add_proximal_penalty(
     *,
     use_secondary: bool = False,
     free_increase: bool = False,
+    free_decrease: bool = False,
 ) -> None:
     """Add the L1-linearized deviation penalty (mechanism 1, this
     module's own docstring) for one dispatch-variable family across every
@@ -1547,6 +1550,8 @@ def _add_proximal_penalty(
         # `free_increase` (house battery first, HOME_FIRST_EARLINESS_FACTOR):
         # going ABOVE the previous value costs nothing; going below it does.
         increase_cost = 0.0 if free_increase else penalty_cost
+        # `free_decrease`: the same for going BELOW it (selling less).
+        decrease_cost = 0.0 if free_decrease else penalty_cost
         dev_pos = p.add_variable(
             f"prox_pos_{family}_{new_idx}",
             lb=0.0,
@@ -1555,11 +1560,11 @@ def _add_proximal_penalty(
         dev_neg = p.add_variable(
             f"prox_neg_{family}_{new_idx}",
             lb=0.0,
-            cost=0.0 if use_secondary else penalty_cost,
+            cost=0.0 if use_secondary else decrease_cost,
         )
         if use_secondary:
             p.set_secondary_cost(dev_pos, increase_cost)
-            p.set_secondary_cost(dev_neg, penalty_cost)
+            p.set_secondary_cost(dev_neg, decrease_cost)
         p.add_eq_constraint(
             {var_names[new_idx]: 1.0, dev_pos: -1.0, dev_neg: 1.0}, prev_value
         )
@@ -2416,7 +2421,9 @@ def _build_plan_once(
     _use_secondary_costs = solve_options is not None
     # House battery first (HOME_FIRST_EARLINESS_FACTOR): a tie-break, so only
     # where there is a secondary objective, and only beside a participant.
-    _home_first = _use_secondary_costs and len(batteries) > 1
+    # A participant that is away for this solve (unplugged) does not count:
+    # that site plans exactly as one with no participant.
+    _home_first = _use_secondary_costs and any(b.available for b in batteries[1:])
 
     # nimbus issue #493 (Signals 4/7 of #489): grid.import_limit_kw/
     # export_limit_kw may now be a plain scalar (every existing caller)
@@ -3617,10 +3624,15 @@ def _build_plan_once(
                             earliness_costs.setdefault(b.name, np.zeros(n))[t] = cost
                     if participant_kwh:
                         # ... and out of it: of two batteries that could
-                        # carry the house, the home battery does
+                        # carry the house, the home battery does, and does
+                        # so first (a participant's kWh out is dearer the
+                        # sooner it is taken: twice at the start of the
+                        # plan, falling to once at its end)
                         p.set_secondary_cost(
                             discharge_vars[b.name][t],
-                            participant_kwh * float(hours[t]),
+                            participant_kwh
+                            * (2.0 - float(elapsed_hours[t]) / horizon_hours)
+                            * float(hours[t]),
                         )
     # Two-tier export bonus (see elements.py's own GridConfig docstring):
     # export_bonus[t] earns an EXTRA revenue credit on top of whatever
@@ -3803,6 +3815,10 @@ def _build_plan_once(
         (grid_import, "grid_import", prev_grid_import),
         (grid_export, "grid_export", prev_grid_export),
     ):
+        # House battery first: beside a participant, selling LESS than the
+        # previous plan said is free, in every period. Held to that plan, a
+        # car plugged in under spare solar took 0.2 to 1.9 kW while 1.4 kW
+        # went on being sold for the next 90 minutes (measured).
         _add_proximal_penalty(
             p,
             var_names,
@@ -3811,6 +3827,7 @@ def _build_plan_once(
             prev_values,
             proximal_weight,
             use_secondary=_use_secondary_costs,
+            free_decrease=_home_first and var_names is grid_export,
         )
         if max_rate_kw is not None:
             _add_rate_limit(
@@ -3851,18 +3868,22 @@ def _build_plan_once(
             (charge_vars[b.name], f"charge_{b.name}", prev_charge_b),
             (discharge_vars[b.name], f"discharge_{b.name}", prev_discharge_b),
         ):
+            # House battery first: the home battery is tied to its previous
+            # plan for period 0 only (the one dispatched), and there doing
+            # MORE than that plan said is free. Tied for the whole horizon,
+            # a morning with more sun than the previous plan expected left
+            # it on that plan's slow ramp while the car took the rest
+            # (measured from 05:30: 1.34 kWh into it against 2.60 on main).
+            home_first_b = _home_first and b is batteries[0]
             _add_proximal_penalty(
                 p,
                 var_names,
                 family,
-                alignment,
+                {0: alignment[0]} if home_first_b and 0 in alignment else alignment,
                 prev_values,
                 proximal_weight,
                 use_secondary=_use_secondary_costs,
-                # house battery first: charging MORE, or carrying MORE of
-                # the house, than its previous plan said is not held back
-                # for a participant
-                free_increase=_home_first and b is batteries[0],
+                free_increase=home_first_b,
             )
             if max_rate_kw is not None:
                 _add_rate_limit(

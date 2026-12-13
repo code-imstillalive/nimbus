@@ -784,9 +784,7 @@ def test_a_stored_plan_that_did_not_solve_is_no_previous_plan(
                 pins.append((name, round(kw, 3), pin_periods))
                 return _fleet_plan(
                     export,
-                    solver_plan._keep_rule_batteries(
-                        fleet, free, name, kw, pin_periods
-                    ),
+                    solver_plan._keep_rule_batteries(fleet, name, kw, pin_periods),
                     previous,
                     grid,
                 )
@@ -821,16 +819,27 @@ def test_a_stored_plan_that_did_not_solve_is_no_previous_plan(
         assert _kw(free) == pytest.approx(11.0)
         assert _kw(free, "home") == pytest.approx(5.0)
         assert judged is free and pins == []
-        # In a re-solve for a car, the home battery is held at its OWN 5 kW.
-        # It was held at the fleet's sum (16 kW for a 5 kW battery), which
-        # cannot be met: with two cars, one charging, the other's stop was
-        # never judged.
-        held = solver_plan._keep_rule_batteries(fleet, free, "car", -3.0, 3)
+        # In a re-solve for a car, the home battery is left free (14 Dec
+        # 2026). Held at what the free plan chose for it, it could not take
+        # up what the kept car no longer left: a kept car bought from the
+        # grid. (Before that it was held at the fleet's sum, 16 kW for a 5 kW
+        # battery, and the re-solve never solved.)
+        held = solver_plan._keep_rule_batteries(fleet, "car", -3.0, 3)
+        assert held[0] is fleet[0]
+        assert held[1].period0_pin_net_kw == -3.0
+        assert held[1].period0_pin_periods == 3
+        # Unless the home battery's own rule has just kept it: then it stays
+        # at that plan's value for period 0.
+        held = solver_plan._keep_rule_batteries(
+            fleet, "car", -3.0, 3, home_kept_kw=-5.0
+        )
         assert [b.period0_pin_net_kw for b in held] == pytest.approx([-5.0, -3.0])
         assert [b.period0_pin_periods for b in held] == [1, 3]
         # A home battery that already carries a pin (a commitment) keeps it.
         committed = [dataclasses.replace(fleet[0], period0_pin_net_kw=2.0), fleet[1]]
-        held = solver_plan._keep_rule_batteries(committed, free, "car", 0.0, 3)
+        held = solver_plan._keep_rule_batteries(
+            committed, "car", 0.0, 3, home_kept_kw=-5.0
+        )
         assert held[0] is committed[0]
 
         # The home battery's own rule (#1654) reads the home battery's own
@@ -921,12 +930,18 @@ def test_a_stored_plan_that_did_not_solve_is_no_previous_plan(
         pins.clear()
         free, judged = _judged(_export(0.083), from_before)
         assert judged is free and pins == []
-        # A stored battery whose arrays are not the plan's length, or that
-        # cannot be read, is left out; the others are kept.
+        # A stored battery whose arrays are not the plan's length, that holds
+        # a value that is not a number, or that cannot be read, is left out;
+        # the others are kept.
         old_file["batteries"] = [
             {"name": "home", "charge_kw": [1.0] * n, "discharge_kw": [0.0] * n},
             {"name": "car", "charge_kw": [1.0], "discharge_kw": [0.0]},
             {"name": "van", "charge_kw": "?", "discharge_kw": [0.0] * n},
+            {
+                "name": "ute",
+                "charge_kw": [1.0] * (n - 1) + [float("nan")],
+                "discharge_kw": [0.0] * n,
+            },
             "not a battery",
         ]
         path.write_text(json.dumps(old_file), encoding="utf-8")
@@ -999,6 +1014,89 @@ def test_a_stored_plan_that_did_not_solve_is_no_previous_plan(
     tied = solver_plan._anchor_plan(idle, [home, same_value])
     woken = _spare([home, same_value], tied, grid=minutes)
     assert _kw(woken, "home") == pytest.approx(5.0, abs=1e-3)
+    # A morning with more sun than the previous plan expected. That plan had
+    # the home battery (nearly full) charging from the twelfth minute; with
+    # sun from the start it charges at once and is done by then. It is tied
+    # to its previous plan for the period being dispatched only: tied for the
+    # whole plan, charging less LATER than that plan said cost more than
+    # charging first gained, and it waited while the car took the sun
+    # (measured from 05:30: 1.34 kWh into it against 2.60 on main).
+    topping = _cell("home", initial_soc_kwh=13.0)
+    late_sun = np.array([1.0] * 12 + [9.0] * 12)
+    expected = network.build_plan(
+        periods=minutes,
+        grid=GridConfig(
+            import_price=np.full(n, 0.30),
+            export_price=np.full(n, 0.04),
+            import_limit_kw=40.0,
+            export_limit_kw=40.0,
+        ),
+        batteries=[topping, same_value],
+        solar=SolarConfig(forecast_kw=late_sun),
+        loads=[LoadConfig(name="load", forecast_kw=np.full(n, 1.0))],
+        solve_options=lp.CalibratedOptions(),
+    )
+    assert [_kw(expected, "home", t) for t in (0, 11, 12)] == pytest.approx(
+        [0.0, 0.0, 5.0], abs=1e-3
+    )
+    tied = solver_plan._anchor_plan(expected, [topping, same_value])
+    sunny = _spare([topping, same_value], tied, grid=minutes)
+    assert [_kw(sunny, "home", t) for t in (0, 5, 12)] == pytest.approx(
+        [5.0, 5.0, 0.0], abs=1e-3
+    )
+    assert _kw(sunny) == pytest.approx(3.0, abs=1e-3)
+    # A car plugged in while spare solar is being sold (the home battery is
+    # full; the car has room for two minutes of it, so when it charges is a
+    # tie): selling LESS than the previous plan said is free beside a
+    # participant, so the car takes it at once. Held to that plan's export,
+    # a car took 0.2 to 1.9 kW while 1.4 kW was sold for 90 minutes more.
+    full = _cell("home", initial_soc_kwh=13.5)
+    nearly = dataclasses.replace(same_value, initial_soc_kwh=59.8)
+    unplugged = dataclasses.replace(nearly, available=False)
+    selling = _spare([full, unplugged], grid=minutes)
+    assert float(selling.grid_export_kw[0]) == pytest.approx(8.0, abs=1e-3)
+    tied = solver_plan._anchor_plan(selling, [full, nearly])
+    plugged_in = _spare([full, nearly], tied, grid=minutes)
+    assert _kw(plugged_in) == pytest.approx(8.0, abs=1e-3)
+    assert float(plugged_in.grid_export_kw[0]) == pytest.approx(0.0, abs=1e-3)
+    # Which ties to the previous plan are loosened, and only beside a
+    # participant that is there: the home battery's to period 0 with more
+    # being free, the export's downward. A site with one battery, or with
+    # its car away, is tied exactly as before.
+    ties = {}
+    real_tie = network._add_proximal_penalty
+
+    def _spy_tie(p, var_names, family, alignment, previous_values, weight, **kw):
+        ties[family] = (
+            tuple(sorted(alignment)),
+            kw.get("free_increase", False),
+            kw.get("free_decrease", False),
+        )
+        return real_tie(p, var_names, family, alignment, previous_values, weight, **kw)
+
+    every = tuple(range(n))
+    with monkeypatch.context() as mp:
+        mp.setattr(network, "_add_proximal_penalty", _spy_tie)
+        _spare([full, nearly], tied, grid=minutes)
+        assert ties["grid_export"] == (every, False, True)
+        assert ties["grid_import"] == (every, False, False)
+        assert ties["charge_home"] == ((0,), True, False)
+        assert ties["discharge_home"] == ((0,), True, False)
+        for site in ([full, unplugged], [full]):
+            ties.clear()
+            _spare(site, tied, grid=minutes)
+            assert set(ties.values()) == {(every, False, False)}
+            assert "charge_home" in ties and "grid_export" in ties
+    # A second battery's kWh out is dearer the sooner it is taken, so when
+    # both batteries will be needed before the sun is back, the home battery
+    # goes first and the second battery last.
+    small = _cell("home", initial_soc_kwh=1.7)  # 0.95 kWh to give: under an hour
+    both = _spare([small, _cell("pack", initial_soc_kwh=1.7)], solar_kw=0.0)
+    assert both.status == "optimal"
+    assert _kw(both, "home") == pytest.approx(-1.0, abs=1e-3)
+    assert _kw(both, "pack") == pytest.approx(0.0, abs=1e-3)
+    assert _kw(both, "pack", 1) == pytest.approx(0.0, abs=1e-3)
+    assert _kw(both, "pack", n - 1) == pytest.approx(-1.0, abs=1e-3)
     # At night, beside a second battery that could carry the house just as
     # well, the home battery carries it.
     pack = _cell("pack")
@@ -1044,7 +1142,12 @@ def test_a_stored_plan_that_did_not_solve_is_no_previous_plan(
     # measured, a car stopped and 5 kW sold). On a site with one battery the
     # attempt runs exactly as it did.
     nearly_full = _cell("home", initial_soc_kwh=13.4)
-    for site, quiet in (([nearly_full, same_value], True), ([nearly_full], False)):
+    away_car = dataclasses.replace(same_value, available=False)
+    for site, quiet in (
+        ([nearly_full, same_value], True),
+        ([nearly_full], False),
+        ([nearly_full, away_car], False),
+    ):
         caplog.clear()
         with monkeypatch.context() as mp:
             mp.setattr(lp, "_lex_calibration_failed_until", 0.0)
