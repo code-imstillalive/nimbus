@@ -8,6 +8,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **A car's charger no longer switches on and off for a few cents.** Each start of a car's charging now costs the plan $0.10 (new per-car setting `number.nimbus_<car>_charger_start_cost`), so with only solar the car keeps charging in steady blocks instead of swapping with the house battery on every re-plan; a real price difference still stops it. A car's charging is planned at no less than 1.4 kW, a charger's 6 A minimum. (A tester: on and off 9 times in two hours.)
 ## [0.137.0] - 2026-12-13
 
 **A car's departure time and required charge as entities; "Part of" the house total sticks; the EV blueprint only takes a car's planned power.**

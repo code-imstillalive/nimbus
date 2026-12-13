@@ -1591,6 +1591,55 @@ def _add_intraplan_smoothness_penalty(
         )
 
 
+#: Above this a battery counts as charging (kW).
+_CHARGING_KW = 0.05
+
+
+def _add_charge_start_cost(
+    p: LPProblem,
+    name: str,
+    charge_names: Sequence[str],
+    start_cost: float,
+    *,
+    min_kw: float = 0.0,
+    charging_before: bool,
+) -> None:
+    """Each start of this battery's charging costs `start_cost` $ (13 Dec
+    2026, a tester's car charger on/off 9 times in two hours). A binary
+    `on[t]` bounds the charge by its own upper bound; `start[t]` is at least
+    `on[t] - on[t-1]`, period 0 against whether it was charging in the
+    previous plan, so continuing costs nothing and each new start costs.
+    Adds nothing when the cost is 0 or the battery can never charge."""
+    if start_cost <= 0.0:
+        return
+    bounds = [(v, p.upper_bound(v)) for v in charge_names]
+    if not any(ub > 0.0 for _v, ub in bounds):
+        return
+    previous: str | None = None
+    for t, (v, ub) in enumerate(bounds):
+        on = p.add_variable(f"charge_on_{name}_{t}", binary=True)
+        if ub > 0.0:
+            # on <=> charging: at most its bound when on, at least a
+            # trickle when on, so "on" can never sit at 0 kW for free.
+            p.add_ub_constraint({v: 1.0, on: -ub}, 0.0)
+            floor = max(min_kw, 2 * _CHARGING_KW)
+            if floor > ub:
+                p.add_ub_constraint({on: 1.0}, 0.0)
+                p.add_ub_constraint({v: 1.0}, 0.0)
+            else:
+                p.add_ub_constraint({v: -1.0, on: floor}, 0.0)
+        else:
+            p.add_ub_constraint({on: 1.0}, 0.0)
+        start = p.add_variable(f"charge_start_{name}_{t}", lb=0.0, cost=start_cost)
+        if previous is None:
+            # start >= on - before
+            p.add_ub_constraint({on: 1.0, start: -1.0}, 1.0 if charging_before else 0.0)
+        else:
+            # start >= on[t] - on[t-1]
+            p.add_ub_constraint({on: 1.0, previous: -1.0, start: -1.0}, 0.0)
+        previous = on
+
+
 def _add_group_direction_binary(
     p: LPProblem, name: str, forwards: Sequence[str], reverses: Sequence[str]
 ) -> None:
@@ -3787,6 +3836,18 @@ def _build_plan_once(
         prev_bp = prev_batteries_by_name.get(b.name)
         prev_charge_b = prev_bp.charge_kw if prev_bp is not None else None
         prev_discharge_b = prev_bp.discharge_kw if prev_bp is not None else None
+        _add_charge_start_cost(
+            p,
+            b.name,
+            charge_vars[b.name],
+            b.charge_start_cost,
+            min_kw=b.charge_min_kw,
+            charging_before=bool(
+                prev_charge_b is not None
+                and len(prev_charge_b) > 0
+                and float(prev_charge_b[0]) > _CHARGING_KW
+            ),
+        )
         for var_names, family, prev_values in (
             (charge_vars[b.name], f"charge_{b.name}", prev_charge_b),
             (discharge_vars[b.name], f"discharge_{b.name}", prev_discharge_b),
