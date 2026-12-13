@@ -42,13 +42,17 @@ blueprint:
             Each car's own planned-power sensor,
             sensor.nimbus_solver_battery_N_kw (N = the car's slot; its
             battery_name attribute names it). Negative = charge. One car, or
-            every car that uses this charger.
+            every car that uses this charger. Only power sensors (kW) are
+            offered: the car's planned charge level (its _soc_pct sensor) is
+            not this, and a sensor that is not in kW makes the automation run
+            the fallback and tell you, instead of reading it as power.
           selector:
             entity:
               multiple: true
               filter:
                 - integration: nimbus_load
                   domain: sensor
+                  device_class: power
         connected_sensors:
           name: Which car is plugged in
           description: >-
@@ -282,12 +286,19 @@ variables:
       {% endif %}
     {% endfor %}
     {{ ns.gap }}
+  # The car's sensor must be its planned POWER in kW (13 Dec 2026: a
+  # tester's automation read the car's planned charge level, 41 %, as
+  # power, so it never started the charger).
+  car_is_power: >-
+    {{ car_entity in ['', '!']
+       or state_attr(car_entity, 'unit_of_measurement') == 'kW' }}
   plan_ok: >-
     {% set gen = state_attr(plan_entity, 'generated_at') %}
     {% set gen_t = as_datetime(gen) if gen else none %}
     {% set age_s = (now() - gen_t).total_seconds() if gen_t else 999999 %}
     {{ car_entity != '!'
        and (car_entity == '' or is_number(car_raw))
+       and car_is_power
        and state_attr(plan_entity, 'status') == 'optimal'
        and age_s <= (stale_min | float(10)) * 60 }}
   # The plan's charge for the car now, kW (positive here).
@@ -341,6 +352,20 @@ actions:
               - condition: template
                 value_template: "{{ trigger.id == 'disarmed' or changed }}"
             then: !input fallback_actions
+          - if:
+              - condition: template
+                value_template: "{{ not car_is_power and changed }}"
+            then:
+              - action: persistent_notification.create
+                data:
+                  notification_id: nimbus_ev_charger_not_power
+                  title: Nimbus EV charger automation
+                  message: >-
+                    {{ car_entity }} is not a car's planned power in kW
+                    (it reads {{ car_raw }} {{ state_attr(car_entity,
+                    'unit_of_measurement') }}). Pick the car's
+                    sensor.nimbus_solver_battery_N_kw in the automation.
+                    Until then the charger runs your fallback.
       - alias: Charge (or hold at the minimum)
         conditions:
           - condition: template

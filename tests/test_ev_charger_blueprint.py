@@ -49,6 +49,7 @@ def run(
     helper_age_s: float = 0,
     extra: dict[str, str] | None = None,
     changed_s: float = 3600,
+    car_unit: str = "kW",
     **inputs: Any,
 ) -> tuple[list[str], dict[str, Any]]:
     bp = yaml.load(BLUEPRINT.read_text(encoding="utf-8"), Loader=_Loader)
@@ -62,7 +63,9 @@ def run(
     }
     gen = (NOW - timedelta(seconds=plan_age_s)).isoformat()
     states = {
-        CAR: _State(car, {}, NOW - timedelta(seconds=changed_s)),
+        CAR: _State(
+            car, {"unit_of_measurement": car_unit}, NOW - timedelta(seconds=changed_s)
+        ),
         PLAN: _State(
             "0",
             {"status": status, "generated_at": gen},
@@ -71,7 +74,8 @@ def run(
         ARM: _State("on" if armed else "off", {}, NOW),
     }
     for entity, value in (extra or {}).items():
-        states[entity] = _State(value, {}, NOW)
+        unit = {"unit_of_measurement": "kW"} if entity.endswith("_kw") else {}
+        states[entity] = _State(value, unit, NOW)
     if helper is not None:
         states[STATE] = _State(helper, {}, NOW - timedelta(seconds=helper_age_s))
     r = _Run(states, values, NOW)
@@ -120,6 +124,24 @@ def test_the_charger_follows_the_cars_plan_and_stops_safely():
     assert ran == []
     ran, _ = run("disarmed", car="-7.0", armed=False, helper="CHARGING")
     assert ran[0] == "fallback_actions"
+    # test_a_car_sensor_that_is_not_power_runs_the_fallback_and_says_so
+    # (13 Dec 2026: a tester picked the car's planned charge level, 41 %,
+    # which read as "no charge", so the charger never started). Not kW:
+    # the fallback, and a notification naming the sensor, never a charge.
+    ran, ctx = run("tick", car="41.21", car_unit="%", helper="STOPPED")
+    assert ctx["want"] == "FALLBACK" and ctx["car_is_power"] is False
+    assert ran[0] == "fallback_actions"
+    assert any(r.startswith("persistent_notification.create") for r in ran), ran
+    ran, ctx = run("tick", car="-7.0", car_unit="%", helper="STOPPED")
+    assert ctx["want"] == "FALLBACK" and "start_actions" not in ran
+    bp = yaml.load(BLUEPRINT.read_text(encoding="utf-8"), Loader=_Loader)
+    selector = bp["blueprint"]["input"]
+    cars = next(
+        v["input"]["car_power_sensors"]
+        for v in selector.values()
+        if "car_power_sensors" in v.get("input", {})
+    )
+    assert cars["selector"]["entity"]["filter"][0]["device_class"] == "power"
 
 
 def test_below_the_minimum_it_holds_the_minimum_then_stops():

@@ -8,6 +8,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **EV charger blueprint: only a car's planned power can be picked.** Its car field offers only power sensors (kW). A sensor that isn't in kW (such as the car's planned charge level, which read as "no charge" so the charger never started) runs the fallback and raises a notification naming the sensor, instead of being read as power. Re-import the blueprint to get it.
 ## [0.136.0] - 2026-12-13
 
 **The house load forecast keeps up with how the house is used now; every plan row says why.**
