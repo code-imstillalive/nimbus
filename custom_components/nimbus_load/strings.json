@@ -1277,6 +1277,9 @@
       "deferrable_target_kwh": {
         "name": "Target"
       },
+      "participant_charger_minimum_kw": {
+        "name": "Charger minimum"
+      },
       "participant_charger_start_cost": {
         "name": "Charger start cost"
       },
