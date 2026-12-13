@@ -1,0 +1,125 @@
+"""A car's departure time and required charge as entities (household and
+Chris, 13 Dec 2026: "is it possible to have entities for these 2, to make
+changing them regularly far easier?" -- for everyone).
+
+Each Battery Participant gets:
+
+- `time.nimbus_<car>_departure` -- when the car must be ready;
+- `number.nimbus_<car>_required_charge_by_departure` -- the charge (%) it
+  must hold by then; 0 means no deadline.
+
+Changing one needs no reload: the next solve reads them, the same way a
+Controllable Load's live numbers are read (#645). The car's Configure form
+keeps its two fields: the latest edit wins. A Configure save is newer than
+the entity's value when the form's value changed since the entity last saw
+it, so the entity takes the form's value on that reload.
+
+Pure helpers here have no Home Assistant import, so the solver can use them.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+DEPARTURE_KEY = "battery_participant_departure_hour"
+REQUIRED_KEY = "battery_participant_must_have_soc_by_departure_percent"
+
+TIME_SUFFIX = "departure"
+NUMBER_SUFFIX = "required_charge_by_departure"
+
+#: Before anything is set: 07:00, and no deadline.
+DEFAULT_DEPARTURE_HOURS = 7.0
+
+
+def slug(title: str) -> str:
+    """The same slug as every other per-subentry entity (solver_writer's
+    `_slug_for_controllable_load_entity_id`)."""
+    out = re.sub(r"[^a-z0-9]+", "_", str(title).lower()).strip("_")
+    return out or "load"
+
+
+def time_entity_id(title: str) -> str:
+    return f"time.nimbus_{slug(title)}_{TIME_SUFFIX}"
+
+
+def number_entity_id(title: str) -> str:
+    return f"number.nimbus_{slug(title)}_{NUMBER_SUFFIX}"
+
+
+def state_hours(state: Any) -> float | None:
+    """A time entity's state ("07:30:00") as hours (7.5), None if unreadable."""
+    try:
+        parts = str(state).split(":")
+        return int(parts[0]) + int(parts[1]) / 60
+    except (IndexError, TypeError, ValueError):
+        return None
+
+
+def state_percent(state: Any) -> float | None:
+    try:
+        value = float(state)
+    except (TypeError, ValueError):
+        return None
+    return value if 0.0 <= value <= 100.0 else None
+
+
+def resolve(data: dict, title: str | None, states: Any) -> dict:
+    """`data` with the two live entities' values on top. `states` is
+    `hass.states` (anything with `.get(entity_id)`), or None.
+
+    Only both entities readable changes anything: then a required charge
+    of 0 clears the deadline, and otherwise both entity values are used.
+    A missing or unavailable entity leaves the form's values in force."""
+    if states is None or not title:
+        return data
+    t = states.get(time_entity_id(title))
+    n = states.get(number_entity_id(title))
+    if t is None or n is None:
+        return data
+    hours = state_hours(t.state)
+    percent = state_percent(n.state)
+    if hours is None or percent is None:
+        return data
+    out = dict(data)
+    if percent <= 0.0:
+        out[DEPARTURE_KEY] = None
+        out[REQUIRED_KEY] = None
+    else:
+        out[DEPARTURE_KEY] = hours
+        out[REQUIRED_KEY] = percent
+    return out
+
+
+def departure_index(
+    period_starts: list, departure_hours: float, local: Any
+) -> int | None:
+    """The first period at or after the departure time of day: the first
+    period in the departure hour starting at or after its minute, else the
+    first period in that hour (a 30-minute period that began at :00 for a
+    07:20 departure). `local` converts a period start to local time."""
+    hour = int(departure_hours)
+    minute = round((departure_hours - hour) * 60)
+    first_in_hour = None
+    for idx, start in enumerate(period_starts):
+        when = local(start)
+        if when.hour != hour:
+            continue
+        if when.minute >= minute:
+            return idx
+        if first_in_hour is None:
+            first_in_hour = idx
+    return first_in_hour
+
+
+def initial(stored: dict | None, form_value: Any, default: Any) -> tuple[Any, Any]:
+    """(value to show, form value seen) at setup. A form value that changed
+    since it was last seen is a newer edit and wins; otherwise the
+    entity's own last value stays."""
+    if stored and "value" in stored:
+        if form_value != stored.get("form"):
+            return (
+                form_value if form_value is not None else stored["value"]
+            ), form_value
+        return stored["value"], form_value
+    return (form_value if form_value is not None else default), form_value

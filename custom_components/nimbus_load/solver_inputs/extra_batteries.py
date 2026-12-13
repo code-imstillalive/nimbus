@@ -45,9 +45,10 @@ try:
 except ImportError:  # pragma: no cover - standalone/cron path
     from solver import elements  # type: ignore[no-redef]
 try:
-    from .. import availability, solver_shared
+    from .. import availability, participant_live, solver_shared
 except ImportError:  # pragma: no cover - standalone/cron path
     import availability  # type: ignore[no-redef]
+    import participant_live  # type: ignore[no-redef]
     import solver_shared  # type: ignore[no-redef]
 
 # nimbus issue #563 item 3: no wizard field exists yet for a battery
@@ -441,7 +442,13 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
     for subentry in entries[0].subentries.values():
         if subentry.subentry_type != SUBENTRY_TYPE_BATTERY_PARTICIPANT:
             continue
-        data = subentry.data
+        # The car's departure time and required charge as live entities
+        # (13 Dec 2026): their values win over the form's, no reload.
+        data = participant_live.resolve(
+            subentry.data,
+            getattr(subentry, "title", None),
+            solver_shared.NATIVE.hass.states if solver_shared.NATIVE.hass else None,
+        )
         name = data.get(CONF_BATTERY_PARTICIPANT_NAME) or subentry.subentry_id
         solver_shared._LOGGER.debug(
             "Nimbus #757 diag: found battery_participant subentry name=%r data_keys=%s",
@@ -701,13 +708,13 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
         elif departure_hour is not None and periods is not None:
             period_starts = periods.period_starts
             if period_starts is not None:
-                for idx, start in enumerate(period_starts):
-                    if sw._local(start).hour == int(departure_hour):
-                        must_have_soc_by_period_index = idx
-                        must_have_soc_kwh = (
-                            capacity_kwh * float(must_have_soc_pct) / 100.0
-                        )
-                        break
+                # To the minute (a time entity can say 07:30).
+                found = participant_live.departure_index(
+                    list(period_starts), float(departure_hour), sw._local
+                )
+                if found is not None:
+                    must_have_soc_by_period_index = found
+                    must_have_soc_kwh = capacity_kwh * float(must_have_soc_pct) / 100.0
                 # No matching period in THIS horizon -- a real, expected
                 # no-op (short manual solve, or the hour already passed
                 # today with no later occurrence in range), not an error.

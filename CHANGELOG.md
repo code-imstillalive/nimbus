@@ -8,7 +8,10 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **A car's departure time and required charge are entities** (`time.nimbus_<car>_departure`, `number.nimbus_<car>_required_charge_by_departure`), for every install: change them from a dashboard or an automation, with no reload; the departure counts to the minute; 0 % means no deadline. The latest change wins over the car's Configure form. The "Part of another circuit" help no longer says it is display only.
 - **EV charger blueprint: only a car's planned power can be picked.** Its car field offers only power sensors (kW). A sensor that isn't in kW (such as the car's planned charge level, which read as "no charge" so the charger never started) runs the fallback and raises a notification naming the sensor, instead of being read as power. Re-import the blueprint to get it.
+- **"Part of" the whole-house total is kept.** Setting a load (a car charger) as part of the house total, then "Keep my change" on the repair, used to clear it again; it now stays, and the learner takes that load out of the total. "Keep my change" now refuses, rather than saving something else, if it can't keep a value.
+
 ## [0.136.0] - 2026-12-13
 
 **The house load forecast keeps up with how the house is used now; every plan row says why.**
