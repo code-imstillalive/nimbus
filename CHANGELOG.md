@@ -17,6 +17,15 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **"Part of" the whole-house total is kept.** Setting a load (a car charger) as part of the house total, then "Keep my change" on the repair, used to clear it again; it now stays, and the learner takes that load out of the total. "Keep my change" now refuses, rather than saving something else, if it can't keep a value.
 - Internal: tests 1020 -> 1020 (named parts added to existing tests).
 - Install shapes (#2394): car entities touch every install with a battery participant (test box, Mark Purcell's install, testers); "Part of" touches installs in active device setup (reference household); the blueprint change reaches users who re-import it.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.1) at 3359e83a** (`release/0.137.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 12:17 AEST, 13 Dec; read through 12:26).
+  - 127 of the 131 Nimbus entities carrying a version read 0.137.0; the other four are the daily reports. Plan `optimal`. All 65 Solver numbers present. No Nimbus integration entity unavailable (the two with "nimbus" in their name are BaaBaa's test sensors). No Nimbus ERROR and no Nimbus repair.
+  - The test car got `time.nimbus_test_ev_departure` 08:00 and `number.nimbus_test_ev_required_charge_by_departure` 80, both taken from its Configure form. Set to 13:00 and 100 % (12:24): the next plan reported "Test EV" 57 kWh short of the deadline, with the integration `loaded` throughout (no reload). Set back to 08:00 and 80 %: the next plan cleared it (12:26).
+  - The EV charger blueprint was road-tested on main before this release (10:35): current set, charger started, current set again when the plan charges. The power-only guard is covered by its test, not by a live wrong-sensor run.
+  - "Part of" the whole-house total: covered by its import/keep test; not exercised on devhub, whose device setup is not in active mode. The reference household checks it after install.
+  - Warnings since the restart: the expected "cannot reach its departure target" from the 13:00 test, and the test box's known stochastic note, flex telemetry clamp and a battery residual-drift warning (the drift warning's redesign is not in this release).
+  - Not looked at on screen by the household on devhub.
+- Consumer check: two new entities per battery participant (`time.nimbus_<car>_departure`, `number.nimbus_<car>_required_charge_by_departure`); the plan and the scorer read them, falling back to the form's values when they are missing. The departure now counts to the minute; whole hours match as before (golden plans unchanged). No entity id renamed or removed.
+
 
 ## [0.136.0] - 2026-12-13
 
