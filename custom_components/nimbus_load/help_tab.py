@@ -225,6 +225,25 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.137.0",
+        "13 Dec 2026",
+        (
+            (
+                "Each car has a Departure time and a Required charge by "
+                "departure you can change from a dashboard or an automation, "
+                "with no reload (0 % means no deadline)."
+            ),
+            (
+                "A load set as Part of the house total now stays set after "
+                "Keep my change."
+            ),
+            (
+                "The EV charger blueprint only accepts a car's planned power "
+                "(kW); re-import it."
+            ),
+        ),
+    ),
+    (
         "0.136.0",
         "13 Dec 2026",
         (
