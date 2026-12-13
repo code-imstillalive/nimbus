@@ -19,6 +19,7 @@ Pure helpers here have no Home Assistant import, so the solver can use them.
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -34,7 +35,10 @@ START_COST_SUFFIX = "charger_start_cost"
 #: swapping solar between the house battery and the car, far less than a
 #: real price step. A stationary battery starts at 0.
 DEFAULT_CAR_START_COST = 0.10
-#: A car charger's least charge: 6 A on one phase.
+MIN_CHARGE_KEY = "battery_participant_charge_min_kw"
+MIN_CHARGE_SUFFIX = "charger_minimum_kw"
+#: A car charger's least charge: 6 A on one phase. A three-phase charger's
+#: is about 4.1 kW, which is why each car has its own setting.
 DEFAULT_CAR_MIN_CHARGE_KW = 1.4
 
 #: Before anything is set: 07:00, and no deadline.
@@ -73,20 +77,43 @@ def start_cost_entity_id(title: str) -> str:
     return f"number.nimbus_{slug(title)}_{START_COST_SUFFIX}"
 
 
-def start_cost(data: dict, title: str | None, states: Any, is_car: bool) -> float:
-    """The car's charger start cost: its live entity when readable, else
-    the default for its kind."""
-    default = DEFAULT_CAR_START_COST if is_car else 0.0
-    if states is None or not title:
+def min_charge_entity_id(title: str) -> str:
+    return f"number.nimbus_{slug(title)}_{MIN_CHARGE_SUFFIX}"
+
+
+def _live_number(states: Any, entity_id: str, default: float) -> float:
+    """A number entity's value when readable and not negative, else `default`."""
+    if states is None:
         return default
-    entity = states.get(start_cost_entity_id(title))
+    entity = states.get(entity_id)
     if entity is None:
         return default
     try:
         value = float(entity.state)
     except (TypeError, ValueError):
         return default
-    return value if value >= 0.0 else default
+    return value if math.isfinite(value) and value >= 0.0 else default
+
+
+def start_cost(data: dict, title: str | None, states: Any, is_car: bool) -> float:
+    """A car's charger start cost: its live entity when readable, else the
+    default. Anything that is not a car has none: an entity left behind by
+    a car since set as stationary is not read."""
+    if not is_car:
+        return 0.0
+    if not title:
+        return DEFAULT_CAR_START_COST
+    return _live_number(states, start_cost_entity_id(title), DEFAULT_CAR_START_COST)
+
+
+def min_charge_kw(data: dict, title: str | None, states: Any, is_car: bool) -> float:
+    """The least a car's charger runs at while it charges (kW): its live
+    entity when readable, else the default. 0 for anything not a car."""
+    if not is_car:
+        return 0.0
+    if not title:
+        return DEFAULT_CAR_MIN_CHARGE_KW
+    return _live_number(states, min_charge_entity_id(title), DEFAULT_CAR_MIN_CHARGE_KW)
 
 
 def state_hours(state: Any) -> float | None:

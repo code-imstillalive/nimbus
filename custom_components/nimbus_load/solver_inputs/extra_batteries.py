@@ -901,10 +901,16 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
                     else None,
                     participant_live.is_car(data),
                 ),
-                charge_min_kw=(
-                    min(participant_live.DEFAULT_CAR_MIN_CHARGE_KW, max_charge_kw)
-                    if participant_live.is_car(data)
-                    else 0.0
+                charge_min_kw=min(
+                    participant_live.min_charge_kw(
+                        data,
+                        getattr(subentry, "title", None),
+                        solver_shared.NATIVE.hass.states
+                        if solver_shared.NATIVE.hass
+                        else None,
+                        participant_live.is_car(data),
+                    ),
+                    max_charge_kw,
                 ),
             )
         )

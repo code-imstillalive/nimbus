@@ -95,6 +95,97 @@ def test_which_entities_are_checked():
     finally:
         sh._async_states_seen = original
 
+    # test_a_cars_departure_entities_win_over_the_form (household and a
+    # tester, 13 Dec 2026): a car's departure time and required charge as
+    # entities, changed without a reload. Both readable entities win; a
+    # required charge of 0 clears the deadline; a missing or unavailable
+    # entity leaves the form's values; the deadline lands on the minute.
+    pl = importlib.import_module("custom_components.nimbus_load.participant_live")
+    form = {pl.DEPARTURE_KEY: 7.0, pl.REQUIRED_KEY: 60.0}
+    assert pl.time_entity_id("Our EV") == "time.nimbus_our_ev_departure"
+
+    def _states(t, n):
+        table = {
+            pl.time_entity_id("Our EV"): t,
+            pl.number_entity_id("Our EV"): n,
+        }
+        return SimpleNamespace(
+            get=lambda eid: (
+                None if table.get(eid) is None else SimpleNamespace(state=table[eid])
+            )
+        )
+
+    live = pl.resolve(form, "Our EV", _states("07:30:00", "80"))
+    assert (live[pl.DEPARTURE_KEY], live[pl.REQUIRED_KEY]) == (7.5, 80.0)
+    off = pl.resolve(form, "Our EV", _states("07:30:00", "0"))
+    assert off[pl.DEPARTURE_KEY] is None and off[pl.REQUIRED_KEY] is None
+    assert pl.resolve(form, "Our EV", _states(None, "80")) == form
+    assert pl.resolve(form, "Our EV", _states("unavailable", "80")) == form
+    assert pl.resolve(form, "Our EV", None) == form
+    starts = [NOW + timedelta(minutes=30 * i) for i in range(8)]  # 06:00 UTC..
+    local = lambda t: t
+    assert pl.departure_index(starts, 7.5, local) == 3  # 07:30
+    assert pl.departure_index(starts, 7.25, local) == 3  # first at/after 07:15
+    assert pl.departure_index(starts, 7.0, local) == 2
+    assert pl.departure_index(starts, 23.0, local) is None
+    # Latest edit wins: a Configure save that changed the form's value
+    # since the entity last saw it is newer; otherwise the entity's stays.
+    assert pl.initial({"value": 7.5, "form": 7.0}, 7.0, 7.0) == (7.5, 7.0)
+    assert pl.initial({"value": 7.5, "form": 7.0}, 8.0, 7.0) == (8.0, 8.0)
+    assert pl.initial(None, None, 7.0) == (7.0, None)
+
+    # test_a_cars_charger_settings_are_read_live_and_only_for_a_car (13 Dec
+    # 2026): the start cost and the charger minimum come from the car's own
+    # entities; an unreadable or negative value is the default; anything not
+    # a car has neither, even with an entity left behind from when it was one.
+    def _numbers(**values):
+        return SimpleNamespace(
+            get=lambda eid: (
+                SimpleNamespace(state=values[eid.rsplit(".", 1)[1]])
+                if eid.rsplit(".", 1)[1] in values
+                else None
+            )
+        )
+
+    assert (
+        pl.start_cost_entity_id("Our EV") == "number.nimbus_our_ev_charger_start_cost"
+    )
+    assert (
+        pl.min_charge_entity_id("Our EV") == "number.nimbus_our_ev_charger_minimum_kw"
+    )
+    set_ = _numbers(
+        nimbus_our_ev_charger_start_cost="0.25", nimbus_our_ev_charger_minimum_kw="4.1"
+    )
+    assert pl.start_cost({}, "Our EV", set_, True) == 0.25
+    assert pl.min_charge_kw({}, "Our EV", set_, True) == 4.1
+    assert pl.start_cost({}, "Our EV", set_, False) == 0.0  # no longer a car
+    assert pl.min_charge_kw({}, "Our EV", set_, False) == 0.0
+    for states in (
+        None,
+        _numbers(),
+        _numbers(
+            nimbus_our_ev_charger_start_cost="unavailable",
+            nimbus_our_ev_charger_minimum_kw="-1",
+        ),
+        _numbers(
+            nimbus_our_ev_charger_start_cost="nan",
+            nimbus_our_ev_charger_minimum_kw="unknown",
+        ),
+    ):
+        assert pl.start_cost({}, "Our EV", states, True) == pl.DEFAULT_CAR_START_COST
+        assert (
+            pl.min_charge_kw({}, "Our EV", states, True) == pl.DEFAULT_CAR_MIN_CHARGE_KW
+        )
+    assert pl.min_charge_kw({}, None, set_, True) == pl.DEFAULT_CAR_MIN_CHARGE_KW
+    zero = _numbers(
+        nimbus_our_ev_charger_start_cost="0", nimbus_our_ev_charger_minimum_kw="0"
+    )
+    assert pl.start_cost({}, "Our EV", zero, True) == 0.0  # 0 turns it off
+    assert pl.min_charge_kw({}, "Our EV", zero, True) == 0.0
+    assert pl.is_car({"battery_participant_asset_kind": "vehicle"})
+    assert not pl.is_car({"battery_participant_asset_kind": "stationary"})
+    assert pl.is_car({pl.DEPARTURE_KEY: 7.0}) and not pl.is_car({})
+
 
 # --- the Repair ---------------------------------------------------------------
 
@@ -137,42 +228,3 @@ def _run(entry, history, state=None, now=NOW):
     finally:
         sh._async_states_seen = original
     return found, calls, state
-
-    # test_a_cars_departure_entities_win_over_the_form (household and a
-    # tester, 13 Dec 2026): a car's departure time and required charge as
-    # entities, changed without a reload. Both readable entities win; a
-    # required charge of 0 clears the deadline; a missing or unavailable
-    # entity leaves the form's values; the deadline lands on the minute.
-    pl = importlib.import_module("custom_components.nimbus_load.participant_live")
-    form = {pl.DEPARTURE_KEY: 7.0, pl.REQUIRED_KEY: 60.0}
-    assert pl.time_entity_id("Our EV") == "time.nimbus_our_ev_departure"
-
-    def _states(t, n):
-        table = {
-            pl.time_entity_id("Our EV"): t,
-            pl.number_entity_id("Our EV"): n,
-        }
-        return SimpleNamespace(
-            get=lambda eid: (
-                None if table.get(eid) is None else SimpleNamespace(state=table[eid])
-            )
-        )
-
-    live = pl.resolve(form, "Our EV", _states("07:30:00", "80"))
-    assert (live[pl.DEPARTURE_KEY], live[pl.REQUIRED_KEY]) == (7.5, 80.0)
-    off = pl.resolve(form, "Our EV", _states("07:30:00", "0"))
-    assert off[pl.DEPARTURE_KEY] is None and off[pl.REQUIRED_KEY] is None
-    assert pl.resolve(form, "Our EV", _states(None, "80")) == form
-    assert pl.resolve(form, "Our EV", _states("unavailable", "80")) == form
-    assert pl.resolve(form, "Our EV", None) == form
-    starts = [NOW + timedelta(minutes=30 * i) for i in range(8)]  # 06:00 UTC..
-    local = lambda t: t
-    assert pl.departure_index(starts, 7.5, local) == 3  # 07:30
-    assert pl.departure_index(starts, 7.25, local) == 3  # first at/after 07:15
-    assert pl.departure_index(starts, 7.0, local) == 2
-    assert pl.departure_index(starts, 23.0, local) is None
-    # Latest edit wins: a Configure save that changed the form's value
-    # since the entity last saw it is newer; otherwise the entity's stays.
-    assert pl.initial({"value": 7.5, "form": 7.0}, 7.0, 7.0) == (7.5, 7.0)
-    assert pl.initial({"value": 7.5, "form": 7.0}, 8.0, 7.0) == (8.0, 8.0)
-    assert pl.initial(None, None, 7.0) == (7.0, None)
