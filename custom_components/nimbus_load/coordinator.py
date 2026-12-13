@@ -2434,7 +2434,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "resample_minutes": 0,
                 "training_span_days": 0.0,
                 "residual_drift_status": asdict(self._residual_drift_status),
-                "forecast_skill": skill_status(self._skill_pairs),
+                "forecast_skill": skill_status(getattr(self, "_skill_pairs", [])),
                 "model_schema_stale": False,
                 "last_retrain_error": self._last_retrain_error,
             }
@@ -2684,7 +2684,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 else {"pattern": self._pattern_state}
             ),
             "residual_drift_status": asdict(self._residual_drift_status),
-            "forecast_skill": skill_status(self._skill_pairs),
+            "forecast_skill": skill_status(getattr(self, "_skill_pairs", [])),
             # nimbus issue #373 (Mark Purcell, codebase review): operator-
             # visible signal that this is an older-schema model being
             # served as a fallback while a fresh retrain runs in the
