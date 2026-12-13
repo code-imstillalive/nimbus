@@ -11,16 +11,28 @@ only the far end is fake. Covers what lived in #216, #220, #239, #631, #1537,
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
+import json
 import logging
 from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pytest
+import solver_plan
+import solver_publish
 import solver_shared
 import solver_writer as sw
 from golden.fake_ha import FakeHA, HistoryPoint
 from native_transport import use_native_fake
+from solver import lp, network
+from solver.elements import (
+    BatteryConfig,
+    GridConfig,
+    LoadConfig,
+    PeriodGrid,
+    SolarConfig,
+)
 from solver_inputs import p2p, price_blend, prices
 from solver_inputs import prices as price_inputs
 from solver_reports import quality as quality_reports
@@ -668,6 +680,259 @@ def test_a_stored_plan_that_did_not_solve_is_no_previous_plan(
         assert sw.load_previous_plan() is None
         path.write_text("not json", encoding="utf-8")
         assert sw.load_previous_plan() is None
+
+    # test_a_cars_plan_survives_the_store_and_the_keep_rule_holds_the_car
+    # (13 Dec 2026; a tester's charger switched about 12 times in 2 hours).
+    # The stored plan held only the fleet's sum under the home battery's name,
+    # so the next solve never knew a car was charging and the 12 Dec keep rule
+    # for cars (#2794) never acted; and a period-0 pin on a car was dropped.
+    # Through the real save and load, with the live solve's options.
+    n = 24
+    start = datetime(2026, 12, 13, 2, 0, tzinfo=UTC)
+    periods = PeriodGrid(np.full(n, 5.0 / 60.0), start=start)
+
+    def _cell(name, **over):
+        return BatteryConfig(
+            **{
+                "name": name,
+                "capacity_kwh": 13.5,
+                "initial_soc_kwh": 6.0,
+                "min_soc_kwh": 0.7,
+                "max_soc_kwh": 13.5,
+                "max_charge_kw": 5.0,
+                "max_discharge_kw": 5.0,
+                "charge_efficiency": 0.95,
+                "discharge_efficiency": 0.95,
+                "charge_cost": 0.005,
+                "discharge_cost": 0.01,
+                "salvage_value": 0.1,
+                **over,
+            }
+        )
+
+    def _car(**over):
+        return _cell(
+            "car",
+            **{
+                "capacity_kwh": 60.0,
+                "initial_soc_kwh": 52.0,
+                "min_soc_kwh": 0.0,
+                "max_soc_kwh": 60.0,
+                "max_charge_kw": 11.0,
+                "max_discharge_kw": 0.0,
+                "salvage_value": 0.12,
+                **over,
+            },
+        )
+
+    def _fleet_plan(export, batteries, previous=None, grid=periods):
+        return network.build_plan(
+            periods=grid,
+            grid=GridConfig(
+                import_price=np.full(n, 0.30),
+                export_price=export,
+                import_limit_kw=40.0,
+                export_limit_kw=40.0,
+            ),
+            batteries=batteries,
+            solar=SolarConfig(forecast_kw=np.full(n, 17.0)),
+            loads=[LoadConfig(name="load", forecast_kw=np.full(n, 1.0))],
+            previous_plan=previous,
+            solve_options=lp.CalibratedOptions(),
+        )
+
+    def _kw(plan, name="car", t=0):
+        b = next(b for b in plan.batteries if b.name == name)
+        return float(b.charge_kw[t]) - float(b.discharge_kw[t])
+
+    def _export(first_quarter_hour):
+        prices_ = np.full(n, 0.08)
+        prices_[:3] = first_quarter_hour
+        return prices_
+
+    fleet = [_cell("home"), _car()]
+    tmp_1 = tmp_path / "test_a_cars_plan_survives_the_store"
+    tmp_1.mkdir()
+    with monkeypatch.context() as mp:
+        path = tmp_1 / "plan_state.json"
+        mp.setattr(sw, "PLAN_STATE_PATH", str(path))
+        # Selling pays 2 c for the first quarter hour and 8 c after: both
+        # charge now, at full rate.
+        before = _fleet_plan(_export(0.02), fleet)
+        assert _kw(before, "home") == pytest.approx(5.0)
+        assert _kw(before) == pytest.approx(11.0)
+        solver_publish.save_plan_state(before, list(periods.hours), start)
+        stored = sw.load_previous_plan()
+        # Every battery under its own name with its own plan. The home
+        # battery's was the sum of both (16 kW for a 5 kW battery).
+        assert [b.name for b in stored.batteries] == ["home", "car"]
+        for kept_b, planned in zip(stored.batteries, before.batteries, strict=True):
+            assert np.allclose(kept_b.charge_kw, planned.charge_kw)
+            assert np.allclose(kept_b.discharge_kw, planned.discharge_kw)
+        assert np.allclose(stored.battery_charge_kw, before.battery_charge_kw)
+        assert float(stored.battery_charge_kw[0]) == pytest.approx(16.0)
+
+        # The keep rule. Selling now pays 0.3 c/kWh more for a quarter hour:
+        # stopping the car for it is worth 0.8 c. The new plan stops it; the
+        # rule re-solves with the car pinned at its 11 kW and keeps that plan.
+        pins = []
+
+        def _judged(export, previous, margin=0.01, grid=periods):
+            free = _fleet_plan(export, fleet, previous, grid)
+
+            def _pinned(name, kw, pin_periods):
+                pins.append((name, round(kw, 3), pin_periods))
+                return _fleet_plan(
+                    export,
+                    solver_plan._keep_rule_batteries(
+                        fleet, free, name, kw, pin_periods
+                    ),
+                    previous,
+                    grid,
+                )
+
+            return free, solver_plan.period0_participant_hysteresis(
+                free, previous, fleet[1:], _pinned, margin
+            )
+
+        free, judged = _judged(_export(0.083), stored)
+        assert free.status == "optimal" and abs(_kw(free)) < 0.05
+        assert pins == [("car", -11.0, 3)]  # a quarter hour of 5-minute periods
+        assert judged.participant_hysteresis == {"car": "kept"}
+        # The pin is applied to the car (it was the home battery only, so the
+        # "kept" plan was the free plan again and the car stopped all the same).
+        assert [_kw(judged, t=t) for t in range(3)] == pytest.approx([11.0] * 3)
+        assert 0.0 < judged.total_cost - free.total_cost <= 0.01
+        # A real gain (20 c/kWh more for selling now) still stops the car.
+        free, judged = _judged(_export(0.28), stored)
+        assert judged.participant_hysteresis == {"car": "switched"}
+        assert judged is not free and abs(_kw(judged)) < 0.05
+
+        # A start never waits. A car that was idle while the home battery
+        # charged, and a new plan that starts it for 0.6 c: the car starts.
+        # Holding it idle would cost under the margin every solve, so a car
+        # plugged in under spare solar would not start.
+        parked = _fleet_plan(_export(0.02), [_cell("home"), _car(max_charge_kw=0.0)])
+        assert _kw(parked, "home") == pytest.approx(5.0) and _kw(parked) == 0.0
+        solver_publish.save_plan_state(parked, list(periods.hours), start)
+        idle_before = sw.load_previous_plan()
+        pins.clear()
+        free, judged = _judged(_export(0.078), idle_before)
+        assert _kw(free) == pytest.approx(11.0)
+        assert _kw(free, "home") == pytest.approx(5.0)
+        assert judged is free and pins == []
+        # In a re-solve for a car, the home battery is held at its OWN 5 kW.
+        # It was held at the fleet's sum (16 kW for a 5 kW battery), which
+        # cannot be met: with two cars, one charging, the other's stop was
+        # never judged.
+        held = solver_plan._keep_rule_batteries(fleet, free, "car", -3.0, 3)
+        assert [b.period0_pin_net_kw for b in held] == pytest.approx([-5.0, -3.0])
+        assert [b.period0_pin_periods for b in held] == [1, 3]
+        # A home battery that already carries a pin (a commitment) keeps it.
+        committed = [dataclasses.replace(fleet[0], period0_pin_net_kw=2.0), fleet[1]]
+        held = solver_plan._keep_rule_batteries(committed, free, "car", 0.0, 3)
+        assert held[0] is committed[0]
+
+        # The home battery's own rule (#1654) reads the home battery's own
+        # power from a plan that carries several batteries. It was the sum
+        # of all of them: beside a car at 11 kW, a home battery that charged
+        # at 5 kW was to be held at 16 kW. A plan with one battery, or a
+        # state file from before, reads as it did.
+        assert solver_plan._period0_net_kw(stored) == pytest.approx(-5.0)
+        assert solver_plan._period0_net_kw(before) == pytest.approx(-5.0)
+        alone = _fleet_plan(_export(0.02), fleet[:1])
+        assert solver_plan._period0_net_kw(alone) == pytest.approx(-5.0)
+        assert float(alone.battery_charge_kw[0]) == pytest.approx(5.0)
+        free = _fleet_plan(_export(0.083), fleet, stored)
+        assert solver_plan._plan_mode(stored, 0, fleet[0]) == "self_consume"
+        assert solver_plan._plan_mode(free, 0, fleet[0]) == "hold"
+        home_pins = []
+
+        def _home_pinned(kw, pin_periods=1):
+            home_pins.append((round(kw, 3), pin_periods))
+            held_home = dataclasses.replace(
+                fleet[0], period0_pin_net_kw=kw, period0_pin_periods=pin_periods
+            )
+            return _fleet_plan(_export(0.083), [held_home, fleet[1]], stored)
+
+        out = solver_plan.period0_direction_hysteresis(
+            free, stored, _home_pinned, 0.01, home=fleet[0]
+        )
+        assert home_pins == [(-5.0, 3)]
+        assert out.period0_hysteresis == "kept"
+        assert _kw(out, "home") == pytest.approx(5.0)  # still charging
+        # The solve itself is tied to the home battery's own previous plan,
+        # and to no participant's (their continuity is the keep rule).
+        tied = solver_plan._anchor_plan(stored, fleet)
+        assert [b.name for b in tied.batteries] == ["home"]
+        assert np.allclose(tied.batteries[0].charge_kw, before.batteries[0].charge_kw)
+        assert np.allclose(tied.grid_export_kw, stored.grid_export_kw)
+        assert solver_plan._anchor_plan(None, fleet) is None
+
+        # A car that has since been unplugged: the solve leaves its pin out,
+        # so the re-solve is the free plan again. That is not "kept".
+        fleet[1] = _car(available=False)
+        pins.clear()
+        free, judged = _judged(_export(0.02), stored)
+        assert pins == [("car", -11.0, 3)] and _kw(judged) == 0.0
+        assert judged.participant_hysteresis == {"car": "failed"}
+        # A car that has since filled to its capacity: 11 kW for a quarter
+        # hour cannot be met, so the re-solve does not solve. That is the
+        # rule's own answer, not a solver failure: nothing is logged as one,
+        # and the solver's 5-minute cooldown (no tie-break for the live plan)
+        # does not start.
+        fleet[1] = _car(initial_soc_kwh=60.0)
+        pins.clear()
+        mp.setattr(lp, "_lex_calibration_failed_until", 0.0)
+        assert solver_plan.lp is lp
+        caplog.clear()
+        with caplog.at_level(logging.WARNING):
+            free, judged = _judged(_export(0.02), stored)
+        assert pins == [("car", -11.0, 3)] and _kw(judged) == 0.0
+        assert judged.participant_hysteresis == {"car": "failed"}
+        assert lp._lex_calibration_failed_until == 0.0
+        assert "#773" not in caplog.text
+        fleet[1] = _car()
+
+        # What the charger is doing now is the previous plan's period 0, the
+        # one dispatched (#1576), when that plan is one period old: a plan
+        # that charged the car now and stopped it at the next period, read
+        # one period later, is a car that is charging.
+        solver_publish.save_plan_state(before, list(periods.hours), start)
+        one_period = json.loads(path.read_text(encoding="utf-8"))
+        one_period["batteries"][1]["charge_kw"][1:] = [0.0] * (n - 1)
+        path.write_text(json.dumps(one_period), encoding="utf-8")
+        later = PeriodGrid(np.full(n, 5.0 / 60.0), start=start + timedelta(minutes=5))
+        pins.clear()
+        free, judged = _judged(_export(0.083), sw.load_previous_plan(), grid=later)
+        assert abs(_kw(free)) < 0.05
+        assert pins == [("car", -11.0, 3)]
+
+        # A state file from before this (the sum, under the home battery's
+        # name) is still read, as it was; the rule then sees no car.
+        solver_publish.save_plan_state(before, list(periods.hours), start)
+        old_file = json.loads(path.read_text(encoding="utf-8"))
+        del old_file["batteries"]
+        path.write_text(json.dumps(old_file), encoding="utf-8")
+        from_before = sw.load_previous_plan()
+        assert [b.name for b in from_before.batteries] == ["home"]
+        assert solver_plan._anchor_plan(from_before, fleet) is from_before
+        assert np.allclose(from_before.batteries[0].charge_kw, before.battery_charge_kw)
+        pins.clear()
+        free, judged = _judged(_export(0.083), from_before)
+        assert judged is free and pins == []
+        # A stored battery whose arrays are not the plan's length, or that
+        # cannot be read, is left out; the others are kept.
+        old_file["batteries"] = [
+            {"name": "home", "charge_kw": [1.0] * n, "discharge_kw": [0.0] * n},
+            {"name": "car", "charge_kw": [1.0], "discharge_kw": [0.0]},
+            {"name": "van", "charge_kw": "?", "discharge_kw": [0.0] * n},
+            "not a battery",
+        ]
+        path.write_text(json.dumps(old_file), encoding="utf-8")
+        partly = sw.load_previous_plan()
+        assert [b.name for b in partly.batteries] == ["home"]
+        assert np.allclose(partly.batteries[0].charge_kw, 1.0)
 
     # test_state_of_health_derates_the_pack_and_a_nonsense_value_is_ignored_once
     caplog.clear()

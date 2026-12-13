@@ -1024,9 +1024,9 @@ class Plan:
     period0_hold_check_would_cap: bool | None = None
     # A participant's (an EV's) period-0 keep rule (solver_plan.
     # period0_participant_hysteresis; a tester's car, 12 Dec 2026): per
-    # participant name, "kept" (its previous setting kept: switching saved no
-    # more than the margin), "switched", or "failed" (the pinned re-solve did
-    # not solve). {} when no participant changed state.
+    # participant name, "kept" (its previous setting kept: stopping it saved
+    # no more than the margin), "switched", or "failed" (the pinned re-solve
+    # did not solve, or did not hold it). {} when the plan stops none.
     participant_hysteresis: dict = field(default_factory=dict)
     # nimbus issue #788 (Mark Purcell, real live finding: a ~$34 credit
     # leaking into terminal_value_credit that #781's own soc_penalty fix
@@ -2698,9 +2698,11 @@ def _build_plan_once(
         # period0_pin_net_kw. Equality ROWS rather than bounds, so a pin the
         # other constraints cannot meet shows up as a non-optimal status on
         # the diagnostic re-solve instead of an lb > ub ValueError.
+        # Any battery (13 Dec 2026): it was batteries[0] only, so the pin the
+        # cars' keep rule (#2794) set on a car was dropped, and its "pinned"
+        # re-solve was the free plan again, judged "kept" at no cost.
         if (
-            b_idx == 0
-            and b.available
+            b.available
             and b.period0_pin_net_kw is not None
             and n > 0
             and 0 not in gated_periods

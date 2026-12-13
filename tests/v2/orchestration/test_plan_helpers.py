@@ -230,6 +230,22 @@ def test_hysteresis_survives_a_failing_re_solve(
         )
         is new
     )
+    # Only a stop is put off (13 Dec 2026): a start never waits, and a
+    # reversal (charging to discharging) is not a switch to save.
+    for was, now_kw in ((0.0, -11.0), (-11.0, 3.0), (3.0, -11.0)):
+        starts = _P("optimal", 10.0, now_kw)
+        assert (
+            solver_plan.period0_participant_hysteresis(
+                starts, _P("optimal", 10.0, was), [ev], pinned_at(10.0), 0.01
+            )
+            is starts
+        )
+    assert pins == []
+    # A pinned plan that does not hold the participant is not "kept".
+    out = solver_plan.period0_participant_hysteresis(
+        new, prev, [ev], lambda *a: _P("optimal", 10.0, 0.0), 0.01
+    )
+    assert out.participant_hysteresis == {"ev": "failed"} and out.ev_kw == 0.0
     pinned_ev = SimpleNamespace(name="ev", period0_pin_net_kw=-5.0)
     assert (
         solver_plan.period0_participant_hysteresis(

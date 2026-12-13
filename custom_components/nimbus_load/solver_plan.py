@@ -1114,11 +1114,25 @@ def site_modes(plan, home=None) -> tuple[str, ...]:
 
 
 def _period0_net_kw(plan, idx: int = 0) -> float | None:
+    """The home battery's net kW (+ discharge, - charge) in period `idx`.
+
+    Its own power when the plan carries several batteries, as `_plan_mode`
+    reads it (the others are part of the house), else the plan's total. The
+    home battery's keep rules pin batteries[0] at this. It was the total for
+    every plan (13 Dec 2026): harmless while a stored plan held only that
+    total, but with every battery stored a home battery beside a car at
+    11 kW would be compared by its own mode and then pinned at the sum.
+    """
     try:
+        batteries = list(getattr(plan, "batteries", None) or [])
+        if len(batteries) > 1:
+            return float(batteries[0].discharge_kw[idx]) - float(
+                batteries[0].charge_kw[idx]
+            )
         return float(plan.battery_discharge_kw[idx]) - float(
             plan.battery_charge_kw[idx]
         )
-    except (AttributeError, IndexError, TypeError):
+    except (AttributeError, IndexError, TypeError, ValueError):
         return None
 
 
@@ -1842,6 +1856,55 @@ _HOME_PERIOD0_FIELDS = (
 )
 
 
+def _anchor_plan(previous_plan, all_batteries):
+    """`previous_plan` as the solve is tied to it (the proximal anchor): with
+    the home battery's own previous plan, and without the participants'.
+
+    Every battery's previous plan is stored (13 Dec 2026) so the keep rules
+    know what each was doing. Before, the store held their sum under the home
+    battery's name, so the home battery was tied to home + car (16 kW for a
+    5 kW battery) and a car to nothing. The home battery is now tied to its
+    own plan. A participant is still tied to nothing, on what was measured
+    with it tied to its own (one car on spare solar, re-solved each minute
+    for 2 hours): plugged in after half an hour, the car was held at its
+    previous zero and took 1.1 kWh where it takes 3.2 untied; each change of
+    the solar forecast went to the grid, not the car (2.8 to 3.8 kWh exported
+    against 0.7 to 3.1); and with two cars the home battery's mode changed 10
+    times against none. A participant's continuity is its keep rule
+    (`period0_participant_hysteresis`).
+    """
+    batteries = list(getattr(previous_plan, "batteries", None) or [])
+    if len(batteries) <= 1 or not all_batteries:
+        return previous_plan
+    home = all_batteries[0].name
+    return dataclasses.replace(
+        previous_plan, batteries=[b for b in batteries if b.name == home]
+    )
+
+
+def _keep_rule_batteries(all_batteries, plan, name, pin_kw, pin_periods=1):
+    """The batteries for the cars' keep-rule re-solve: `name` pinned at
+    `pin_kw` for `pin_periods`, and the home battery (the first) held for
+    period 0 at what `plan` already chose for it, unless it carries a pin.
+
+    The home battery's OWN kW (13 Dec 2026). It was the fleet's sum: with a
+    car starting at 11 kW beside a home battery charging at 5 kW, the home
+    battery was pinned at 16 kW, which it cannot do, the re-solve did not
+    solve, and a start was never judged.
+    """
+    home_now = _period0_net_kw(plan)
+    batteries = []
+    for i, b in enumerate(all_batteries):
+        if b.name == name:
+            b = dataclasses.replace(
+                b, period0_pin_net_kw=pin_kw, period0_pin_periods=pin_periods
+            )
+        elif i == 0 and b.period0_pin_net_kw is None and home_now is not None:
+            b = dataclasses.replace(b, period0_pin_net_kw=home_now)
+        batteries.append(b)
+    return batteries
+
+
 def period0_participant_hysteresis(
     plan, previous_plan, participants, resolve_pinned, margin
 ):
@@ -1849,14 +1912,18 @@ def period0_participant_hysteresis(
 
     The plan switched a car between charging at 11 kW and idle every couple of
     minutes, because charging it now and selling now were worth almost the same.
-    Each switch starts or stops the charger. For each participant whose
-    period-0 state (charging, idle, discharging) differs from what the previous
-    plan had it doing now, the problem is re-solved with that participant
-    pinned at its previous kW for up to PERIOD0_DWELL_CAP_H
-    (`resolve_pinned(name, kw, periods)`), and the pinned plan is kept when it
-    costs at most `margin` more. A pin that cannot hold (the car unplugged, a
-    commitment) does not solve, and the new plan stands. Never raises.
-    Returns the plan to publish, with `participant_hysteresis` set.
+    Each switch starts or stops the charger. For each participant that the
+    previous plan had charging or discharging now and the new plan would stop,
+    the problem is re-solved with that participant pinned at its previous kW
+    for up to PERIOD0_DWELL_CAP_H (`resolve_pinned(name, kw, periods)`), and
+    the pinned plan is kept when it costs at most `margin` more. Only a stop
+    is put off: a start, and a reversal, follow the new plan at once. What
+    the participant was doing is the previous plan's period that was
+    dispatched (`network._anchor_source`), read from its own stored plan
+    (`solver_writer.load_previous_plan`). A pin that cannot hold (the car
+    unplugged or full, a commitment) does not solve or does not hold it, and
+    the new plan stands. Never raises. Returns the plan to publish, with
+    `participant_hysteresis` set.
     """
     if (
         margin <= 0
@@ -1874,6 +1941,9 @@ def period0_participant_hysteresis(
     idx = mapping.get(0)
     if idx is None:
         return plan
+    # What the charger is doing now is the period DISPATCHED one solve ago,
+    # as for the proximal anchor (#1576), not a later period of that plan.
+    idx = network._anchor_source(0, idx)
     verdicts: dict = {}
     for b in participants:
         name = getattr(b, "name", None)
@@ -1883,12 +1953,26 @@ def period0_participant_hysteresis(
         new_kw = _battery_net_kw(plan, name, 0)
         if prev_kw is None or new_kw is None:
             continue
-        if _participant_state(prev_kw) == _participant_state(new_kw):
+        prev_state, new_state = _participant_state(prev_kw), _participant_state(new_kw)
+        if prev_state == new_state:
+            continue
+        # Only a stop is put off (13 Dec 2026, measured once the rule could
+        # act). A start never waits: each quarter hour of holding a car idle
+        # under spare solar costs under the margin, every solve, so a car
+        # plugged in would not start. Nor does a reversal: a battery kept
+        # discharging at 0.09 kW was not charged for 11 hours.
+        if new_state != "idle":
             continue
         try:
-            pinned = resolve_pinned(
-                name, prev_kw, _cover_periods(plan, PERIOD0_DWELL_CAP_H)
-            )
+            # A pin that cannot hold (a car that is full, a lower charger
+            # limit) makes this re-solve infeasible, and that is handled just
+            # below. Quiet, so it is not reported as a solver failure (#773)
+            # and does not start the solver's 5-minute cooldown, which takes
+            # the tie-break away from the live plan.
+            with lp._quiet_diagnostics():
+                pinned = resolve_pinned(
+                    name, prev_kw, _cover_periods(plan, PERIOD0_DWELL_CAP_H)
+                )
         except Exception:  # noqa: BLE001 - a stability aid must not fail a solve
             solver_shared._LOGGER.debug(
                 "Nimbus participant hysteresis: pinned re-solve raised", exc_info=True
@@ -1899,6 +1983,11 @@ def period0_participant_hysteresis(
             or getattr(pinned, "status", None) != "optimal"
             or pinned.total_cost is None
             or plan.total_cost is None
+            # The pin must have held: the solve leaves one out where period 0
+            # is already decided (the car unplugged), and a plan that does
+            # not keep the participant is not "kept".
+            or _participant_state(_battery_net_kw(pinned, name, 0))
+            != _participant_state(prev_kw)
         ):
             verdicts[name] = "failed"
             continue
@@ -2612,6 +2701,10 @@ def assemble_and_solve_plan(
     )
     solve_options = lp.CalibratedOptions() if calibrated_objective_enabled else None
 
+    # What the solve itself is tied to (the proximal anchor): the home
+    # battery's own previous plan, not the participants'.
+    anchor_plan = _anchor_plan(previous_plan, all_batteries)
+
     # One call site for both the real solve and #1417's diagnostic re-solve, so
     # the re-solve can never drift from the problem it is meant to reproduce.
     def _build_kwargs(batteries, *, compute_offer_curve, compute_signals):
@@ -2624,7 +2717,7 @@ def assemble_and_solve_plan(
             "sheddable_loads": sheddable_loads,
             "adequacy_loads": adequacy_loads,
             "thermal_loads": thermal_loads,
-            "previous_plan": previous_plan,
+            "previous_plan": anchor_plan,
             "risk_aversion": risk_aversion,
             "import_price_risk_aversion": import_price_risk_aversion,
             "export_price_risk_aversion": export_price_risk_aversion,
@@ -2755,20 +2848,13 @@ def assemble_and_solve_plan(
     # A participant's (an EV's) period-0 keep rule, with the home battery held
     # at what the plan above already chose for period 0.
     if len(all_batteries) > 1 and getattr(plan, "status", None) == "optimal":
-        home_now = _period0_net_kw(plan)
+        free_plan = plan
 
         def _pin_participant(name, pin_kw, pin_periods=1):
-            batteries = []
-            for i, b in enumerate(all_batteries):
-                if b.name == name:
-                    b = dataclasses.replace(
-                        b, period0_pin_net_kw=pin_kw, period0_pin_periods=pin_periods
-                    )
-                elif i == 0 and b.period0_pin_net_kw is None and home_now is not None:
-                    b = dataclasses.replace(b, period0_pin_net_kw=home_now)
-                batteries.append(b)
             return _build(
-                batteries,
+                _keep_rule_batteries(
+                    all_batteries, free_plan, name, pin_kw, pin_periods
+                ),
                 compute_offer_curve=offer_curve,
                 compute_signals=flex_signals_enabled,
             )
