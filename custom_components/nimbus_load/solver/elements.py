@@ -962,12 +962,16 @@ class BatteryConfig:
     # charging starts. With solar only, the house battery and a car are
     # worth almost the same, so each re-plan tipped the car on or off; a
     # start that changes nothing at the grid now costs more than it gains.
-    # 0 (the default) adds nothing.
+    # Starts are counted period by period for the next
+    # network.CHARGE_START_HORIZON_H hours. 0 (the default) adds nothing.
     charge_start_cost: float = 0.0
     # The least this battery charges at while it charges (kW): a car charger
     # cannot run below its minimum current (6 A, about 1.4 kW single phase).
     # Used with charge_start_cost, so "charging" is a real charge, never a
-    # trickle kept on to dodge a start. 0: any amount above a trickle.
+    # trickle kept on to dodge a start. Never above a period's own bound,
+    # and soft: charging under it costs up to one start per period, so a
+    # car a few minutes from full can still be topped up (see
+    # network._add_charge_start_cost). 0: any amount above a trickle.
     charge_min_kw: float = 0.0
     shared_charger_group: str | None = None
     shared_charger_max_kw: float | None = None
