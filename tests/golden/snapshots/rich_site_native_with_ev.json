@@ -20842,6 +20842,16 @@
      "query": "start=2026-09-18T23:00:00+10:00&end=2026-09-20T00:00:00+10:00"
     },
     {
+     "method": "NATIVE_GET",
+     "path": "/api/states/time.nimbus_car_departure",
+     "query": ""
+    },
+    {
+     "method": "NATIVE_GET",
+     "path": "/api/states/number.nimbus_car_required_charge_by_departure",
+     "query": ""
+    },
+    {
      "method": "NATIVE_HISTORY",
      "path": "/recorder/sensor.fake_ev_power",
      "query": "start=2026-09-19T00:00:00+10:00&end=2026-09-20T00:00:00+10:00"
@@ -20850,6 +20860,16 @@
      "method": "NATIVE_HISTORY",
      "path": "/recorder/sensor.fake_ev_soc",
      "query": "start=2026-09-18T18:00:00+10:00&end=2026-09-20T00:00:00+10:00"
+    },
+    {
+     "method": "NATIVE_GET",
+     "path": "/api/states/time.nimbus_garage_battery_departure",
+     "query": ""
+    },
+    {
+     "method": "NATIVE_GET",
+     "path": "/api/states/number.nimbus_garage_battery_required_charge_by_departure",
+     "query": ""
     },
     {
      "method": "NATIVE_GET",
@@ -21113,6 +21133,16 @@
     },
     {
      "method": "NATIVE_GET",
+     "path": "/api/states/time.nimbus_car_departure",
+     "query": ""
+    },
+    {
+     "method": "NATIVE_GET",
+     "path": "/api/states/number.nimbus_car_required_charge_by_departure",
+     "query": ""
+    },
+    {
+     "method": "NATIVE_GET",
      "path": "/api/states/number.fake_ev_charge_limit",
      "query": ""
     },
@@ -21124,6 +21154,16 @@
     {
      "method": "NATIVE_GET",
      "path": "/api/states/binary_sensor.fake_ev_home",
+     "query": ""
+    },
+    {
+     "method": "NATIVE_GET",
+     "path": "/api/states/time.nimbus_garage_battery_departure",
+     "query": ""
+    },
+    {
+     "method": "NATIVE_GET",
+     "path": "/api/states/number.nimbus_garage_battery_required_charge_by_departure",
      "query": ""
     },
     {
@@ -41962,6 +42002,16 @@
     },
     {
      "method": "NATIVE_GET",
+     "path": "/api/states/time.nimbus_car_departure",
+     "query": ""
+    },
+    {
+     "method": "NATIVE_GET",
+     "path": "/api/states/number.nimbus_car_required_charge_by_departure",
+     "query": ""
+    },
+    {
+     "method": "NATIVE_GET",
      "path": "/api/states/number.fake_ev_charge_limit",
      "query": ""
     },
@@ -41973,6 +42023,16 @@
     {
      "method": "NATIVE_GET",
      "path": "/api/states/binary_sensor.fake_ev_home",
+     "query": ""
+    },
+    {
+     "method": "NATIVE_GET",
+     "path": "/api/states/time.nimbus_garage_battery_departure",
+     "query": ""
+    },
+    {
+     "method": "NATIVE_GET",
+     "path": "/api/states/number.nimbus_garage_battery_required_charge_by_departure",
      "query": ""
     },
     {

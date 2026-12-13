@@ -1136,7 +1136,7 @@ async def async_setup_entry(
                 this_loads_entities, config_subentry_id=subentry.subentry_id
             )
     live_store = _participant_store(hass, entry)
-    for subentry in entry.subentries.values():
+    for subentry in (getattr(entry, "subentries", None) or {}).values():
         if subentry.subentry_type != SUBENTRY_TYPE_BATTERY_PARTICIPANT:
             continue
         async_add_entities(
