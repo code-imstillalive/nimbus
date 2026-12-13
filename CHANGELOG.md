@@ -8,6 +8,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **A car's charger is no longer switched off and on every few minutes under spare solar.** The rule that keeps a car charging unless stopping saves more than 1 c (0.134.0) never acted on a car: the plan stored between solves held only the sum of all batteries under the home battery's name, and a hold on a car was ignored by the solve. Every battery's plan is now stored under its own name and a hold applies to any battery. The rule only puts off a stop: a start never waits, so a car plugged in under spare solar starts at once. The home battery's own keep rule, and its tie to its previous plan, now read the home battery's own power instead of that sum (beside a charging car its rule reported `blocked` on most solves). In a rolling simulation of one car on spare solar, the car switched 0 times in 2 hours (8 before) and 3 times in 33 hours (51 before), for the same energy and cost. With a car present the home battery no longer charges at full rate first: it charges as it does on a site without a car, and the car takes the rest. A site with no car or second battery plans exactly as before.
+
 ## [0.137.0] - 2026-12-13
 
 **A car's departure time and required charge as entities; "Part of" the house total sticks; the EV blueprint only takes a car's planned power.**
