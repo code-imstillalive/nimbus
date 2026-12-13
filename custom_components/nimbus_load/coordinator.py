@@ -42,7 +42,13 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from . import device_observation, temp_forecast_store
-from .anomaly import ResidualDriftStatus, detect_residual_drift, residual_drift_status
+from .anomaly import (
+    SKILL_PAIRS_STORED,
+    ResidualDriftStatus,
+    detect_skill_loss,
+    residual_drift_status,
+    skill_status,
+)
 from .const import (
     CONF_BATTERY_SENSOR,
     CONF_CURTAILMENT_SENSOR,
@@ -300,7 +306,16 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # happened. Lost on restart; self-heals within one cycle (~15
         # min), not worth the complexity of persisting a timestamp
         # that's stale the moment HA restarts anyway.
-        self._last_step_prediction: tuple[datetime, float] | None = None
+        self._last_step_prediction: tuple[datetime, float, float | None] | None = None
+        # (forecast's one-step error, the simple guess's) per cycle: the
+        # drift warning judges skill against "the reading stays as it is"
+        # (13 Dec 2026), a day of them, kept across restarts.
+        self._skill_pairs: list[tuple[float, float]] = []
+        self._skill_path = Path(
+            hass.config.path(
+                ".storage", f"nimbus_load_{subentry.subentry_id}_skill_pairs.json"
+            )
+        )
         # #269 (Mark): a failed weather.get_forecasts (often the restart race) no longer
         # trains on zero temperature.
         # Mitigation A: serve the last good forecast, keyed by entity_id so a
@@ -696,6 +711,9 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self._residuals = await self.hass.async_add_executor_job(
             self._load_residuals_from_disk
+        )
+        self._skill_pairs = await self.hass.async_add_executor_job(
+            self._load_skill_pairs_from_disk
         )
 
         self._unsub_retrain = async_track_time_change(
@@ -2022,6 +2040,26 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
         return []
 
+    def _load_skill_pairs_from_disk(self) -> list[tuple[float, float]]:
+        try:
+            if not self._skill_path.exists():
+                return []
+            data = json.loads(self._skill_path.read_text(encoding="utf-8"))
+            return [
+                (float(m), float(g))
+                for m, g in data
+                if isinstance(m, (int, float)) and isinstance(g, (int, float))
+            ][-SKILL_PAIRS_STORED:]
+        except Exception:
+            _LOGGER.debug(
+                "Could not load the skill pairs, starting fresh", exc_info=True
+            )
+            return []
+
+    def _save_skill_pairs_to_disk(self) -> None:
+        self._skill_path.parent.mkdir(parents=True, exist_ok=True)
+        self._skill_path.write_text(json.dumps(self._skill_pairs), encoding="utf-8")
+
     def _save_residuals_to_disk(self) -> None:
         self._residual_path.parent.mkdir(parents=True, exist_ok=True)
         self._residual_path.write_text(json.dumps(self._residuals), encoding="utf-8")
@@ -2039,7 +2077,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """
         try:
             self._residual_drift_status = residual_drift_status(self._residuals)
-            anomaly = detect_residual_drift(self._residuals)
+            anomaly = detect_skill_loss(self._skill_pairs)
         except Exception:
             _LOGGER.warning(
                 "%s: residual drift check itself failed -- skipping this cycle",
@@ -2052,15 +2090,15 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
         if not self._residual_drift_flagged:
             _LOGGER.warning(
-                "%s: forecast residual drift detected -- recent one-step error "
-                "(%.3f) is %.1fx this signal's own recent baseline (%.3f). This "
-                "does not affect the published forecast, but may indicate model "
-                "degradation, sensor drift, or new data contamination (e.g. "
-                "curtailment) -- worth a look.",
+                "%s: forecast has lost its edge -- over the last 6 hours its "
+                "one-step error (%.3f) is no better than simply assuming the "
+                "reading stays as it is (%.3f), against its usual %.0f%% of "
+                "that guess's error. This does not affect the published "
+                "forecast; the model may be slipping or its sensor changed.",
                 self.subentry.title,
                 anomaly.recent_mean_error,
-                anomaly.ratio,
-                anomaly.baseline_mean_error,
+                anomaly.recent_guess_error,
+                anomaly.baseline_skill * 100,
             )
             self._residual_drift_flagged = True
 
@@ -2345,6 +2383,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "resample_minutes": 0,
                 "training_span_days": 0.0,
                 "residual_drift_status": asdict(self._residual_drift_status),
+                "forecast_skill": skill_status(self._skill_pairs),
                 "model_schema_stale": False,
                 "last_retrain_error": self._last_retrain_error,
             }
@@ -2404,7 +2443,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # comparison point was found, don't carry a stale pending
         # prediction into a future cycle.
         if self._last_step_prediction is not None:
-            pred_time, pred_value = self._last_step_prediction
+            pred_time, pred_value, guess_value = self._last_step_prediction
             if pred_time <= now_utc:
                 sorted_recent = sorted(recent_load_values, key=lambda p: p[0])
                 recent_times = [p[0] for p in sorted_recent]
@@ -2415,6 +2454,17 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     if len(self._residuals) > MAX_RESIDUALS_STORED:
                         del self._residuals[0]
                     await self.hass.async_add_executor_job(self._save_residuals_to_disk)
+                    if guess_value is not None:
+                        self._skill_pairs.append(
+                            (
+                                abs(pred_value - actual_value),
+                                abs(guess_value - actual_value),
+                            )
+                        )
+                        del self._skill_pairs[:-SKILL_PAIRS_STORED]
+                        await self.hass.async_add_executor_job(
+                            self._save_skill_pairs_to_disk
+                        )
                     self._check_residual_drift()
             self._last_step_prediction = None
 
@@ -2535,7 +2585,13 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Remember this cycle's near-term point so the NEXT cycle can
         # resolve it against reality once real time has caught up.
         if timestamps and preds:
-            self._last_step_prediction = (timestamps[0], preds[0])
+            # The simple guess: the latest reading now, held.
+            latest = max(recent_load_values, key=lambda p: p[0], default=None)
+            self._last_step_prediction = (
+                timestamps[0],
+                preds[0],
+                float(latest[1]) if latest is not None else None,
+            )
 
         origin, readiness = forecast_provenance(
             self._mode, True, self._expected_load_kw is not None
@@ -2593,6 +2649,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 else {"pattern": self._pattern_state}
             ),
             "residual_drift_status": asdict(self._residual_drift_status),
+            "forecast_skill": skill_status(self._skill_pairs),
             # nimbus issue #373 (Mark Purcell, codebase review): operator-
             # visible signal that this is an older-schema model being
             # served as a fallback while a fresh retrain runs in the

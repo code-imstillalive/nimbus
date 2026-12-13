@@ -159,3 +159,81 @@ def detect_residual_drift(
         baseline_mean_error=baseline_mean,
         ratio=ratio,
     )
+
+
+#: Two minutes a pair: 720 is a day, the window "lost its edge" is judged over.
+SKILL_PAIRS_STORED = 720
+SKILL_RECENT_WINDOW = 720 // 4  # the last 6 hours
+SKILL_MIN_HISTORY = 720 // 2  # 12 hours before it watches
+
+
+@dataclass(frozen=True)
+class SkillLoss:
+    """A forecast has lost its edge over the simplest guess, "the reading
+    stays as it is" (household, 13 Dec 2026: warn when a forecast stops
+    earning its keep, not when its error grows for an honest reason).
+
+    `recent_skill` and `baseline_skill` are the forecast's mean one-step
+    error divided by the simple guess's over the same steps: below 1 the
+    forecast is better than the guess. Weather turning or a plan changing
+    a battery's power make both errors grow together, so the ratio holds
+    and nothing is flagged; a model that is really slipping falls behind
+    the guess."""
+
+    recent_skill: float
+    baseline_skill: float
+    recent_mean_error: float
+    recent_guess_error: float
+
+
+def skill_status(
+    pairs: list[tuple[float, float]],
+    *,
+    min_history: int = SKILL_MIN_HISTORY,
+    recent_window: int = SKILL_RECENT_WINDOW,
+) -> dict[str, float | int | bool | None]:
+    """The skill comparison, always reported (watching or not)."""
+    out: dict[str, float | int | bool | None] = {
+        "watching": False,
+        "pairs": len(pairs),
+        "recent_skill": None,
+        "baseline_skill": None,
+    }
+    if len(pairs) < min_history or len(pairs) <= recent_window:
+        return out
+    recent, baseline = pairs[-recent_window:], pairs[:-recent_window]
+    r_model = sum(m for m, _g in recent)
+    r_guess = sum(g for _m, g in recent)
+    b_model = sum(m for m, _g in baseline)
+    b_guess = sum(g for _m, g in baseline)
+    out["watching"] = True
+    out["recent_skill"] = r_model / r_guess if r_guess > 1e-9 else None
+    out["baseline_skill"] = b_model / b_guess if b_guess > 1e-9 else None
+    return out
+
+
+def detect_skill_loss(
+    pairs: list[tuple[float, float]],
+    *,
+    min_history: int = SKILL_MIN_HISTORY,
+    recent_window: int = SKILL_RECENT_WINDOW,
+    worse_by: float = 1.5,
+) -> SkillLoss | None:
+    """Flags a forecast that, over the last `recent_window` steps, is no
+    better than the simple guess AND has lost ground against its own
+    usual skill by `worse_by`. None while there is too little history, or
+    the guess's error is ~zero (a flat reading: nothing to judge)."""
+    status = skill_status(pairs, min_history=min_history, recent_window=recent_window)
+    recent, baseline = status["recent_skill"], status["baseline_skill"]
+    if not status["watching"] or recent is None or baseline is None:
+        return None
+    assert isinstance(recent, float) and isinstance(baseline, float)
+    if recent < 1.0 or recent <= worse_by * baseline:
+        return None
+    window = pairs[-recent_window:]
+    return SkillLoss(
+        recent_skill=recent,
+        baseline_skill=baseline,
+        recent_mean_error=sum(m for m, _g in window) / len(window),
+        recent_guess_error=sum(g for _m, g in window) / len(window),
+    )
