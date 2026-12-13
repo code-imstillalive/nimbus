@@ -40,6 +40,7 @@ real training range).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import timedelta
 
 
 @dataclass(frozen=True)
@@ -161,6 +162,12 @@ def detect_residual_drift(
     )
 
 
+#: How far ahead each forecast is judged against "it stays as it is": far
+#: enough that the reading really can change (a 2-minute lead is almost
+#: always won by the guess), near enough to be the plan's next decisions.
+SKILL_LEAD = timedelta(minutes=15)
+#: Forecasts waiting for their time: 15 minutes at 2-minute cycles, with room.
+SKILL_PENDING_MAX = 20
 #: Two minutes a pair: 720 is a day, the window "lost its edge" is judged over.
 SKILL_PAIRS_STORED = 720
 SKILL_RECENT_WINDOW = 720 // 4  # the last 6 hours

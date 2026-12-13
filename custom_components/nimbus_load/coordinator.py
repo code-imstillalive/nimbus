@@ -43,7 +43,9 @@ from homeassistant.util import dt as dt_util
 
 from . import device_observation, temp_forecast_store
 from .anomaly import (
+    SKILL_LEAD,
     SKILL_PAIRS_STORED,
+    SKILL_PENDING_MAX,
     ResidualDriftStatus,
     detect_skill_loss,
     residual_drift_status,
@@ -306,7 +308,11 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # happened. Lost on restart; self-heals within one cycle (~15
         # min), not worth the complexity of persisting a timestamp
         # that's stale the moment HA restarts anyway.
-        self._last_step_prediction: tuple[datetime, float, float | None] | None = None
+        self._last_step_prediction: tuple[datetime, float] | None = None
+        # Skill check (13 Dec 2026): forecasts made SKILL_LEAD ahead, each
+        # with the reading at the moment it was made (the simple guess),
+        # resolved against the reading at their target time.
+        self._skill_pending: list[tuple[datetime, float, float]] = []
         # (forecast's one-step error, the simple guess's) per cycle: the
         # drift warning judges skill against "the reading stays as it is"
         # (13 Dec 2026), a day of them, kept across restarts.
@@ -2064,6 +2070,51 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._residual_path.parent.mkdir(parents=True, exist_ok=True)
         self._residual_path.write_text(json.dumps(self._residuals), encoding="utf-8")
 
+    def _queue_skill_check(
+        self,
+        timestamps: list[datetime],
+        preds: list[float],
+        recent: list[tuple[datetime, float]],
+        now_utc: datetime,
+    ) -> None:
+        """Keep this forecast's value SKILL_LEAD ahead, with the reading now
+        as the simple guess ("it stays as it is"), to judge once real time
+        reaches it. Nothing is kept without a reading now."""
+        latest = max(recent, key=lambda p: p[0], default=None)
+        if latest is None:
+            return
+        target = now_utc + SKILL_LEAD
+        i = bisect_right(timestamps, target) - 1
+        if i < 1:
+            return
+        self._skill_pending.append((timestamps[i], float(preds[i]), float(latest[1])))
+        del self._skill_pending[:-SKILL_PENDING_MAX]
+
+    async def _async_resolve_skill(
+        self, recent: list[tuple[datetime, float]], now_utc: datetime
+    ) -> None:
+        """Each kept forecast whose time has come: its error and the simple
+        guess's against the reading at that time. Never raises into the
+        forecast cycle."""
+        try:
+            due = [x for x in self._skill_pending if x[0] <= now_utc]
+            if not due:
+                return
+            self._skill_pending = [x for x in self._skill_pending if x[0] > now_utc]
+            ordered = sorted(recent, key=lambda p: p[0])
+            times = [p[0] for p in ordered]
+            for target, forecast, guess in due:
+                j = bisect_right(times, target) - 1
+                if j < 0:
+                    continue
+                actual = ordered[j][1]
+                self._skill_pairs.append((abs(forecast - actual), abs(guess - actual)))
+            del self._skill_pairs[:-SKILL_PAIRS_STORED]
+            await self.hass.async_add_executor_job(self._save_skill_pairs_to_disk)
+            self._check_residual_drift()
+        except Exception:
+            _LOGGER.debug("%s: skill check skipped", self.subentry.title, exc_info=True)
+
     def _check_residual_drift(self) -> None:
         """Anomaly layer (2026-08-25): analyzes the SAME rolling residual
         buffer already maintained for confidence-band calibration --
@@ -2443,7 +2494,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # comparison point was found, don't carry a stale pending
         # prediction into a future cycle.
         if self._last_step_prediction is not None:
-            pred_time, pred_value, guess_value = self._last_step_prediction
+            pred_time, pred_value = self._last_step_prediction
             if pred_time <= now_utc:
                 sorted_recent = sorted(recent_load_values, key=lambda p: p[0])
                 recent_times = [p[0] for p in sorted_recent]
@@ -2454,19 +2505,8 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     if len(self._residuals) > MAX_RESIDUALS_STORED:
                         del self._residuals[0]
                     await self.hass.async_add_executor_job(self._save_residuals_to_disk)
-                    if guess_value is not None:
-                        self._skill_pairs.append(
-                            (
-                                abs(pred_value - actual_value),
-                                abs(guess_value - actual_value),
-                            )
-                        )
-                        del self._skill_pairs[:-SKILL_PAIRS_STORED]
-                        await self.hass.async_add_executor_job(
-                            self._save_skill_pairs_to_disk
-                        )
-                    self._check_residual_drift()
             self._last_step_prediction = None
+        await self._async_resolve_skill(recent_load_values, now_utc)
 
         run_started = await self._async_run_started(recent_load_values, now_utc)
         burst_stopped = run_started is None and self._burst_eligible()
@@ -2585,13 +2625,8 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Remember this cycle's near-term point so the NEXT cycle can
         # resolve it against reality once real time has caught up.
         if timestamps and preds:
-            # The simple guess: the latest reading now, held.
-            latest = max(recent_load_values, key=lambda p: p[0], default=None)
-            self._last_step_prediction = (
-                timestamps[0],
-                preds[0],
-                float(latest[1]) if latest is not None else None,
-            )
+            self._last_step_prediction = (timestamps[0], preds[0])
+            self._queue_skill_check(timestamps, preds, recent_load_values, now_utc)
 
         origin, readiness = forecast_provenance(
             self._mode, True, self._expected_load_kw is not None
