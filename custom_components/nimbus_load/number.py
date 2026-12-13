@@ -60,7 +60,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_integration
 
-from . import sensor_flattened
+from . import participant_live, sensor_flattened
 from .const import (
     CONF_CONTROLLABLE_LOAD_KIND,
     CONF_CONTROLLABLE_LOAD_MAX_ACTIVATIONS_PER_DAY,
@@ -191,6 +191,7 @@ from .const import (
     DEFAULT_SOLVER_STOCHASTIC_STAGE1_MINUTES,
     DEFAULT_SOLVER_STOCHASTIC_TAIL_WEIGHT,
     DOMAIN,
+    SUBENTRY_TYPE_BATTERY_PARTICIPANT,
     SUBENTRY_TYPE_CONTROLLABLE_LOAD,
 )
 
@@ -1134,6 +1135,14 @@ async def async_setup_entry(
             async_add_entities(
                 this_loads_entities, config_subentry_id=subentry.subentry_id
             )
+    live_store = _participant_store(hass, entry)
+    for subentry in entry.subentries.values():
+        if subentry.subentry_type != SUBENTRY_TYPE_BATTERY_PARTICIPANT:
+            continue
+        async_add_entities(
+            [NimbusParticipantRequiredCharge(entry, subentry, sw_version, live_store)],
+            config_subentry_id=subentry.subentry_id,
+        )
 
 
 class NimbusSolverNumber(_CurrencyUnitMixin, RestoreNumber, NumberEntity):
@@ -1560,3 +1569,66 @@ class NimbusControllableLoadNumber(_CurrencyUnitMixin, RestoreNumber, NumberEnti
         self._attr_native_value = value
         self.async_write_ha_state()
         await self._shared_store.async_write(self._store_key, value)
+
+
+# --- A car's departure time and required charge (13 Dec 2026) ---------------
+# See participant_live.py. One Store per hub for both, keyed by subentry.
+
+
+def _participant_store(
+    hass: HomeAssistant, entry: ConfigEntry
+) -> Store[dict[str, Any]]:
+    return Store(hass, 1, f"{DOMAIN}_{entry.entry_id}_participant_live")
+
+
+def _participant_device(subentry: Any, sw_version: str | None) -> DeviceInfo:
+    return DeviceInfo(
+        identifiers={(DOMAIN, subentry.subentry_id)},
+        name=subentry.title,
+        manufacturer="Nimbus",
+        model="Battery participant",
+        sw_version=sw_version,
+    )
+
+
+class NimbusParticipantRequiredCharge(NumberEntity):
+    """The charge (%) this car must hold by its departure time. 0 = no
+    deadline."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "participant_required_charge_by_departure"
+    _attr_native_min_value = 0.0
+    _attr_native_max_value = 100.0
+    _attr_native_step = 1.0
+    _attr_native_unit_of_measurement = "%"
+    _attr_mode = NumberMode.SLIDER
+
+    def __init__(
+        self, entry: Any, subentry: Any, sw_version: str | None, store: Any
+    ) -> None:
+        self._subentry = subentry
+        self._store = store
+        self._key = f"{subentry.subentry_id}_{participant_live.REQUIRED_KEY}"
+        self._attr_unique_id = self._key
+        self.entity_id = participant_live.number_entity_id(subentry.title)
+        self._attr_device_info = _participant_device(subentry, sw_version)
+        self._form: Any = None
+        self._attr_native_value = 0.0
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        saved = (await self._store.async_load()) or {}
+        form = self._subentry.data.get(participant_live.REQUIRED_KEY)
+        value, self._form = participant_live.initial(saved.get(self._key), form, 0.0)
+        self._attr_native_value = float(value)
+        await self._save(saved)
+
+    async def _save(self, saved: dict[str, Any] | None = None) -> None:
+        saved = saved if saved is not None else ((await self._store.async_load()) or {})
+        saved[self._key] = {"value": self._attr_native_value, "form": self._form}
+        await self._store.async_save(saved)
+
+    async def async_set_native_value(self, value: float) -> None:
+        self._attr_native_value = value
+        self.async_write_ha_state()
+        await self._save()

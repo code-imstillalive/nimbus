@@ -8,6 +8,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **A car's departure time and required charge are entities** (`time.nimbus_<car>_departure`, `number.nimbus_<car>_required_charge_by_departure`), for every install: change them from a dashboard or an automation, with no reload; the departure counts to the minute; 0 % means no deadline. The latest change wins over the car's Configure form. The "Part of another circuit" help no longer says it is display only.
 ## [0.136.0] - 2026-12-13
 
 **The house load forecast keeps up with how the house is used now; every plan row says why.**

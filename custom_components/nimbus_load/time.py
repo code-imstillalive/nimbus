@@ -34,6 +34,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_integration
 
+from . import participant_live
 from .const import (
     CONF_SOLVER_BATTERY_RESERVE_END_HOUR,
     CONF_SOLVER_BATTERY_RESERVE_START_HOUR,
@@ -46,6 +47,7 @@ from .const import (
     CONF_SOLVER_P2P_BLOCK_3_START_HOUR,
     DEFAULT_SOLVER_CHARGE_BY_HOUR,
     DOMAIN,
+    SUBENTRY_TYPE_BATTERY_PARTICIPANT,
 )
 
 PARALLEL_UPDATES = 0
@@ -119,6 +121,14 @@ async def async_setup_entry(
         NimbusSolverTime(entry, key, name, sw_version, own_store, number_store)
         for key, name in TIME_SETTINGS
     )
+    live_store = _participant_store(hass, entry)
+    for subentry in entry.subentries.values():
+        if subentry.subentry_type != SUBENTRY_TYPE_BATTERY_PARTICIPANT:
+            continue
+        async_add_entities(
+            [NimbusParticipantDeparture(entry, subentry, sw_version, live_store)],
+            config_subentry_id=subentry.subentry_id,
+        )
 
 
 class NimbusSolverTime(RestoreEntity, TimeEntity):
@@ -211,3 +221,68 @@ class NimbusSolverTime(RestoreEntity, TimeEntity):
         self._attr_native_value = value
         self.async_write_ha_state()
         await self._write_hours(time_to_hours(value))
+
+
+# --- A car's departure time and required charge (13 Dec 2026) ---------------
+# See participant_live.py. One Store per hub for both, keyed by subentry.
+
+
+def _participant_store(
+    hass: HomeAssistant, entry: ConfigEntry
+) -> Store[dict[str, Any]]:
+    return Store(hass, 1, f"{DOMAIN}_{entry.entry_id}_participant_live")
+
+
+def _participant_device(subentry: Any, sw_version: str | None) -> DeviceInfo:
+    return DeviceInfo(
+        identifiers={(DOMAIN, subentry.subentry_id)},
+        name=subentry.title,
+        manufacturer="Nimbus",
+        model="Battery participant",
+        sw_version=sw_version,
+    )
+
+
+class NimbusParticipantDeparture(TimeEntity):
+    """When this car must be ready. Used with its required charge; a
+    required charge of 0 means no deadline."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "participant_departure"
+
+    def __init__(
+        self, entry: Any, subentry: Any, sw_version: str | None, store: Any
+    ) -> None:
+        self._subentry = subentry
+        self._store = store
+        self._key = f"{subentry.subentry_id}_{participant_live.DEPARTURE_KEY}"
+        self._attr_unique_id = self._key
+        self.entity_id = participant_live.time_entity_id(subentry.title)
+        self._attr_device_info = _participant_device(subentry, sw_version)
+        self._form: Any = None
+        self._attr_native_value = hours_to_time(
+            participant_live.DEFAULT_DEPARTURE_HOURS
+        )
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        saved = (await self._store.async_load()) or {}
+        form = self._subentry.data.get(participant_live.DEPARTURE_KEY)
+        value, self._form = participant_live.initial(
+            saved.get(self._key), form, participant_live.DEFAULT_DEPARTURE_HOURS
+        )
+        self._attr_native_value = hours_to_time(float(value))
+        await self._save(saved)
+
+    async def _save(self, saved: dict[str, Any] | None = None) -> None:
+        saved = saved if saved is not None else ((await self._store.async_load()) or {})
+        saved[self._key] = {
+            "value": time_to_hours(self._attr_native_value or time(0, 0)),
+            "form": self._form,
+        }
+        await self._store.async_save(saved)
+
+    async def async_set_value(self, value: time) -> None:
+        self._attr_native_value = value
+        self.async_write_ha_state()
+        await self._save()
