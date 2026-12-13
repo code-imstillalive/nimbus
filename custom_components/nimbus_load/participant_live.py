@@ -28,6 +28,15 @@ REQUIRED_KEY = "battery_participant_must_have_soc_by_departure_percent"
 TIME_SUFFIX = "departure"
 NUMBER_SUFFIX = "required_charge_by_departure"
 
+START_COST_KEY = "battery_participant_charge_start_cost"
+START_COST_SUFFIX = "charger_start_cost"
+#: $ per start for a car: more than the few cents a re-plan gains by
+#: swapping solar between the house battery and the car, far less than a
+#: real price step. A stationary battery starts at 0.
+DEFAULT_CAR_START_COST = 0.10
+#: A car charger's least charge: 6 A on one phase.
+DEFAULT_CAR_MIN_CHARGE_KW = 1.4
+
 #: Before anything is set: 07:00, and no deadline.
 DEFAULT_DEPARTURE_HOURS = 7.0
 
@@ -45,6 +54,39 @@ def time_entity_id(title: str) -> str:
 
 def number_entity_id(title: str) -> str:
     return f"number.nimbus_{slug(title)}_{NUMBER_SUFFIX}"
+
+
+def is_car(data: dict) -> bool:
+    """A car: set as a vehicle, or on automatic with a departure hour or a
+    trip calendar (sensor.py's own rule for what flex telemetry reports)."""
+    kind = data.get("battery_participant_asset_kind") or "auto"
+    if kind == "vehicle":
+        return True
+    if kind == "stationary":
+        return False
+    return data.get(DEPARTURE_KEY) is not None or bool(
+        data.get("battery_participant_trip_calendar_entity")
+    )
+
+
+def start_cost_entity_id(title: str) -> str:
+    return f"number.nimbus_{slug(title)}_{START_COST_SUFFIX}"
+
+
+def start_cost(data: dict, title: str | None, states: Any, is_car: bool) -> float:
+    """The car's charger start cost: its live entity when readable, else
+    the default for its kind."""
+    default = DEFAULT_CAR_START_COST if is_car else 0.0
+    if states is None or not title:
+        return default
+    entity = states.get(start_cost_entity_id(title))
+    if entity is None:
+        return default
+    try:
+        value = float(entity.state)
+    except (TypeError, ValueError):
+        return default
+    return value if value >= 0.0 else default
 
 
 def state_hours(state: Any) -> float | None:

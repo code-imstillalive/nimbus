@@ -1277,6 +1277,9 @@
       "deferrable_target_kwh": {
         "name": "Target"
       },
+      "participant_charger_start_cost": {
+        "name": "Charger start cost"
+      },
       "participant_required_charge_by_departure": {
         "name": "Required charge by departure"
       },

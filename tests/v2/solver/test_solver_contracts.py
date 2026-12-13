@@ -240,6 +240,61 @@ def test_a_proved_outcome_keeps_its_own_name():
         result = problem.solve()
         assert (result.status, result.raw_status) == (want, None)
 
+    # test_a_car_charger_start_costs_so_a_small_gain_never_flips_it (13 Dec
+    # 2026: a tester's car charger went on and off 9 times in two hours).
+    # The car is charging; the next plan sees 0.5 c/kWh more for export in
+    # the first half hour, worth about 3 c if it stops now and restarts
+    # later. Without a start cost it flips; with 0.10 $ it keeps one block.
+    # A real price step (20 c/kWh) still stops it.
+    n = 24
+
+    def car_plan(export, cost, previous=None):
+        return network.build_plan(
+            periods=PeriodGrid(np.full(n, 5.0 / 60.0)),
+            grid=GridConfig(
+                import_price=np.full(n, 0.30),
+                export_price=export,
+                import_limit_kw=40.0,
+                export_limit_kw=40.0,
+            ),
+            batteries=[
+                _battery(
+                    initial_soc_kwh=120.0, max_charge_kw=0.0, max_discharge_kw=0.0
+                ),
+                _battery(
+                    name="car",
+                    capacity_kwh=60.0,
+                    initial_soc_kwh=52.0,
+                    max_soc_kwh=60.0,
+                    max_charge_kw=11.0,
+                    max_discharge_kw=0.0,
+                    salvage_value=0.12,
+                    charge_start_cost=cost,
+                    charge_min_kw=1.4,
+                ),
+            ],
+            solar=SolarConfig(forecast_kw=np.full(n, 12.0)),
+            loads=[LoadConfig(name="load", forecast_kw=np.full(n, 1.0))],
+            previous_plan=previous,
+        )
+
+    def car_on(plan):
+        car = next(b for b in plan.batteries if b.name == "car")
+        return [float(x) > 0.05 for x in car.charge_kw]
+
+    flat = np.full(n, 0.08)
+    small, step = flat.copy(), flat.copy()
+    small[:6] = 0.085
+    step[:6] = 0.28
+    for cost, stays in ((0.0, False), (0.10, True)):
+        before = car_plan(flat, cost)
+        assert car_on(before)[0]
+        after = car_plan(small, cost, previous=before)
+        assert after.status == "optimal"
+        assert car_on(after)[0] is stays, cost
+    before = car_plan(flat, 0.10)
+    assert car_on(car_plan(step, 0.10, previous=before))[0] is False
+
 
 # --- #1360: an Unknown status gets one interior-point retry --------------------
 

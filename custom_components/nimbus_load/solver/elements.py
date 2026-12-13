@@ -957,6 +957,18 @@ class BatteryConfig:
     # declared -- the conservative, physically-safe reading when a
     # household's config is momentarily inconsistent across two
     # subentries describing the one real charger.
+    # A car charger's start (household and a tester, 13 Dec 2026: "it's
+    # been on/off 9 times"): $ the plan pays each time this battery's
+    # charging starts. With solar only, the house battery and a car are
+    # worth almost the same, so each re-plan tipped the car on or off; a
+    # start that changes nothing at the grid now costs more than it gains.
+    # 0 (the default) adds nothing.
+    charge_start_cost: float = 0.0
+    # The least this battery charges at while it charges (kW): a car charger
+    # cannot run below its minimum current (6 A, about 1.4 kW single phase).
+    # Used with charge_start_cost, so "charging" is a real charge, never a
+    # trickle kept on to dodge a start. 0: any amount above a trickle.
+    charge_min_kw: float = 0.0
     shared_charger_group: str | None = None
     shared_charger_max_kw: float | None = None
 
