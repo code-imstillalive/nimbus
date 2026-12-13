@@ -384,7 +384,8 @@ def serialize_battery_config(cfg) -> dict:
         value = getattr(cfg, f.name)
         if f.name in _ADDED_AFTER_REFERENCE:
             required = _ADDED_AFTER_REFERENCE[f.name]
-            assert value == required, (
+            ok = required(value) if callable(required) else value == required
+            assert ok, (
                 f"{f.name} must stay {required!r} on what the functions under "
                 f"characterization build, got {value!r}"
             )
@@ -422,6 +423,12 @@ _ADDED_AFTER_REFERENCE = {
     # The P2P opening credit cap (#2756): only build_plan sets it, at a block-opening
     # checkpoint; an extra battery built here never has one, so it stays unset.
     "terminal_value_period_caps_kwh": None,
+    # A car charger's start cost and minimum (13 Dec 2026): a car gets the
+    # default 0.10 $ and its charger's 1.4 kW minimum (capped at its own
+    # rate), a stationary participant 0 for both, which builds as at the
+    # reference.
+    "charge_start_cost": lambda v: v in (0.0, 0.10),
+    "charge_min_kw": lambda v: 0.0 <= v <= 1.4,
 }
 
 
