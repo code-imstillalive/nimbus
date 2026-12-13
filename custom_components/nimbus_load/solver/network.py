@@ -1653,7 +1653,7 @@ def _add_charge_start_cost(
     charge_names: Sequence[str],
     start_cost: float,
     *,
-    hours: Sequence[float],
+    hours: NDArray[np.float64] | Sequence[float],
     min_kw: float = 0.0,
     charging_before: bool,
     horizon_h: float = CHARGE_START_HORIZON_H,
