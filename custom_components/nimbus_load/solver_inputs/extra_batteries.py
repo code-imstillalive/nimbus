@@ -893,6 +893,25 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
                 must_have_soc_kwh=must_have_soc_kwh,
                 shared_charger_group=shared_charger_group,
                 shared_charger_max_kw=shared_charger_max_kw,
+                charge_start_cost=participant_live.start_cost(
+                    data,
+                    getattr(subentry, "title", None),
+                    solver_shared.NATIVE.hass.states
+                    if solver_shared.NATIVE.hass
+                    else None,
+                    participant_live.is_car(data),
+                ),
+                charge_min_kw=min(
+                    participant_live.min_charge_kw(
+                        data,
+                        getattr(subentry, "title", None),
+                        solver_shared.NATIVE.hass.states
+                        if solver_shared.NATIVE.hass
+                        else None,
+                        participant_live.is_car(data),
+                    ),
+                    max_charge_kw,
+                ),
             )
         )
     solver_shared._LOGGER.debug(

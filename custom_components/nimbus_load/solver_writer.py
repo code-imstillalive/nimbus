@@ -1699,17 +1699,46 @@ def load_previous_plan() -> network.Plan | None:
             # same posture as the zero-filled arrays just above.
             soc_penalty_cost=0.0,
             iterations=0,
-            batteries=[
-                network.BatteryPlan(
-                    name=battery_name,
-                    charge_kw=battery_charge_kw,
-                    discharge_kw=battery_discharge_kw,
-                    soc_kwh=np.zeros(n),
-                )
-            ],
+            batteries=_previous_batteries(
+                data, battery_name, battery_charge_kw, battery_discharge_kw, n
+            ),
         )
-    except (KeyError, ValueError):
+    except (KeyError, ValueError, TypeError):
         return None
+
+
+def _previous_batteries(
+    data: dict, name: str, charge: Any, discharge: Any, n: int
+) -> list:
+    """Every battery the last solve planned, by name (13 Dec 2026: the cars
+    too, so a car already charging is known to the next solve). A state
+    file from before this keeps only the primary battery, as it did."""
+    saved = data.get("batteries")
+    if not isinstance(saved, list) or not saved:
+        return [
+            network.BatteryPlan(
+                name=name, charge_kw=charge, discharge_kw=discharge, soc_kwh=np.zeros(n)
+            )
+        ]
+    out = []
+    for entry in saved:
+        c = np.array(entry["charge_kw"], dtype=float)
+        d = np.array(entry["discharge_kw"], dtype=float)
+        if len(c) != n or len(d) != n:
+            continue
+        out.append(
+            network.BatteryPlan(
+                name=str(entry["name"]),
+                charge_kw=c,
+                discharge_kw=d,
+                soc_kwh=np.zeros(n),
+            )
+        )
+    return out or [
+        network.BatteryPlan(
+            name=name, charge_kw=charge, discharge_kw=discharge, soc_kwh=np.zeros(n)
+        )
+    ]
 
 
 # nimbus #1306 (spec 007, Phase 7a): both overlap-guard mechanisms, and every

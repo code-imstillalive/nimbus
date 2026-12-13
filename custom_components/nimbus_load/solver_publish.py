@@ -1241,6 +1241,18 @@ def save_plan_state(
                     "battery_name": plan.batteries[0].name
                     if plan.batteries
                     else "home",
+                    # Every battery's own plan by name, cars included (13 Dec
+                    # 2026): without them the next solve never knew a car was
+                    # already charging, so neither the 15-minute keep rule
+                    # (#2794) nor the charger start cost could hold it.
+                    "batteries": [
+                        {
+                            "name": b.name,
+                            "charge_kw": [float(x) for x in b.charge_kw],
+                            "discharge_kw": [float(x) for x in b.discharge_kw],
+                        }
+                        for b in plan.batteries
+                    ],
                 },
                 f,
             )
