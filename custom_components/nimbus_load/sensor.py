@@ -3299,6 +3299,7 @@ class NimbusHealthReportSensor(SensorEntity):
                 # current ratio" signal, not just a silent WARNING that
                 # only appears once something is already wrong.
                 "residual_drift_status": data.get("residual_drift_status"),
+                "forecast_skill": data.get("forecast_skill"),
             }
             subentry_status.append(status)
             # nimbus #1575: a deterministic Load forecasts from its

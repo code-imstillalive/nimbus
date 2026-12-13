@@ -8,6 +8,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **The "drift" warning now means a forecast has lost its edge.** Each cycle a forecast is judged 15 minutes ahead against simply assuming the reading stays as it is. It warns only when, over the last 6 hours, it is no better than that guess, and it has lost ground against its own usual skill (judged over a day). Weather turning, or a battery following the plan, raise both errors together, so they no longer warn (the reference household's battery had warned 73 times in 18 hours). Each forecast publishes `forecast_skill` (its error as a share of the simple guess's).
 ## [0.137.0] - 2026-12-13
 
 **A car's departure time and required charge as entities; "Part of" the house total sticks; the EV blueprint only takes a car's planned power.**

@@ -364,10 +364,11 @@ def test_a_retrain_then_refresh_publishes_the_learned_forecast(
         # The retrain's own refresh left a prediction, so every refresh scores one.
         assert len(coord._residuals) == 20 + 12
         assert coord._residual_drift_status.watching is True
-        assert (
-            sum("residual drift detected" in r.getMessage() for r in caplog.records)
-            == 1
-        )
+        # 13 Dec 2026: the warning judges skill against the simple guess, 15
+        # minutes ahead, over a day: each refresh now judges one such
+        # forecast, and three hours is too little history to warn on.
+        assert len(coord._skill_pairs) >= 10
+        assert not any("lost its edge" in r.getMessage() for r in caplog.records)
         assert coord._residual_path.exists()
 
     # test_a_loads_running_hold_reaches_the_predict_call: #1703: the subentry's threshold and hold length are what predict() runs with.
