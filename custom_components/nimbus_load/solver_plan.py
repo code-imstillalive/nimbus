@@ -1882,6 +1882,36 @@ def _anchor_plan(previous_plan, all_batteries):
     )
 
 
+def _home_pin_resolver(build, all_batteries):
+    """The re-solve the home battery's keep rule (#1654) asks for:
+    `build(batteries)` with the home battery pinned at `pin_kw` for
+    `pin_periods`.
+
+    Beside a participant the home battery charges first and fills while the
+    sun is still up (network.HOME_FIRST_EARLINESS_FACTOR). Holding its last
+    charge rate for the dwell can then be more than it has room for: that
+    attempt cannot solve, the rule lets the switch through, and it is no
+    solver fault (no #773 error, model dump or five-minute cooldown, in
+    which the live plan has no tie-breaks). With one battery the attempt
+    runs exactly as it did."""
+
+    def _pin_home(pin_kw, pin_periods=1):
+        pinned = [
+            dataclasses.replace(
+                all_batteries[0],
+                period0_pin_net_kw=pin_kw,
+                period0_pin_periods=pin_periods,
+            ),
+            *all_batteries[1:],
+        ]
+        if len(all_batteries) == 1:
+            return build(pinned)
+        with lp._quiet_diagnostics():
+            return build(pinned)
+
+    return _pin_home
+
+
 def _keep_rule_batteries(all_batteries, plan, name, pin_kw, pin_periods=1):
     """The batteries for the cars' keep-rule re-solve: `name` pinned at
     `pin_kw` for `pin_periods`, and the home battery (the first) held for
@@ -2788,20 +2818,17 @@ def assemble_and_solve_plan(
     # commitment): that pin already decides period 0.
     if all_batteries and all_batteries[0].period0_pin_net_kw is None:
         now_s = time.monotonic()
+
         plan = period0_direction_hysteresis(
             plan,
             previous_plan,
-            lambda pin_kw, pin_periods=1: _build(
-                [
-                    dataclasses.replace(
-                        all_batteries[0],
-                        period0_pin_net_kw=pin_kw,
-                        period0_pin_periods=pin_periods,
-                    ),
-                    *all_batteries[1:],
-                ],
-                compute_offer_curve=offer_curve,
-                compute_signals=flex_signals_enabled,
+            _home_pin_resolver(
+                lambda pinned: _build(
+                    pinned,
+                    compute_offer_curve=offer_curve,
+                    compute_signals=flex_signals_enabled,
+                ),
+                all_batteries,
             ),
             _cfg_num(
                 cfg,

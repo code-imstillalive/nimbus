@@ -934,6 +934,136 @@ def test_a_stored_plan_that_did_not_solve_is_no_previous_plan(
         assert [b.name for b in partly.batteries] == ["home"]
         assert np.allclose(partly.batteries[0].charge_kw, 1.0)
 
+    # test_the_home_battery_charges_first_beside_a_car
+    # (household, 13 Dec 2026: "House battery first always.") 8 kW of spare
+    # solar for two hours, a home battery that takes 5 kW and a car that takes
+    # 11 kW, each kWh stored worth the same in either.
+    def _spare(batteries, previous=None, options=True, solar_kw=9.0, grid=periods):
+        return network.build_plan(
+            periods=grid,
+            grid=GridConfig(
+                import_price=np.full(n, 0.30),
+                export_price=np.full(n, 0.04),
+                import_limit_kw=40.0,
+                export_limit_kw=40.0,
+            ),
+            batteries=batteries,
+            solar=SolarConfig(forecast_kw=np.full(n, solar_kw)),
+            loads=[LoadConfig(name="load", forecast_kw=np.full(n, 1.0))],
+            previous_plan=previous,
+            solve_options=lp.CalibratedOptions() if options else None,
+        )
+
+    # an earlier test may have left the solver in its cooldown (no tie-break)
+    monkeypatch.setattr(lp, "_lex_calibration_failed_until", 0.0)
+    home = _cell("home")
+    same_value = _car(initial_soc_kwh=30.0, salvage_value=0.1)
+    first = _spare([home, same_value])
+    # The home battery at its full rate, the car on what is left, none sold.
+    assert _kw(first, "home") == pytest.approx(5.0, abs=1e-3)
+    assert _kw(first) == pytest.approx(3.0, abs=1e-3)
+    assert float(first.grid_export_kw[0]) == pytest.approx(0.0, abs=1e-3)
+    # The next solve is tied to the home battery's previous plan. A plan that
+    # had it at 2 kW (the even spread this replaces) does not hold it there.
+    spread = _spare([_cell("home", max_charge_kw=2.0), same_value])
+    assert _kw(spread, "home") == pytest.approx(2.0, abs=1e-3)
+    tied = solver_plan._anchor_plan(spread, [home, same_value])
+    again = _spare([home, same_value], tied)
+    assert _kw(again, "home") == pytest.approx(5.0, abs=1e-3)
+    assert _kw(again) == pytest.approx(3.0, abs=1e-3)
+    # It is a tie-break and outbids no real price. A car whose kWh is worth
+    # 2 c more than the home battery's takes all 8 kW, as before.
+    worth_more = _car(initial_soc_kwh=30.0)
+    dearer = _spare([home, worth_more])
+    assert _kw(dearer) == pytest.approx(8.0, abs=1e-3)
+    assert _kw(dearer, "home") == pytest.approx(0.0, abs=1e-3)
+    # Nor does it hold a car back from a charge it must have by a departure:
+    # 2 kWh in the next quarter hour is more than the spare solar, so the car
+    # takes all of it and the home battery, far from charging, makes up the
+    # rest.
+    leaving = dataclasses.replace(
+        same_value, must_have_soc_by_period_index=2, must_have_soc_kwh=32.0
+    )
+    hurried = _spare([home, leaving])
+    assert hurried.status == "optimal"
+    into_car = sum(_kw(hurried, t=t) for t in range(3)) * (5.0 / 60.0) * 0.95
+    assert into_car >= 2.0 - 1e-6
+    assert _kw(hurried, "home") < -1.0
+    assert float(hurried.grid_import_kw[0]) == pytest.approx(0.0, abs=1e-3)
+    # Nor does a previous plan of 0 kW (a car's departure charge had taken
+    # everything) hold it idle while spare solar is sold: in one-minute
+    # periods, where waiting a minute costs next to nothing.
+    minutes = PeriodGrid(np.full(n, 1.0 / 60.0), start=start)
+    idle = _spare([_cell("home", max_charge_kw=0.0), same_value], grid=minutes)
+    assert _kw(idle, "home") == 0.0
+    tied = solver_plan._anchor_plan(idle, [home, same_value])
+    woken = _spare([home, same_value], tied, grid=minutes)
+    assert _kw(woken, "home") == pytest.approx(5.0, abs=1e-3)
+    # At night, beside a second battery that could carry the house just as
+    # well, the home battery carries it.
+    pack = _cell("pack")
+    night = _spare([home, pack], solar_kw=0.0)
+    assert _kw(night, "home") == pytest.approx(-1.0, abs=1e-3)
+    assert _kw(night, "pack") == pytest.approx(0.0, abs=1e-3)
+    # And when the house then uses more than the home battery's previous
+    # plan covered (0.5 kW here), the home battery takes the rise, not the
+    # second battery: doing MORE than its previous plan is not held back.
+    # In one-minute periods, as the live plan starts with.
+    halved = _spare(
+        [_cell("home", max_discharge_kw=0.5), pack], solar_kw=0.0, grid=minutes
+    )
+    assert _kw(halved, "home") == pytest.approx(-0.5, abs=1e-3)
+    assert _kw(halved, "pack") == pytest.approx(-0.5, abs=1e-3)
+    tied = solver_plan._anchor_plan(halved, [home, pack])
+    risen = _spare([home, pack], tied, solar_kw=0.0, grid=minutes)
+    assert _kw(risen, "home") == pytest.approx(-1.0, abs=1e-3)
+    assert _kw(risen, "pack") == pytest.approx(0.0, abs=1e-3)
+    # A site with one battery is not touched: the same plan, to the last
+    # digit, whatever the weight; and with no tie-break objective (the
+    # calibrated objective off) nothing is added for anyone.
+    alone = _spare([home])
+    plain = _spare([home, same_value], options=False)
+    with monkeypatch.context() as mp:
+        mp.setattr(network, "HOME_FIRST_EARLINESS_FACTOR", 0.0)
+        heavy = _spare([home])
+        assert np.array_equal(heavy.battery_charge_kw, alone.battery_charge_kw)
+        assert np.array_equal(heavy.grid_export_kw, alone.grid_export_kw)
+        assert heavy.total_cost == alone.total_cost
+        plain_heavy = _spare([home, same_value], options=False)
+        assert plain_heavy.total_cost == plain.total_cost
+        for b_heavy, b_plain in zip(
+            plain_heavy.batteries, plain.batteries, strict=True
+        ):
+            assert np.array_equal(b_heavy.charge_kw, b_plain.charge_kw)
+
+    # Charging first, the home battery fills while the sun is still up. Its
+    # own keep rule (#1654) may then ask for its last charge rate for a
+    # quarter hour it has no room for. Beside a participant that attempt is
+    # the rule's own answer ("switched"), not a solver fault: nothing logged
+    # as one, and no five-minute cooldown (the live plan without tie-breaks:
+    # measured, a car stopped and 5 kW sold). On a site with one battery the
+    # attempt runs exactly as it did.
+    nearly_full = _cell("home", initial_soc_kwh=13.4)
+    for site, quiet in (([nearly_full, same_value], True), ([nearly_full], False)):
+        caplog.clear()
+        with monkeypatch.context() as mp:
+            mp.setattr(lp, "_lex_calibration_failed_until", 0.0)
+            seen = []
+
+            def _build_spare(batteries, seen=seen):
+                seen.append(batteries)
+                return _spare(batteries)
+
+            pin_home = solver_plan._home_pin_resolver(_build_spare, site)
+            with caplog.at_level(logging.WARNING):
+                held = pin_home(-5.0, 3)
+            assert seen[0][0].period0_pin_net_kw == -5.0
+            assert seen[0][0].period0_pin_periods == 3
+            assert seen[0][1:] == site[1:]
+            assert held.status != "optimal"
+            assert (lp._lex_calibration_failed_until == 0.0) is quiet
+            assert ("#773" not in caplog.text) is quiet
+
     # test_state_of_health_derates_the_pack_and_a_nonsense_value_is_ignored_once
     caplog.clear()
     with monkeypatch.context() as mp:
