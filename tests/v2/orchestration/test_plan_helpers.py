@@ -230,6 +230,50 @@ def test_hysteresis_survives_a_failing_re_solve(
         )
         is new
     )
+    # Only a stop of CHARGING is put off (13 and 14 Dec 2026): a start never
+    # waits, a reversal (charging to discharging) is not a switch to save,
+    # and the end of a discharge is not put off (a second battery was kept
+    # discharging for hours in the home battery's place).
+    for was, now_kw in ((0.0, -11.0), (-11.0, 3.0), (3.0, -11.0), (3.0, 0.0)):
+        starts = _P("optimal", 10.0, now_kw)
+        assert (
+            solver_plan.period0_participant_hysteresis(
+                starts, _P("optimal", 10.0, was), [ev], pinned_at(10.0), 0.01
+            )
+            is starts
+        )
+    assert pins == []
+    # A pinned plan that does not hold the participant is not "kept".
+    out = solver_plan.period0_participant_hysteresis(
+        new, prev, [ev], lambda *a: _P("optimal", 10.0, 0.0), 0.01
+    )
+    assert out.participant_hysteresis == {"ev": "failed"} and out.ev_kw == 0.0
+    # A stop is put off for at most PARTICIPANT_KEEP_CAP_S in a row (the live
+    # solve's clock): then it goes through, and a later run starts afresh.
+    monkeypatch.setattr(solver_plan, "_PARTICIPANT_KEPT_SINCE", {})
+    cap = solver_plan.PARTICIPANT_KEEP_CAP_S
+    assert cap == 1800.0
+
+    def _at(now_s, new_plan=new):
+        return solver_plan.period0_participant_hysteresis(
+            new_plan, prev, [ev], pinned_at(10.004), 0.01, now_s=now_s
+        )
+
+    assert _at(100.0).participant_hysteresis == {"ev": "kept"}
+    assert _at(100.0 + cap - 1).participant_hysteresis == {"ev": "kept"}
+    capped = _at(100.0 + cap)
+    assert capped.participant_hysteresis == {"ev": "cap"} and capped.ev_kw == 0.0
+    assert _at(100.0 + cap + 60).participant_hysteresis == {"ev": "kept"}
+    # a solve in which the plan charges it of its own accord ends the run
+    assert _at(100.0 + cap + 120, same) is same
+    assert _at(100.0 + 2 * cap + 100).participant_hysteresis == {"ev": "kept"}
+    # and so does one in which stopping is worth more than the margin
+    out = solver_plan.period0_participant_hysteresis(
+        new, prev, [ev], pinned_at(10.05), 0.01, now_s=100.0 + 3 * cap
+    )
+    assert out.participant_hysteresis == {"ev": "switched"}
+    assert _at(100.0 + 4 * cap).participant_hysteresis == {"ev": "kept"}
+    pins.clear()
     pinned_ev = SimpleNamespace(name="ev", period0_pin_net_kw=-5.0)
     assert (
         solver_plan.period0_participant_hysteresis(

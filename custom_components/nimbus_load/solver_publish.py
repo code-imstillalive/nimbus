@@ -1241,6 +1241,21 @@ def save_plan_state(
                     "battery_name": plan.batteries[0].name
                     if plan.batteries
                     else "home",
+                    # Every battery's own plan by name, cars included (13 Dec
+                    # 2026). The arrays above are the SUM over all of them
+                    # (Plan.battery_charge_kw), so with a car the next solve
+                    # read home + car as the home battery's previous plan and
+                    # never knew the car at all: the cars' keep rule
+                    # (solver_plan.period0_participant_hysteresis, #2794) had
+                    # nothing to compare with.
+                    "batteries": [
+                        {
+                            "name": b.name,
+                            "charge_kw": [float(x) for x in b.charge_kw],
+                            "discharge_kw": [float(x) for x in b.discharge_kw],
+                        }
+                        for b in plan.batteries
+                    ],
                 },
                 f,
             )

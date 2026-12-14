@@ -1699,17 +1699,51 @@ def load_previous_plan() -> network.Plan | None:
             # same posture as the zero-filled arrays just above.
             soc_penalty_cost=0.0,
             iterations=0,
-            batteries=[
+            batteries=_previous_batteries(
+                data.get("batteries"),
                 network.BatteryPlan(
                     name=battery_name,
                     charge_kw=battery_charge_kw,
                     discharge_kw=battery_discharge_kw,
                     soc_kwh=np.zeros(n),
-                )
-            ],
+                ),
+            ),
         )
     except (KeyError, ValueError):
         return None
+
+
+def _previous_batteries(
+    saved: Any, summed: network.BatteryPlan
+) -> list[network.BatteryPlan]:
+    """Every battery the last solve planned, by name, cars included (13 Dec
+    2026), so the next solve knows what each was doing. `summed` is the sum
+    over all of them under the primary battery's name: all a state file from
+    before this holds, and what is used for it. A stored battery that cannot
+    be read, or whose arrays are not the plan's length or hold a value that
+    is not a number, is left out: it gets
+    no continuity for one solve, as a new participant does."""
+    if not isinstance(saved, list) or not saved:
+        return [summed]
+    n = len(summed.charge_kw)
+    out = []
+    for entry in saved:
+        try:
+            charge = np.array(entry["charge_kw"], dtype=float)
+            discharge = np.array(entry["discharge_kw"], dtype=float)
+            name = str(entry["name"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if charge.shape != (n,) or discharge.shape != (n,):
+            continue
+        if not (np.isfinite(charge).all() and np.isfinite(discharge).all()):
+            continue
+        out.append(
+            network.BatteryPlan(
+                name=name, charge_kw=charge, discharge_kw=discharge, soc_kwh=np.zeros(n)
+            )
+        )
+    return out
 
 
 # nimbus #1306 (spec 007, Phase 7a): both overlap-guard mechanisms, and every

@@ -1003,13 +1003,17 @@ class BatteryConfig:
     # now suppresses the override for a gated period; see its own
     # discharge_vars construction for the full reasoning.
     spike_override_discharge_kw: float | None = None
-    # nimbus issue #1417: DIAGNOSTIC ONLY -- never set on a solve whose plan is
-    # published. Pins this battery's period-0 NET power (positive = discharge,
+    # nimbus issue #1417: set only by a re-solve (the period-0 pin instrument
+    # and the keep rules, #1654 and #2794), never by a site's settings. Pins
+    # this battery's period-0 NET power (positive = discharge,
     # negative = charge) with two equality rows, so a re-solve can price "keep
-    # doing what the previous plan said" against the free solve. Only honoured
-    # on batteries[0], and ignored where period 0 is gated or a spike override
-    # is active (both already fix period 0 for a real reason). See
-    # solver_plan.period0_crossing_delta().
+    # doing what the previous plan said" against the free solve. Honoured on
+    # any battery (13 Dec 2026: it was batteries[0] only, so the pin the cars'
+    # keep rule sets, solver_plan.period0_participant_hysteresis, did
+    # nothing), and ignored where period 0 is gated or, for the home battery
+    # (batteries[0], the only one a spike override applies to), a spike
+    # override is active (both already fix period 0 for a real reason).
+    # See solver_plan.period0_crossing_delta().
     period0_pin_net_kw: float | None = None
     # nimbus #1654 step 2 (Mark Purcell, 3 Dec 2026): how many periods from
     # period 0 the pin above holds. The direction margin judges keeping the
