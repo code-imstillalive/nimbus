@@ -16,6 +16,13 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 - Internal: tests 1020 -> 1020 (named parts added to existing tests).
 - Install shapes (#2394): touches installs with a battery participant (a car or a second battery: Mark Purcell's install, testers, the test box); an install with no participant plans exactly as before (seen identical in simulation). Unseen live on a second-battery site.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.1) at 187875e2** (`release/0.138.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 12:06 AEST, 14 Dec; read through 12:17).
+  - 127 of the 131 Nimbus entities carrying a version read 0.138.0; the other four are the daily reports. Plan `optimal`. All 65 Solver numbers present. No Nimbus ERROR. Unavailable: BaaBaa's two test sensors and `number.nimbus_test_ev_charger_start_cost`, a leftover from installing the unreleased start-cost branch (#2813) on the test box, not part of this release.
+  - The new code runs: the saved plan between solves holds each battery by name (`home`, `Test EV`, 203 periods each), where 0.137.0 stored only the sum under the home battery's name.
+  - Warnings since the restart: the test box's known stochastic note and flex telemetry clamp.
+  - The keep rule and house-first behaviour were measured in two independent rolling simulations of the live path (see #2816), not watched on devhub: the test box's car was not seen switching during the check. Not looked at on screen by the household.
+  - Released without Mark Purcell's review on the household's say-so (14 Dec); opened on his Forgejo (PR 36) for review afterwards.
+- Consumer check: no entity id, name or setting changes. The stored plan file gains a `batteries` list; an old file still loads. Installs with no car or second battery plan exactly as before.
 
 ## [0.137.0] - 2026-12-13
 
