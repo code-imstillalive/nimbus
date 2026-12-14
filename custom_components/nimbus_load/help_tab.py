@@ -225,6 +225,21 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.138.0",
+        "14 Dec 2026",
+        (
+            (
+                "A car charging from spare solar is no longer switched off "
+                "and on every few minutes."
+            ),
+            (
+                "The house battery fills first; a car or second battery "
+                "takes what it cannot (a car's departure target still comes "
+                "first)."
+            ),
+        ),
+    ),
+    (
         "0.137.0",
         "13 Dec 2026",
         (
