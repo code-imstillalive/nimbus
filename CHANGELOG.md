@@ -8,6 +8,14 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.139.0] - 2026-12-18
+
+**Hold minimum saving: you choose what a hold must save.**
+
+- **A new setting, Hold minimum saving** (`number.nimbus_solver_hold_min_saving`, Solver tab, $/kWh, **0 = off**, the default). A hold keeps the battery idle while the house runs from the grid, to save the battery for later. Above 0, a hold stands only when Nimbus's own re-check of the plan shows it saves at least this much per kWh the battery would otherwise have covered; below that, the battery covers the house. The reserve and Min SoC still hold whatever the setting. On the reference household's night of 17 to 18 Dec, four holds between 02:00 and 04:00 bought 0.73 kWh to save about 2 c/kWh, each starting on a one-minute dip of the buy price to 19.8 c; at 5 c/kWh none of them would have held. An install that leaves it at 0 plans and dispatches exactly as before.
+- Internal: CI's new mypy 2.5.0 and import-linter 2.18 failed main; one call in `solver/network.py` now spells out its arguments' type, and the import contract uses `ignored_imports` (import-linter 2.18 or later). Tests 1020 -> 1020 (a named part added to an existing test).
+- Install shapes (#2394): every install, only once the owner sets it above 0; at 0 nothing changes (the test box, the reference household, Mark Purcell's install, testers).
+
 ## [0.138.0] - 2026-12-14
 
 **A car is no longer switched on and off under spare solar, and the house battery comes first.**
@@ -16,6 +24,13 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 - Internal: tests 1020 -> 1020 (named parts added to existing tests).
 - Install shapes (#2394): touches installs with a battery participant (a car or a second battery: Mark Purcell's install, testers, the test box); an install with no participant plans exactly as before (seen identical in simulation). Unseen live on a second-battery site.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.1) at 187875e2** (`release/0.138.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 12:06 AEST, 14 Dec; read through 12:17).
+  - 127 of the 131 Nimbus entities carrying a version read 0.138.0; the other four are the daily reports. Plan `optimal`. All 65 Solver numbers present. No Nimbus ERROR. Unavailable: BaaBaa's two test sensors and `number.nimbus_test_ev_charger_start_cost`, a leftover from installing the unreleased start-cost branch (#2813) on the test box, not part of this release.
+  - The new code runs: the saved plan between solves holds each battery by name (`home`, `Test EV`, 203 periods each), where 0.137.0 stored only the sum under the home battery's name.
+  - Warnings since the restart: the test box's known stochastic note and flex telemetry clamp.
+  - The keep rule and house-first behaviour were measured in two independent rolling simulations of the live path (see #2816), not watched on devhub: the test box's car was not seen switching during the check. Not looked at on screen by the household.
+  - Released without Mark Purcell's review on the household's say-so (14 Dec); opened on his Forgejo (PR 36) for review afterwards.
+- Consumer check: no entity id, name or setting changes. The stored plan file gains a `batteries` list; an old file still loads. Installs with no car or second battery plan exactly as before.
 
 ## [0.137.0] - 2026-12-13
 

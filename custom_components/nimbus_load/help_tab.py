@@ -225,6 +225,17 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.139.0",
+        "18 Dec 2026",
+        (
+            (
+                "Hold minimum saving (Solver tab): a hold that keeps the "
+                "battery idle while the house runs from the grid stands only "
+                "when it saves at least this much per kWh. 0 = off."
+            ),
+        ),
+    ),
+    (
         "0.138.0",
         "14 Dec 2026",
         (
