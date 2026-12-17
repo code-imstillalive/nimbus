@@ -6354,18 +6354,19 @@ def _deliver_short_blocks_first(plan: Plan, kwargs: dict[str, Any]) -> Plan:
     optional = np.zeros(len(grid.export_price), dtype=np.bool_)
     for a, b in short_runs:
         optional[a:b] = True
-    worth = _build_plan_exclusive(
-        **{
-            **kwargs,
-            "grid": replace(grid, fixed_export_optional=optional),
-            # What it is worth, not what the last plan did: the pull toward
-            # the previous plan costs more per kW than five minutes of sale
-            # earns, and would hand back the last plan's delivery.
-            "previous_plan": None,
-            "compute_signals": False,
-            "compute_offer_curve": False,
-        }
-    )
+    # dict[str, Any] spelled out: mypy 2.5 infers the literal's value type as
+    # a union and rejects the ** unpacking against each parameter.
+    worth_kwargs: dict[str, Any] = {
+        **kwargs,
+        "grid": replace(grid, fixed_export_optional=optional),
+        # What it is worth, not what the last plan did: the pull toward
+        # the previous plan costs more per kW than five minutes of sale
+        # earns, and would hand back the last plan's delivery.
+        "previous_plan": None,
+        "compute_signals": False,
+        "compute_offer_curve": False,
+    }
+    worth = _build_plan_exclusive(**worth_kwargs)
     if worth.status != "optimal":
         return plan
     front = np.asarray(grid.fixed_export_kw, dtype=np.float64).copy()
