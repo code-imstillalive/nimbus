@@ -1029,6 +1029,67 @@ def test_hysteresis_survives_a_failing_re_solve(
     # `dispatch_hold` is left as the plan set it until this is switched on.
     assert solver_plan.solver_shared.HOLD_CHECK_ACTS is False
 
+    # test_owner_hold_min_saving (nimbus-issues #29; household, 18 Dec 2026):
+    # the owner sets what a Hold must save per kWh it keeps. The night of 17
+    # to 18 Dec: idle while the house imports at a one-minute 19.8 c, 21.5 c
+    # after it, and a battery that runs out before morning. That Hold saves
+    # about 1.7 c/kWh: it stands with the setting at 0 (the check only
+    # records, as before) and self-consumes at 5 c/kWh, which also makes the
+    # check act. The same battery before a 45 c morning saves far more than
+    # 5 c/kWh, so that Hold stands.
+    def short_night(now_c, later_c, pin=None, periods=1):
+        buy = np.where(n_t < 1 / 60, now_c, later_c)
+        return build_plan(
+            periods=PeriodGrid(n_hours, start=n_start),
+            grid=GridConfig(
+                import_price=buy,
+                export_price=np.full(len(n_hours), 0.06),
+                import_limit_kw=40.0,
+                export_limit_kw=20.0,
+            ),
+            batteries=[
+                BatteryConfig(
+                    name="home",
+                    capacity_kwh=122.2,
+                    initial_soc_kwh=0.30 * 122.2,
+                    min_soc_kwh=0.02 * 122.2,
+                    max_soc_kwh=122.2,
+                    max_charge_kw=40.0,
+                    max_discharge_kw=40.0,
+                    charge_efficiency=0.926,
+                    discharge_efficiency=0.926,
+                    charge_cost=0.0,
+                    discharge_cost=0.01,
+                    salvage_value=0.05,
+                    period0_pin_net_kw=pin,
+                    **({"period0_pin_periods": periods} if periods > 1 else {}),
+                )
+            ],
+            solar=SolarConfig(forecast_kw=np.zeros(len(n_hours))),
+            loads=[LoadConfig(name="house", forecast_kw=np.full(len(n_hours), 2.0))],
+        )
+
+    def owner(now_c, later_c, min_saving):
+        held = short_night(now_c, later_c, pin=0.0)
+        assert _period0_holds_and_imports(held)
+        return solver_plan.period0_hold_check(
+            held,
+            lambda kw, periods=1: short_night(now_c, later_c, pin=kw, periods=periods),
+            initial_soc_kwh=0.30 * 122.2,
+            floor_kwh=0.02 * 122.2,
+            discharge_efficiency=0.926,
+            max_discharge_kw=40.0,
+            min_saving_per_kwh=min_saving,
+        )
+
+    assert owner(0.198, 0.215, 0.0).period0_hold_check == "pays"
+    dust = owner(0.198, 0.215, 0.05)
+    assert dust.period0_hold_check == "self_consume", dust.period0_hold_check_delta
+    dear = owner(0.17, 0.45, 0.05)
+    assert dear.period0_hold_check == "pays", dear.period0_hold_check_delta
+    assert not solver_plan.solver_shared.hold_check_acts(0.0)
+    assert solver_plan.solver_shared.hold_check_acts(0.05)
+
     # test_a_short_block_is_published: a tester, 5 Dec 2026. The plan sensor
     # says how many kWh the first short block is short and from when, and
     # each short row carries its own kW; nothing on a plan whose blocks are met.

@@ -1488,6 +1488,7 @@ def period0_hold_check(
     now_s=None,
     acts=None,
     day=None,
+    min_saving_per_kwh=0.0,
 ):
     """`plan` with `period0_hold_check` set (see HOLD_CHECK_TOLERANCE). Never
     raises: on any failure the plan's Hold stands ("no_check").
@@ -1510,9 +1511,15 @@ def period0_hold_check(
     hour at the cap). A plan the direction backstop kept
     ("kept_switch_cap") is never turned into Self-Consume
     ("hold_kept_switch_cap"). Without `now_s` (a test, a diagnostic) nothing
-    is counted and there is no backstop."""
+    is counted and there is no backstop.
+
+    `min_saving_per_kwh` is the owner's Hold Minimum Saving
+    (`solver_hold_min_saving`, nimbus-issues #29): above 0, a Hold stands
+    only when it saves at least this per kWh the battery would have
+    covered over the dwell, and the check acts (solver_shared.
+    hold_check_acts). 0 keeps the record-only check as it was."""
     if acts is None:
-        acts = bool(getattr(solver_shared, "HOLD_CHECK_ACTS", False))
+        acts = solver_shared.hold_check_acts(min_saving_per_kwh)
     out = _period0_hold_check(
         plan,
         resolve_pinned,
@@ -1520,6 +1527,7 @@ def period0_hold_check(
         floor_kwh=floor_kwh,
         discharge_efficiency=discharge_efficiency,
         max_discharge_kw=max_discharge_kw,
+        min_saving_per_kwh=min_saving_per_kwh,
     )
     if (
         out.period0_hold_check == "self_consume"
@@ -1567,6 +1575,7 @@ def _period0_hold_check(
     floor_kwh,
     discharge_efficiency,
     max_discharge_kw,
+    min_saving_per_kwh=0.0,
 ):
     try:
         net = _period0_net_kw(plan)
@@ -1606,7 +1615,14 @@ def _period0_hold_check(
     ):
         return dataclasses.replace(plan, period0_hold_check="no_check")
     delta = float(covered.total_cost) - float(plan.total_cost)
-    verdict = "self_consume" if delta < -HOLD_CHECK_TOLERANCE else "pays"
+    # nimbus-issues #29: with the owner's Hold Minimum Saving set, the Hold
+    # must save at least that per kWh the battery would have covered over
+    # the dwell; a smaller saving, or a tie, self-consumes.
+    min_saving = max(0.0, float(min_saving_per_kwh or 0.0))
+    if min_saving > 0.0:
+        verdict = "self_consume" if delta < min_saving * cover_kw * hours else "pays"
+    else:
+        verdict = "self_consume" if delta < -HOLD_CHECK_TOLERANCE else "pays"
     return dataclasses.replace(
         plan, period0_hold_check=verdict, period0_hold_check_delta=round(delta, 4)
     )
@@ -2909,6 +2925,11 @@ def assemble_and_solve_plan(
             max_discharge_kw=float(home.max_discharge_kw),
             now_s=now_s,
             day=_local(grid_times[0]).date().isoformat(),
+            min_saving_per_kwh=_cfg_num(
+                cfg,
+                "solver_hold_min_saving",
+                0.0,  # const.DEFAULT_SOLVER_HOLD_MIN_SAVING
+            ),
         )
     # A participant's (an EV's) period-0 keep rule. The home battery is free
     # in its re-solve, unless its own rule above has just kept it.

@@ -1376,6 +1376,14 @@ CHARGE_BY_MARGIN_HOURS = 1.0
 # sensible.
 HOLD_CHECK_ACTS = False
 
+
+def hold_check_acts(min_saving_per_kwh: float = 0.0) -> bool:
+    """True when the Hold check changes period 0: switched on for every
+    site (HOLD_CHECK_ACTS), or by the owner's Hold Minimum Saving
+    (`solver_hold_min_saving` above 0; nimbus-issues #29)."""
+    return bool(HOLD_CHECK_ACTS) or float(min_saving_per_kwh or 0.0) > 0.0
+
+
 # The mode a period of the plan means for the site (Mark Purcell, 6 Dec 2026:
 # "Don't make it an edge case, make it a core default. Self consumption if
 # you are not exporting in peak and charging in off peak"). Named by the

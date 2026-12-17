@@ -95,6 +95,7 @@ from .const import (
     CONF_SOLVER_FLAT_FEE_RATE,
     CONF_SOLVER_GRID_MAX_EXPORT_KW,
     CONF_SOLVER_GRID_MAX_IMPORT_KW,
+    CONF_SOLVER_HOLD_MIN_SAVING,
     CONF_SOLVER_IMPORT_PRICE_RISK_AVERSION,
     CONF_SOLVER_INTRAPLAN_SMOOTHNESS_WEIGHT_KW,
     CONF_SOLVER_INVERTER_SELF_CONSUMPTION_KW,
@@ -157,6 +158,7 @@ from .const import (
     DEFAULT_SOLVER_EXPORT_PRICE_RISK_AVERSION,
     DEFAULT_SOLVER_FIXED_DAILY_CHARGE,
     DEFAULT_SOLVER_FLAT_FEE_RATE,
+    DEFAULT_SOLVER_HOLD_MIN_SAVING,
     DEFAULT_SOLVER_IMPORT_PRICE_RISK_AVERSION,
     DEFAULT_SOLVER_INTRAPLAN_SMOOTHNESS_WEIGHT_KW,
     DEFAULT_SOLVER_INVERTER_SELF_CONSUMPTION_KW,
@@ -476,6 +478,16 @@ _DESCRIPTIONS: tuple[_SolverNumberDescription, ...] = (
         1,
         0.005,
         _CURRENCY,
+    ),
+    # nimbus-issues #29: what a Hold must save to stand (const.py).
+    _SolverNumberDescription(
+        CONF_SOLVER_HOLD_MIN_SAVING,
+        "Hold Minimum Saving",
+        DEFAULT_SOLVER_HOLD_MIN_SAVING,
+        0,
+        1,
+        0.005,
+        _CURRENCY_PER_KWH,
     ),
     # Household, 12 Oct 2026: the charge taper near full (see const.py).
     _SolverNumberDescription(
