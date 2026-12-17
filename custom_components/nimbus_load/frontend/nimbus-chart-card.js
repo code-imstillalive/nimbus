@@ -184,7 +184,7 @@ class NimbusChartCard extends HTMLElement {
       "<style>" +
       ":host{display:block;height:100%}" +
       "ha-card{height:100%;box-sizing:border-box;overflow:hidden;display:flex;flex-direction:column;padding:0 0 8px;container-type:inline-size}" +
-      "#header{padding:12px 16px 2px}" +
+      "#header{padding:12px 16px 2px;flex:none}" +
       "#header__title{font-size:var(--ha-card-header-font-size,20px);line-height:1.3;color:var(--secondary-text-color);font-weight:500;margin:0 0 6px}" +
       "#header__states{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px clamp(10px,4cqw,22px)}" +
       ".st{display:flex;flex-direction:column;min-width:0}" +
@@ -192,7 +192,7 @@ class NimbusChartCard extends HTMLElement {
       ".st .v small{font-size:.55em;font-weight:400;opacity:.85;margin-left:1px}" +
       ".st .n{font-size:clamp(11px,3.4cqw,13px);color:var(--primary-text-color);opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
       "#graph-wrapper{flex:1 1 auto;display:flex;flex-direction:column;min-height:0}" +
-      ".sub{margin:4px 16px 0;color:var(--secondary-text-color);font-size:12px;line-height:1.4}" +
+      ".sub{margin:4px 16px 0;color:var(--secondary-text-color);font-size:12px;line-height:1.4;flex:none}" +
       "#graph{width:100%;height:" + h + "px;flex:1 1 auto;min-height:120px}" +
       ".lg{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 14px;padding:4px 14px 0;font-size:12.5px;color:var(--primary-text-color)}" +
       ".lg span{cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}" +
