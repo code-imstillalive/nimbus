@@ -1659,6 +1659,15 @@ DEFAULT_SOLVER_BATTERY_SELL_MARGIN: Final = 0.0
 # reserve floor, and the inverter got 26 mode commands. 0 = off.
 CONF_SOLVER_PERIOD0_HYSTERESIS: Final = "solver_period0_hysteresis"
 DEFAULT_SOLVER_PERIOD0_HYSTERESIS: Final = 0.01
+# nimbus-issues #29 (Forgejo; household, 18 Dec 2026): a Hold (battery
+# idle while the house imports) stands only when it saves at least this
+# much per kWh the battery would otherwise have covered, as the Hold check
+# re-solve prices it (solver_plan.period0_hold_check). Below it, period 0
+# self-consumes. 17-18 Dec 2026 the reference household held four times
+# overnight to buy at a one-minute 19.8 c price, for about 2 c/kWh. The
+# owner chooses how sensitive this is; 0 = off (the check only records).
+CONF_SOLVER_HOLD_MIN_SAVING: Final = "solver_hold_min_saving"
+DEFAULT_SOLVER_HOLD_MIN_SAVING: Final = 0.0
 # Household, 12 Oct 2026: a battery cannot take full charge power near full
 # (the CC->CV taper). From `taper start` percent SoC the plan's charge ceiling
 # falls in a straight line to `power at full` percent of max charge at 100%.

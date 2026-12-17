@@ -8,5 +8,5 @@ type = layers
 layers =
     layer_ignored.high
     layer_ignored.low
-ignore_imports =
+ignored_imports =
     layer_ignored.low -> layer_ignored.high

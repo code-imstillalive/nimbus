@@ -1427,6 +1427,9 @@
       "solver_period0_hysteresis": {
         "name": "Direction Change Margin"
       },
+      "solver_hold_min_saving": {
+        "name": "Hold Minimum Saving"
+      },
       "solver_post_window_self_consume_hours": {
         "name": "Post-Window Self-Consume Hours"
       },

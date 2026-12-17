@@ -243,9 +243,14 @@ _COSTS: _Card = (
         ("solver_proximal_weight_kw", "Stick to last plan"),
         ("solver_battery_charge_earliness_budget_kw", "Charge earliness"),
         ("solver_period0_hysteresis", "Direction change margin"),
+        ("solver_hold_min_saving", "Hold minimum saving"),
         ("solver_aemo_p5min_disagreement_threshold_dollars", "AEMO disagreement"),
         ("solver_p5min_false_spike_threshold_mwh", "P5MIN false spike"),
         ("section", "Direction change margin: what a switch must save; 0 = off."),
+        (
+            "section",
+            "Hold minimum saving: per kWh, or the battery covers the house; 0 = off.",
+        ),
     ],
     "Ties: 0.005 suits most. AEMO: warn past gap. P5MIN: AUD/MWh.",
 )

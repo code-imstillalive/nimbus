@@ -2721,6 +2721,10 @@ SETTINGS: dict[str, tuple[str, str]] = {
         "Keeps the site in its mode (self-consume, hold, export or import) unless a switch saves more than this, counted over as long as the new mode would last (up to 15 minutes). At most 6 switches an hour.",
         "$ over the plan; 0 = off.",
     ),
+    "solver_hold_min_saving": (
+        "A Hold keeps the battery idle while the house runs from the grid, to save the battery for later. It stands only when Nimbus's own re-check shows it saves at least this per kWh; below that the battery covers the house. Raise it to stop holds for a cent or two; the reserve still holds.",
+        "$/kWh; 0 = off.",
+    ),
     "solver_battery_reserve_start_hour": (
         "The reserve is held from this time.",
         "Local time.",

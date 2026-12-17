@@ -2736,9 +2736,10 @@ def publish_plan(
     ]
     # nimbus #1654 step 1: a Hold while importing stands only when it pays
     # (solver_plan.period0_hold_check re-solved it); period 0 only, the one
-    # the inverter acts on. Record-only while HOLD_CHECK_ACTS is False.
+    # the inverter acts on. Record-only while HOLD_CHECK_ACTS is False and
+    # the owner's Hold Minimum Saving is 0 (nimbus-issues #29).
     if (
-        solver_shared.HOLD_CHECK_ACTS
+        solver_shared.hold_check_acts(sw._cfg_num(cfg, "solver_hold_min_saving", 0.0))
         and forecast
         and getattr(plan, "period0_hold_check", None)
         in ("self_consume", "self_consume_switch_cap")
