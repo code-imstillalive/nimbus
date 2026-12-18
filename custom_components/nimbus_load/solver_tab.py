@@ -729,7 +729,11 @@ def _stochastic_settings() -> dict[str, Any]:
     }
 
 
-_STOCHASTIC_ROW_SIZE = {"rows": 9}
+# Household, 18 Dec 2026 (screenshot): at 9 rows (568 px) the Settings card
+# cut its last note off and scrolled; its content measures about 620 px in
+# the household's Chrome. 11 rows (696 px) fits it with room for a wider
+# wrap, and the Now card and the chart grow with it.
+_STOCHASTIC_ROW_SIZE = {"rows": 11}
 
 # (name, ha-alert type, one line). The alert type gives each band its colour.
 _BANNERS = (
@@ -816,6 +820,15 @@ _MONEY_ROW = (_SCORED, _MONEY, _BREAKDOWN, _BATTERY_NOW)
 _MORE_ROW = (_HOUSEHOLD, _TAPER, _SOLAR_LOW, _DIAGNOSTICS)
 _BASIC_ROW = (_BATTERY, _GRID, _P2P, _P2P_HOURS)
 _BASIC_ROW_SIZE = {"rows": 15}
+# Household, 18 Dec 2026: "make sure all cards line up. Heights". Measured on
+# the test box in the household's Chrome (cards 458 px wide): More settings
+# 552-583 px, so one height of 10 rows (632 px); Advanced settings 1,080-
+# 1,313 px (Reserve and price spikes the tallest; Costs and stability about
+# 1,275 with Hold minimum saving), so 21 rows (1,336 px).
+_MORE_ROW_SIZE = {"rows": 10}
+_ADVANCED_ROW_SIZE = {"rows": 21}
+# Money row: tallest card ("Battery, now") measured 474 px at 2 columns; 8 rows = 504 px.
+_MONEY_ROW_SIZE = {"rows": 8}
 _ADVANCED_ROW = (_COSTS, _FEATURES, _SCORING, _RESERVE)
 
 # A block's rate reads "0.0" (or "0") while unused.
@@ -1381,6 +1394,9 @@ def _chart() -> dict[str, Any]:
                 "stroke_width": 2,
                 "yaxis_id": "soc",
                 "unit": "%",
+                # History from before 18 Dec 2026 counted energy before
+                # charging losses and reached 106 %; never draw past full.
+                "transform": "return x == null ? x : Math.min(Number(x), 100);",
                 **past,
             },
             {
@@ -2030,7 +2046,10 @@ def template() -> list[dict[str, Any]]:
         ),
         *_risk_row(),
         banners["Money"],
-        *(_section([_card(c)], 1) for c in _MONEY_ROW),
+        *(
+            _section([_styled(_card(c), _FILL_SCROLL)], 1, _MONEY_ROW_SIZE)
+            for c in _MONEY_ROW
+        ),
         _section([_styled(_energy_table(), _FILL_NO_SCROLL)], 1, half),
         _section([_styled(_per_day_money(), _FILL_NO_SCROLL)], 1, half),
         _section([_styled(_energy_pie(), _FILL)], 2, half),
@@ -2050,9 +2069,15 @@ def template() -> list[dict[str, Any]]:
             for c in _BASIC_ROW
         ),
         banners["Advanced settings"],
-        *(_section([_card(c)], 1) for c in _ADVANCED_ROW),
+        *(
+            _section([_styled(_card(c), _FILL_SCROLL)], 1, _ADVANCED_ROW_SIZE)
+            for c in _ADVANCED_ROW
+        ),
         banners["More settings"],
-        *(_section([_card(c)], 1) for c in _MORE_ROW),
+        *(
+            _section([_styled(_card(c), _FILL_SCROLL)], 1, _MORE_ROW_SIZE)
+            for c in _MORE_ROW
+        ),
         banners["Stochastic"],
         _section(
             [_styled(_STOCHASTIC_NOW, _stochastic_now_style())], 1, _STOCHASTIC_ROW_SIZE
