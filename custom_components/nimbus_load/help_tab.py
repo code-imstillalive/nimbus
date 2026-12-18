@@ -225,6 +225,17 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.141.0",
+        "18 Dec 2026",
+        (
+            (
+                "The update card at the top of this Help tab opens the new "
+                'tab by itself after "Add updated tabs beside mine": no '
+                "manual reload."
+            ),
+        ),
+    ),
+    (
         "0.140.0",
         "18 Dec 2026",
         (
