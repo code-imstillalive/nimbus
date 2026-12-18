@@ -1482,11 +1482,13 @@ def _chart() -> dict[str, Any]:
             {"id": "kw", "decimals": 0, "apex_config": {"title": {"text": "kW"}}},
             # Shown and labelled: hidden, a full battery sat on the kW axis's
             # top line and read as 40 kW (household, 12 Oct 2026).
-            # -100..100 puts 0% on the kW axis's zero; negatives unlabelled.
+            # -110..110 puts 0% on the kW axis's zero; negatives unlabelled.
+            # 110, not 100: the plan can hold over 100 % for later (103 % seen
+            # 18 Dec 2026), which ran off the top of the graph.
             {
                 "id": "soc",
-                "min": -100,
-                "max": 100,
+                "min": -110,
+                "max": 110,
                 "opposite": True,
                 "decimals": 0,
                 "apex_config": {
