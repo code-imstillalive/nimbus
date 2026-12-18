@@ -1394,6 +1394,9 @@ def _chart() -> dict[str, Any]:
                 "stroke_width": 2,
                 "yaxis_id": "soc",
                 "unit": "%",
+                # History from before 18 Dec 2026 counted energy before
+                # charging losses and reached 106 %; never draw past full.
+                "transform": "return x == null ? x : Math.min(Number(x), 100);",
                 **past,
             },
             {
