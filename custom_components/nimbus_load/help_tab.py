@@ -225,6 +225,22 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.140.0",
+        "18 Dec 2026",
+        (
+            (
+                "Charge held for later (the orange line on the plan chart) "
+                "now counts the energy that ends up in the battery, after "
+                "charging losses, so it never reads above 100 %."
+            ),
+            (
+                "Solver tab: the cards in each row end at the same line, and "
+                "the plan chart's note no longer overlaps the graph. Add the "
+                "updated tab from the card at the top of this Help tab."
+            ),
+        ),
+    ),
+    (
         "0.139.0",
         "18 Dec 2026",
         (
