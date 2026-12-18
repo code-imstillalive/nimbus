@@ -15,6 +15,12 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **"Add updated tabs beside mine" now opens the new tab.** After saving, the card reloads the page on the first tab it added. Before, the new tab often didn't appear until the page was reloaded by hand, which was easy to miss (seen on the reference household's install on 18 Dec 2026). Nothing else changes: the same tabs are added beside yours, and your own tabs are never changed or removed.
 - Internal: tests 1020 -> 1020.
 - Install shapes (#2394): every install that uses the Help tab's update card (the card runs in the browser of whoever presses it).
+- Devhub validation: **confirmed live on devhub (HA 2026.12.2) at 71c12da5** (`release/0.141.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 17:05 AEST, 18 Dec; read through 17:08).
+  - 127 of the 131 Nimbus entities carrying a version read 0.141.0; the other four are the daily reports. Plan `optimal`. All 66 Solver numbers present, none unavailable. No Nimbus ERROR and no Nimbus repair. Warnings since the restart: the test box's known flex telemetry clamp and stochastic note, two skipped ticks while the first solve ran, and its test car below its own floor. Unavailable: BaaBaa's two test sensors and the test box's leftover `number.nimbus_test_ev_charger_start_cost`, not part of this release.
+  - The new code runs: the served `nimbus-tabs-card.js` carries the reload onto the first added tab.
+  - Not pressed on devhub: its tabs were already up to date, so the card had nothing to add. The change was asked for after the household pressed the button on NUC1 and the new tab didn't show until a manual reload.
+  - Merged on green as a household-requested display fix, without Mark Purcell's review; opened on his Forgejo (PR 39).
+- Consumer check: no entity id, name or setting changes; nothing outside the Help tab's update card changes.
 
 ## [0.140.0] - 2026-12-18
 
