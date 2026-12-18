@@ -169,6 +169,7 @@ class NimbusTabsCard extends HTMLElement {
       const { urlPath, config, standard } = await this._load();
       const views = (config && config.views) ? [...config.views] : [];
       const added = [];
+      const addedPaths = [];
       for (const tab of standard) {
         const { mine, offered, offerPath } = nimbusTabsFind(views, tab);
         if (mine >= 0 && nimbusTabsSame(views[mine], tab)) continue;
@@ -179,6 +180,7 @@ class NimbusTabsCard extends HTMLElement {
           if (offered >= 0) views[offered] = copy;
           else views.push(copy);
           added.push(copy.title);
+          addedPaths.push(copy.path);
           continue;
         }
         copy.path = offerPath;
@@ -186,6 +188,7 @@ class NimbusTabsCard extends HTMLElement {
         if (offered >= 0) views[offered] = copy;
         else views.splice(mine + 1, 0, copy);
         added.push(copy.title);
+        addedPaths.push(copy.path);
       }
       if (!added.length) {
         this._message = "Nothing to add: your Nimbus tabs are up to date.";
@@ -195,7 +198,17 @@ class NimbusTabsCard extends HTMLElement {
           url_path: urlPath,
           config: { ...config, views },
         });
-        this._message = `Added beside your tabs: ${added.join(", ")}. Reload the page to see them; delete your old tab when you're happy with the new one.`;
+        this._message = `Added beside your tabs: ${added.join(", ")}. Opening it now; delete your old tab when you're happy with the new one.`;
+        // An open dashboard doesn't always pick up a saved change, so the new
+        // tab didn't show until a manual reload (household, NUC1, 18 Dec
+        // 2026). Load the page again, on the first new tab.
+        const first = addedPaths.find((p) => p);
+        this._busy = false;
+        this._render();
+        setTimeout(() => {
+          window.location.assign("/" + (urlPath || "lovelace") + (first ? "/" + first : ""));
+        }, 1500);
+        return;
       }
       this._plan = null;
     } catch (e) {
