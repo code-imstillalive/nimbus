@@ -3006,6 +3006,7 @@ def publish_plan(
                 [row.get("hours") for row in forecast],
                 [row.get("time") for row in forecast],
                 fleet_capacity_kwh,
+                charge_discharge_efficiency,
             ),
             # nimbus issue #756-golden-CI-flake: rounded to match every
             # sibling KPI's own precision (total_cost_with_fixed_costs,

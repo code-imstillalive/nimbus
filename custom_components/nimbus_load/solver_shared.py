@@ -1552,7 +1552,12 @@ def charge_by_target_indices(
 
 
 def charge_before_block_summary(
-    fixed_export_kw, charge_kw, hours, times, capacity_kwh: float
+    fixed_export_kw,
+    charge_kw,
+    hours,
+    times,
+    capacity_kwh: float,
+    efficiency: float = 1.0,
 ) -> dict:
     """Household, 14 Oct 2026: how much charging this plan intends before the
     next P2P block. The Solver tab's plan line only ever records period 0
@@ -1584,7 +1589,13 @@ def charge_before_block_summary(
     )
     out["charge_before_block_kwh"] = round(kwh, 2)
     if capacity_kwh > 0:
-        out["charge_before_block_pct"] = round(kwh / capacity_kwh * 100.0, 1)
+        # The share of the battery it fills: the energy that lands in the
+        # battery after charging losses, never above a full battery. Before
+        # losses it read 103 % on 18 Dec 2026 (household: "100% is maximum").
+        stored = kwh * min(max(float(efficiency), 0.0), 1.0)
+        out["charge_before_block_pct"] = round(
+            min(stored / capacity_kwh * 100.0, 100.0), 1
+        )
     try:
         out["next_block_start"] = _local(
             datetime.fromisoformat(str(times[block]))

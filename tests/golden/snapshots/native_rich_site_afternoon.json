@@ -4208,7 +4208,7 @@
       "binding_constraint_now": "Grid export at zero (not economical right now)",
       "binding_constraint_shadow_price": 0.0499,
       "charge_before_block_kwh": 2.21,
-      "charge_before_block_pct": 7.6,
+      "charge_before_block_pct": 7.2,
       "charge_by_next": "2026-09-21T15:00:00+10:00",
       "charge_by_next_short_pct": 0.0,
       "charge_by_next_soc_pct": 100.0,
