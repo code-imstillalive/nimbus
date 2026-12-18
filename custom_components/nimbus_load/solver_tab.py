@@ -827,6 +827,8 @@ _BASIC_ROW_SIZE = {"rows": 15}
 # 1,275 with Hold minimum saving), so 21 rows (1,336 px).
 _MORE_ROW_SIZE = {"rows": 10}
 _ADVANCED_ROW_SIZE = {"rows": 21}
+# Money row: tallest card ("Battery, now") measured 474 px at 2 columns; 8 rows = 504 px.
+_MONEY_ROW_SIZE = {"rows": 8}
 _ADVANCED_ROW = (_COSTS, _FEATURES, _SCORING, _RESERVE)
 
 # A block's rate reads "0.0" (or "0") while unused.
@@ -2041,7 +2043,10 @@ def template() -> list[dict[str, Any]]:
         ),
         *_risk_row(),
         banners["Money"],
-        *(_section([_card(c)], 1) for c in _MONEY_ROW),
+        *(
+            _section([_styled(_card(c), _FILL_SCROLL)], 1, _MONEY_ROW_SIZE)
+            for c in _MONEY_ROW
+        ),
         _section([_styled(_energy_table(), _FILL_NO_SCROLL)], 1, half),
         _section([_styled(_per_day_money(), _FILL_NO_SCROLL)], 1, half),
         _section([_styled(_energy_pie(), _FILL)], 2, half),
