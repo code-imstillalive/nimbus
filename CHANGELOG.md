@@ -8,6 +8,16 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.140.0] - 2026-12-18
+
+**The Solver tab's cards line up, the plan chart's note fits, and "Charge held for later" never reads above 100 %.**
+
+- **Charge held for later** (the orange line on the plan chart, `charge_before_block_pct` on `sensor.nimbus_solver_battery_forecast`) is now the share of the battery the plan's charging fills before the next P2P block, **after charging losses, never above 100 %**. It used to count the energy bought at the inverter, before losses, so filling a nearly empty battery read 103 to 106 % (the reference household's daily highs from 9 to 17 Dec) and the line ran off the top of the chart. The kWh figure, `charge_before_block_kwh`, is unchanged, and the plan is unchanged. The chart also draws the line no higher than 100 %, so the history from before this release stays on the graph.
+- **Solver tab: every card in a row ends at the same line.** The Money row (four cards), Advanced settings, More settings and the Stochastic row each share one height, measured in a browser at two and four columns; a card that ever needs more room scrolls inside. Add the updated tab from the card at the top of the Help tab ("Add updated tabs beside mine"); your own tab is not changed.
+- **Plan chart: the note above the graph no longer overlaps it.** The title, figures and note keep their size and the graph takes the rest.
+- Internal: tests 1020 -> 1020 (a named part added to an existing test). Four golden snapshots change, only in `charge_before_block_pct`.
+- Install shapes (#2394): every install. The held-charge figure reads lower by the charging loss on every install with a P2P block (the reference household, the test box); installs without a P2P block publish no figure, as before. The tab layout reaches an install only when its owner adds the updated tab.
+
 ## [0.139.0] - 2026-12-18
 
 **Hold minimum saving: you choose what a hold must save.**
@@ -15,6 +25,12 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **A new setting, Hold minimum saving** (`number.nimbus_solver_hold_min_saving`, Solver tab, $/kWh, **0 = off**, the default). A hold keeps the battery idle while the house runs from the grid, to save the battery for later. Above 0, a hold stands only when Nimbus's own re-check of the plan shows it saves at least this much per kWh the battery would otherwise have covered; below that, the battery covers the house. The reserve and Min SoC still hold whatever the setting. On the reference household's night of 17 to 18 Dec, four holds between 02:00 and 04:00 bought 0.73 kWh to save about 2 c/kWh, each starting on a one-minute dip of the buy price to 19.8 c; at 5 c/kWh none of them would have held. An install that leaves it at 0 plans and dispatches exactly as before.
 - Internal: CI's new mypy 2.5.0 and import-linter 2.18 failed main; one call in `solver/network.py` now spells out its arguments' type, and the import contract uses `ignored_imports` (import-linter 2.18 or later). Tests 1020 -> 1020 (a named part added to an existing test).
 - Install shapes (#2394): every install, only once the owner sets it above 0; at 0 nothing changes (the test box, the reference household, Mark Purcell's install, testers).
+- Devhub validation: **confirmed live on devhub (HA 2026.12.1) at 9666612d** (`release/0.139.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 08:01 AEST, 18 Dec; read through 08:03).
+  - 127 of the 131 Nimbus entities carrying a version read 0.139.0; the other four are the daily reports. Plan `optimal`. 66 Solver numbers present, none unavailable, including `number.nimbus_solver_hold_min_saving`, which kept the 0.05 set on the test box earlier that morning through the restart and reaches the solver's config. No Nimbus ERROR or WARNING since the restart and no Nimbus repair. Unavailable: BaaBaa's two test sensors and the test box's leftover `number.nimbus_test_ev_charger_start_cost`, not part of this release.
+  - Not seen live: a hold released by the setting. At 08:01 the test box's plan was not holding (`period0_hold_check: not_holding`); the release of a hold is covered by its test on the 17-18 Dec price shape. The setting stays at 0.05 on the test box to catch one overnight.
+  - The Solver tab's new row was not looked at on screen (the tab is pasted or added by the household; the browser pane was not signed in to devhub).
+  - Merged without Mark Purcell's review on the household's say-so (18 Dec: an optional setting, off by default); opened on his Forgejo (PR 37).
+- Consumer check: one new setting, `number.nimbus_solver_hold_min_saving` (default 0). At 0 the Hold check only records, as before, and `dispatch_hold` is unchanged. No entity id, name or other setting changes.
 
 ## [0.138.0] - 2026-12-14
 
