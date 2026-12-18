@@ -17,6 +17,12 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **Plan chart: the note above the graph no longer overlaps it.** The title, figures and note keep their size and the graph takes the rest.
 - Internal: tests 1020 -> 1020 (a named part added to an existing test). Four golden snapshots change, only in `charge_before_block_pct`.
 - Install shapes (#2394): every install. The held-charge figure reads lower by the charging loss on every install with a P2P block (the reference household, the test box); installs without a P2P block publish no figure, as before. The tab layout reaches an install only when its owner adds the updated tab.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.2) at fec883aa** (`release/0.140.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 16:13 AEST, 18 Dec; read through 16:15).
+  - 127 of the 131 Nimbus entities carrying a version read 0.140.0; the other four are the daily reports. Plan `optimal`. All 66 Solver numbers present, none unavailable. No Nimbus ERROR and no Nimbus repair. Warnings since the restart: the test box's known forecast drift note, flex telemetry clamp and stochastic note. Unavailable: BaaBaa's two test sensors and the test box's leftover `number.nimbus_test_ev_charger_start_cost`, not part of this release.
+  - The new code runs: "Charge held for later" read 2.1 % for 4.14 kWh bought (after losses), and the served `nimbus-chart-card.js` carries the header and note `flex:none`.
+  - Seen on screen in the household's browser on the branch before the release: every Solver tab row's cards end at the same line at two and four columns (Money 504 px, Basic 952, Advanced 1,336, More 632, Stochastic 696), and the plan chart's note sits clear of the graph. The household confirmed the orange line still ran off the top on the old figure, which is what this release changes.
+  - Merged on green as a household-requested display fix, without Mark Purcell's review; opened on his Forgejo (PR 38).
+- Consumer check: no entity id, name or setting changes. `charge_before_block_pct` on `sensor.nimbus_solver_battery_forecast` now reads lower by the charging loss and is capped at 100; `charge_before_block_kwh` and the plan are unchanged. The Solver tab's row heights reach an install only when the owner adds the updated tab.
 
 ## [0.139.0] - 2026-12-18
 
