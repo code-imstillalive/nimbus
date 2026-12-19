@@ -8,6 +8,16 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.142.0] - 2026-12-19
+
+**A car charger is no longer switched on and off for a few cents.**
+
+- **Each start of a car's charging now costs the plan** (new setting per car, `number.nimbus_<car>_charger_start_cost`, $ per start, default 0.10; 0 turns it off). With only spare solar, a kWh into the house battery and a kWh into the car are worth almost the same, so each new plan could tip the car's charging on or off for a fraction of a cent. 0.138.0 stopped most of it; a car charging on under about 1 kW of leftover solar still started and stopped (a tester's car charger, the morning of 19 Dec 2026). The plan now only restarts the charger when that gains more than the start cost. Starts are counted for the next 6 hours of the plan.
+- **A car's charger minimum** (new setting per car, `number.nimbus_<car>_charger_minimum_kw`, default 1.4 kW, 6 A on one phase; a three-phase charger's is about 4.1). While the plan charges the car it charges at no less than this, so the charger is never asked for a rate it cannot hold. It is never more than the charger can give in a period, and the last few minutes before the car is full may be planned below it. Used only while the start cost is above 0.
+- Both settings are on each car's device and are read live, with no reload. A house battery or second battery gets neither and plans exactly as before; an install without a car plans exactly as before.
+- Internal: tests 1020 -> 1020 (named parts in existing tests). One golden snapshot changes (the site with a car): each solve costs one start (10.2 c) more.
+- Install shapes (#2394): installs with a car set up as a Battery Participant (testers, Mark Purcell's install, the test box's test car). The reference household has no car in Nimbus: unchanged.
+
 ## [0.141.0] - 2026-12-18
 
 **The Help tab's update card opens the new tab by itself.**
@@ -15,6 +25,12 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **"Add updated tabs beside mine" now opens the new tab.** After saving, the card reloads the page on the first tab it added. Before, the new tab often didn't appear until the page was reloaded by hand, which was easy to miss (seen on the reference household's install on 18 Dec 2026). Nothing else changes: the same tabs are added beside yours, and your own tabs are never changed or removed.
 - Internal: tests 1020 -> 1020.
 - Install shapes (#2394): every install that uses the Help tab's update card (the card runs in the browser of whoever presses it).
+- Devhub validation: **confirmed live on devhub (HA 2026.12.2) at 71c12da5** (`release/0.141.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 17:05 AEST, 18 Dec; read through 17:08).
+  - 127 of the 131 Nimbus entities carrying a version read 0.141.0; the other four are the daily reports. Plan `optimal`. All 66 Solver numbers present, none unavailable. No Nimbus ERROR and no Nimbus repair. Warnings since the restart: the test box's known flex telemetry clamp and stochastic note, two skipped ticks while the first solve ran, and its test car below its own floor. Unavailable: BaaBaa's two test sensors and the test box's leftover `number.nimbus_test_ev_charger_start_cost`, not part of this release.
+  - The new code runs: the served `nimbus-tabs-card.js` carries the reload onto the first added tab.
+  - Not pressed on devhub: its tabs were already up to date, so the card had nothing to add. The change was asked for after the household pressed the button on NUC1 and the new tab didn't show until a manual reload.
+  - Merged on green as a household-requested display fix, without Mark Purcell's review; opened on his Forgejo (PR 39).
+- Consumer check: no entity id, name or setting changes; nothing outside the Help tab's update card changes.
 
 ## [0.140.0] - 2026-12-18
 

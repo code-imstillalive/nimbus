@@ -225,6 +225,18 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.142.0",
+        "19 Dec 2026",
+        (
+            (
+                "A car charger is no longer switched on and off for a few "
+                "cents: each start costs the plan (Charger start cost, per "
+                "car, default 0.10 $), and while charging it never goes below "
+                "the charger's minimum (Charger minimum, default 1.4 kW)."
+            ),
+        ),
+    ),
+    (
         "0.141.0",
         "18 Dec 2026",
         (
