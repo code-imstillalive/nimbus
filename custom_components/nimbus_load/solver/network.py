@@ -1635,6 +1635,103 @@ def _add_intraplan_smoothness_penalty(
         )
 
 
+#: Above this a battery counts as charging (kW).
+_CHARGING_KW = 0.05
+
+#: A charger's starts are counted period by period this far ahead (hours).
+#: A binary for every period of a two-day plan took a one-car solve from
+#: 0.1 s to 6-8 s and a two-car solve to 10-40 s (measured 13 Dec 2026, 200
+#: periods, three price sets); counted for the first 6 hours it is 0.35-0.6 s.
+#: The switching this stops is in the next minutes, and the plan is solved
+#: again long before the later hours arrive.
+CHARGE_START_HORIZON_H = 6.0
+
+
+def _add_charge_start_cost(
+    p: LPProblem,
+    name: str,
+    charge_names: Sequence[str],
+    start_cost: float,
+    *,
+    hours: NDArray[np.float64] | Sequence[float],
+    min_kw: float = 0.0,
+    charging_before: bool,
+    horizon_h: float = CHARGE_START_HORIZON_H,
+) -> None:
+    """Each start of this battery's charging costs `start_cost` $ (13 Dec
+    2026, a tester's car charger on/off 9 times in two hours).
+
+    For each period starting inside `horizon_h`, a binary `on[t]` bounds the
+    charge by its own upper bound, and `start[t]` is at least
+    `on[t] - on[t-1]`; period 0 is compared with whether it was charging in
+    the previous plan, so continuing costs nothing and each new start costs.
+    Past `horizon_h` no period has a binary. Later charging as a whole costs
+    up to one start, in proportion to its highest rate against the period's
+    bound (a plain variable, so it adds nothing to the search), so putting
+    the charge off to tomorrow is not a free way round the cost. It is an
+    approximation, never more than one `start_cost` in total, and a charge
+    that runs across the boundary pays it too; the boundary moves on with
+    every solve, so neither reaches the periods that are dispatched.
+
+    While on, the charge is at least the charger's minimum, `min_kw` (never
+    more than the period's own bound: a period that can only charge slowly
+    still charges). That floor is soft. A car within a few minutes of full,
+    or one that must reach exactly its capacity, can need less than
+    minimum x period; a hard floor made that plan infeasible. Running a
+    whole period under the floor costs what a start costs, in proportion to
+    the shortfall, so staying "on" at nothing is never cheaper than
+    stopping, and any charge the bounds allow stays possible: the model is
+    feasible exactly when it was without this cost.
+
+    Adds nothing when the cost is 0 or the battery can never charge."""
+    if start_cost <= 0.0:
+        return
+    bounds = [(v, p.upper_bound(v)) for v in charge_names]
+    if not any(ub > 0.0 for _v, ub in bounds):
+        return
+    previous: str | None = None
+    elapsed_h = 0.0
+    late: list[tuple[str, float]] = []
+    for t, (v, ub) in enumerate(bounds):
+        # (the margin: summed period lengths are not exact)
+        counted = t == 0 or elapsed_h < horizon_h - 1e-6
+        elapsed_h += float(hours[t])
+        if not counted:
+            if ub > 0.0:
+                late.append((v, ub))
+            continue
+        on = p.add_variable(f"charge_on_{name}_{t}", binary=True)
+        if ub > 0.0:
+            # on <=> charging: at most its bound when on.
+            p.add_ub_constraint({v: 1.0, on: -ub}, 0.0)
+            # At least the floor when on, less a costed shortfall. (A bound
+            # that is itself under a trickle has no floor to hold.)
+            floor = min(max(min_kw, 2 * _CHARGING_KW), ub)
+            if floor >= 2 * _CHARGING_KW:
+                under = p.add_variable(
+                    f"charge_under_{name}_{t}",
+                    lb=0.0,
+                    ub=floor,
+                    cost=start_cost / floor,
+                )
+                p.add_ub_constraint({v: -1.0, under: -1.0, on: floor}, 0.0)
+        else:
+            p.add_ub_constraint({on: 1.0}, 0.0)
+        start = p.add_variable(f"charge_start_{name}_{t}", lb=0.0, cost=start_cost)
+        if previous is None:
+            # start >= on - before
+            p.add_ub_constraint({on: 1.0, start: -1.0}, 1.0 if charging_before else 0.0)
+        else:
+            # start >= on[t] - on[t-1]
+            p.add_ub_constraint({on: 1.0, previous: -1.0, start: -1.0}, 0.0)
+        previous = on
+    if not late:
+        return
+    on_late = p.add_variable(f"charge_on_{name}_late", lb=0.0, ub=1.0, cost=start_cost)
+    for v, ub in late:
+        p.add_ub_constraint({v: 1.0, on_late: -ub}, 0.0)
+
+
 def _add_group_direction_binary(
     p: LPProblem, name: str, forwards: Sequence[str], reverses: Sequence[str]
 ) -> None:
@@ -3864,6 +3961,19 @@ def _build_plan_once(
         prev_bp = prev_batteries_by_name.get(b.name)
         prev_charge_b = prev_bp.charge_kw if prev_bp is not None else None
         prev_discharge_b = prev_bp.discharge_kw if prev_bp is not None else None
+        _add_charge_start_cost(
+            p,
+            b.name,
+            charge_vars[b.name],
+            b.charge_start_cost,
+            hours=hours,
+            min_kw=b.charge_min_kw,
+            charging_before=bool(
+                prev_charge_b is not None
+                and len(prev_charge_b) > 0
+                and float(prev_charge_b[0]) > _CHARGING_KW
+            ),
+        )
         for var_names, family, prev_values in (
             (charge_vars[b.name], f"charge_{b.name}", prev_charge_b),
             (discharge_vars[b.name], f"discharge_{b.name}", prev_discharge_b),

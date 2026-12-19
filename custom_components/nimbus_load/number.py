@@ -1155,6 +1155,16 @@ async def async_setup_entry(
             [NimbusParticipantRequiredCharge(entry, subentry, sw_version, live_store)],
             config_subentry_id=subentry.subentry_id,
         )
+        if participant_live.is_car(dict(subentry.data)):
+            async_add_entities(
+                [
+                    NimbusParticipantStartCost(entry, subentry, sw_version, live_store),
+                    NimbusParticipantChargerMinimum(
+                        entry, subentry, sw_version, live_store
+                    ),
+                ],
+                config_subentry_id=subentry.subentry_id,
+            )
 
 
 class NimbusSolverNumber(_CurrencyUnitMixin, RestoreNumber, NumberEntity):
@@ -1644,3 +1654,85 @@ class NimbusParticipantRequiredCharge(NumberEntity):
         self._attr_native_value = value
         self.async_write_ha_state()
         await self._save()
+
+
+class NimbusParticipantStartCost(NumberEntity):
+    """$ the plan pays each time this car's charging starts (13 Dec 2026),
+    so a few cents' gain never switches the charger on and off. 0: off."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "participant_charger_start_cost"
+    _attr_native_min_value = 0.0
+    _attr_native_max_value = 5.0
+    _attr_native_step = 0.01
+    _attr_mode = NumberMode.BOX
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(
+        self, entry: Any, subentry: Any, sw_version: str | None, store: Any
+    ) -> None:
+        self._store = store
+        self._key = f"{subentry.subentry_id}_{participant_live.START_COST_KEY}"
+        self._attr_unique_id = self._key
+        self.entity_id = participant_live.start_cost_entity_id(subentry.title)
+        self._attr_device_info = _participant_device(subentry, sw_version)
+        self._attr_native_value = participant_live.DEFAULT_CAR_START_COST
+
+    @property
+    def native_unit_of_measurement(self) -> str | None:
+        hass = getattr(self, "hass", None)
+        return getattr(getattr(hass, "config", None), "currency", None) or None
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        saved = (await self._store.async_load()) or {}
+        stored = saved.get(self._key) or {}
+        if "value" in stored:
+            self._attr_native_value = float(stored["value"])
+
+    async def async_set_native_value(self, value: float) -> None:
+        self._attr_native_value = value
+        self.async_write_ha_state()
+        saved = (await self._store.async_load()) or {}
+        saved[self._key] = {"value": value}
+        await self._store.async_save(saved)
+
+
+class NimbusParticipantChargerMinimum(NumberEntity):
+    """The least this car's charger runs at while it charges (kW, 13 Dec
+    2026): 1.4 is 6 A on one phase; a three-phase charger's is about 4.1.
+    The plan charges the car at no less than this, or not at all."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "participant_charger_minimum_kw"
+    _attr_native_min_value = 0.0
+    _attr_native_max_value = 25.0
+    _attr_native_step = 0.1
+    _attr_native_unit_of_measurement = "kW"
+    _attr_device_class = NumberDeviceClass.POWER
+    _attr_mode = NumberMode.BOX
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(
+        self, entry: Any, subentry: Any, sw_version: str | None, store: Any
+    ) -> None:
+        self._store = store
+        self._key = f"{subentry.subentry_id}_{participant_live.MIN_CHARGE_KEY}"
+        self._attr_unique_id = self._key
+        self.entity_id = participant_live.min_charge_entity_id(subentry.title)
+        self._attr_device_info = _participant_device(subentry, sw_version)
+        self._attr_native_value = participant_live.DEFAULT_CAR_MIN_CHARGE_KW
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        saved = (await self._store.async_load()) or {}
+        stored = saved.get(self._key) or {}
+        if "value" in stored:
+            self._attr_native_value = float(stored["value"])
+
+    async def async_set_native_value(self, value: float) -> None:
+        self._attr_native_value = value
+        self.async_write_ha_state()
+        saved = (await self._store.async_load()) or {}
+        saved[self._key] = {"value": value}
+        await self._store.async_save(saved)
