@@ -17,6 +17,12 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - Both settings are on each car's device and are read live, with no reload. A house battery or second battery gets neither and plans exactly as before; an install without a car plans exactly as before.
 - Internal: tests 1020 -> 1020 (named parts in existing tests). One golden snapshot changes (the site with a car): each solve costs one start (10.2 c) more.
 - Install shapes (#2394): installs with a car set up as a Battery Participant (testers, Mark Purcell's install, the test box's test car). The reference household has no car in Nimbus: unchanged.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.2) at 4c45533c** (`release/0.142.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 07:47 AEST, 19 Dec; read through 07:51).
+  - 127 of the 131 Nimbus entities carrying a version read 0.142.0; the other four are the daily reports. Plan `optimal`. All 66 Solver numbers present, none unavailable. No Nimbus ERROR and no Nimbus repair. Warnings since the restart: the test box's known flex telemetry clamp, forecast drift note and stochastic note, and its test car's unreachable departure target and live SoC below its own floor. Unavailable: BaaBaa's two test sensors, not part of this release.
+  - The new code runs: the test car's `number.nimbus_test_ev_charger_start_cost` (0.1) and `number.nimbus_test_ev_charger_minimum_kw` (1.4) are live, where on 0.141.0 the first was an unavailable leftover.
+  - Solve time unchanged with the start cost on: 5.65 to 6.50 s after the restart, against a 6.47 s median (136 solves) in the two hours before.
+  - Not seen on devhub: a car switching on spare solar (its test car is far below its floor and charging continuously). Merged on green as a household-requested dispatch change, without Mark Purcell's review (he is away); opened on his Forgejo (PR 40) for review later.
+- Consumer check: two new entities per car (`number.nimbus_<car>_charger_start_cost`, `number.nimbus_<car>_charger_minimum_kw`); no entity id, name or setting changes elsewhere. Sites without a car plan exactly as before.
 
 ## [0.141.0] - 2026-12-18
 
