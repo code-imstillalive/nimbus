@@ -136,6 +136,41 @@ blueprint:
               max: 10
               unit_of_measurement: min
               mode: box
+        stale_block_keep:
+          name: Keep a P2P block going on a stale plan
+          description: >-
+            If the plan stops updating (stale, failed or missing) inside one of
+            the Solver's P2P blocks, keep discharging at the block's rate
+            instead of the fallback, so the committed export is still
+            delivered, until the plan is back, the block ends or the battery
+            reaches the Solver's reserve. Outside a block, or at the reserve,
+            the fallback runs as usual. Off by default.
+          default: false
+          selector:
+            boolean: {}
+        house_load_sensor:
+          name: House load (for a stale P2P block)
+          description: >-
+            Optional, used only by "Keep a P2P block going on a stale plan" in
+            Battery power mode: your house load sensor, kW, added to the
+            block's rate so the meter still exports the block rate. Not needed
+            in Grid export mode.
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+        soc_sensor:
+          name: Battery level (for a stale P2P block)
+          description: >-
+            Optional, used only by "Keep a P2P block going on a stale plan":
+            your battery level sensor, %. Empty uses the one the plan names
+            (its source_sensor), which may be missing if Nimbus itself is down.
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: sensor
         max_power_kw:
           name: Maximum battery power
           description: >-
@@ -398,6 +433,13 @@ triggers:
   - trigger: homeassistant
     event: start
     id: start
+  # Household, 20 Dec 2026: a Control Panel button acts at once, not at the
+  # next minute. An event trigger, so an empty (unset) select is valid.
+  - trigger: event
+    event_type: state_changed
+    event_data:
+      entity_id: !input mode_select
+    id: manual
   - trigger: state
     entity_id: !input arm_switch
     to: "on"
@@ -426,6 +468,35 @@ variables:
   absorb_on: !input use_absorb
   resend_min: !input resend_minutes
   hold_has_actions: !input hold_actions
+  stale_keep_on: !input stale_block_keep
+  house_entity: !input house_load_sensor
+  soc_input: !input soc_sensor
+  # Household, 9 Dec 2026 (golden rule 13): the P2P block running now, by the
+  # Solver's own block settings: its rate in kW, or 0 outside every block.
+  stale_block_kw: >-
+    {% set ns = namespace(rate=0) %}
+    {% set nowm = now().hour * 60 + now().minute %}
+    {% for i in [1, 2, 3] %}
+      {% set rate = states('number.nimbus_solver_p2p_block_' ~ i ~ '_rate_kw') | float(0) %}
+      {% set s = states('time.nimbus_solver_p2p_block_' ~ i ~ '_start_hour') %}
+      {% set e = states('time.nimbus_solver_p2p_block_' ~ i ~ '_end_hour') %}
+      {% if rate > 0 and s.count(':') >= 1 and e.count(':') >= 1 %}
+        {% set sm = (s.split(':')[0] | int(0)) * 60 + (s.split(':')[1] | int(0)) %}
+        {% set em = (e.split(':')[0] | int(0)) * 60 + (e.split(':')[1] | int(0)) %}
+        {% if (sm < em and nowm >= sm and nowm < em) or (sm > em and (nowm >= sm or nowm < em)) %}
+          {% set ns.rate = rate %}
+        {% endif %}
+      {% endif %}
+    {% endfor %}
+    {{ ns.rate }}
+  stale_above_reserve: >-
+    {% set src = soc_input if soc_input else (state_attr(plan_entity, 'source_sensor') or '') %}
+    {% set soc = states(src) if src else 'unknown' %}
+    {{ is_number(soc) and soc | float(0)
+       > states('number.nimbus_solver_battery_reserve_percent') | float(100) }}
+  stale_keep: >-
+    {{ stale_keep_on and not plan_ok and stale_block_kw | float(0) > 0
+       and stale_above_reserve }}
   plan_raw: "{{ states(plan_entity) }}"
   # A tester, 21 Nov 2026: a Nimbus reload (any settings save) leaves the plan
   # unavailable for a few seconds. True while it has only just gone missing:
@@ -570,6 +641,7 @@ variables:
   want: >-
     {%- if manual == 'HOLD' and hold_has_actions | length == 0 -%}SC
     {%- elif manual -%}{{ manual }}
+    {%- elif stale_keep -%}DIS
     {%- elif not plan_ok -%}FALLBACK
     {%- elif absorb -%}SC
     {%- elif plan_mode in ['export', 'import'] -%}
@@ -603,7 +675,14 @@ variables:
   # user picks, not a template to edit). Battery power unless "Grid export"
   # is chosen and the battery is discharging.
   power_kw: >-
-    {% if target_mode == 'DIS' %}
+    {% if target_mode == 'DIS' and manual == '' and stale_keep %}
+      {% set own = export_bias | float(0) %}
+      {% set tab = states('number.nimbus_solver_p2p_export_bias_kw') | float(0) %}
+      {% set bias = own if own > 0 else tab %}
+      {% set house = 0 if setpoint_basis == 'export' or not house_entity
+         else [states(house_entity) | float(0), 0] | max %}
+      {{ ([stale_block_kw | float(0) + house + bias, max_kw | float(0)] | min) | round(2) }}
+    {% elif target_mode == 'DIS' %}
       {% set p = export_kw if setpoint_basis == 'export' else battery_power_kw %}
       {% set own = export_bias | float(0) %}
       {% set tab = states('number.nimbus_solver_p2p_export_bias_kw') | float(0) %}

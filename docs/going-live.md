@@ -439,8 +439,8 @@ buttons set it.
 | Preserve | your Hold actions (Self-Consume if you gave none) |
 | Self-Consume | your Self-Consume actions |
 
-A manual mode holds until you choose Automatic again, takes effect within a
-minute, and is never delayed by the minimum dwell. The arm switch still gates
+A manual mode holds until you choose Automatic again, takes effect as soon as
+the button is pressed, and is never delayed by the minimum dwell. The arm switch still gates
 everything: disarmed, nothing runs but the fallback.
 
 ## What the arm switch does, and why it is separate
@@ -467,6 +467,7 @@ What happens when something goes wrong, with the blueprint as shipped:
 |---|---|
 | you turn the arm switch **off** | runs your fallback once, then does nothing until you arm it again |
 | Nimbus stops publishing a plan (it is disabled, removed, or stuck) | sees the plan go stale after 10 minutes (*Stale plan after*) and runs the fallback |
+| …and that happens inside one of your P2P blocks, with *Keep a P2P block going on a stale plan* on (off by default) | keeps discharging at the block's rate (plus your *House load* in Battery power mode, plus the export bias) until the plan is back, the block ends or the battery reaches the Solver's reserve; then the fallback |
 | you save a Nimbus setting (Nimbus reloads, and its plan is unavailable for a few seconds) | keeps the last command for up to 2 minutes (*Ride through a Nimbus reload*); if the plan is still missing after that, runs the fallback |
 | the plan is `unknown`, `unavailable` or not a number for longer than that | runs the fallback, never a power command |
 | the plan did not solve properly (`status` is not `optimal`) | runs the fallback |
