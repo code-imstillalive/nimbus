@@ -189,7 +189,10 @@ blueprint:
             and the plan exports 0.5 kW or less, for a sell-power inverter that
             imports a little when asked for 0 (a tester's imported about
             0.22 kW at 0; 0.25 kW gave a small export instead). Above 0.5 kW
-            the export bias applies instead. 0 (the default) changes nothing.
+            the export bias applies instead. With an offset set, a battery
+            covering the house (a plan the Solver calls Self-Consume) is sent
+            Discharge at the offset instead of Self-Consume, for an inverter
+            whose own self-consumption imports. 0 (the default) changes nothing.
             Never above your maximum battery power. Charging is not changed.
           default: 0
           selector:
@@ -555,6 +558,15 @@ variables:
     {{ (f[i].get('dispatch_mode') or '')
        if f is iterable and f is not string and f | length > i
           and f[i] is mapping else '' }}
+  # A tester, 20 Dec 2026: since the plan calls a battery covering the house
+  # Self-Consume (6 Dec), a sell-power inverter whose own self-consumption
+  # imports was left in it overnight, and the Zero-export offset set for that
+  # (25 Nov) no longer applied. With Grid export mode and an offset set, the
+  # battery covering the house stays in Discharge at the offset, as before;
+  # not while the plan sells spare solar.
+  cover_with_sell: >-
+    {{ setpoint_basis == 'export' and zero_offset | float(0) > 0
+       and plan_kw > dead_kw | float(0.05) and not solar_export }}
   want: >-
     {%- if manual == 'HOLD' and hold_has_actions | length == 0 -%}SC
     {%- elif manual -%}{{ manual }}
@@ -565,7 +577,8 @@ variables:
           else ('CHG' if plan_kw < -(dead_kw | float(0.05)) else 'SC') -}}
     {%- elif plan_mode == 'hold' -%}
       {{- 'HOLD' if hold_entity != '' and hold_has_actions | length > 0 else 'SC' -}}
-    {%- elif plan_mode == 'self_consume' -%}SC
+    {%- elif plan_mode == 'self_consume' -%}
+      {{- 'DIS' if cover_with_sell else 'SC' -}}
     {%- elif plan_kw > dead_kw | float(0.05) and solar_export -%}SC
     {%- elif plan_kw > dead_kw | float(0.05) -%}DIS
     {%- elif plan_kw < -(dead_kw | float(0.05)) and solar_charge -%}SC

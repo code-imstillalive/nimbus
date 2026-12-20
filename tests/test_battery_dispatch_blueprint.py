@@ -807,6 +807,49 @@ def test_a_zero_export_offset_stops_the_import_at_a_zero_sell_power():
     assert ctx["target_mode"] == "CHG"
     assert ctx["power_kw"] == 3.0
 
+    # test_the_offset_still_applies_when_the_plan_calls_it_self_consume
+    # The same tester, 20 Dec 2026: since 6 Dec the plan calls a battery
+    # covering the house Self-Consume, and their inverter's own
+    # self-consumption imports. With the offset set, the follower keeps
+    # Discharge at the offset; without it, Self-Consume as before.
+    cover = [
+        _row(
+            "2026-11-25T10:50:00+10:00",
+            1.2,
+            0.30,
+            grid_export_kw=0.0,
+            dispatch_mode="self_consume",
+        )
+    ]
+    kw_sc = {**kw, "attrs": {"forecast": cover}}
+    ctx = run("tick", plan="1.2", zero_export_offset_kw=0.25, **kw_sc)[1]
+    assert (ctx["target_mode"], ctx["power_kw"]) == ("DIS", 0.25)
+    assert run("tick", plan="1.2", **kw_sc)[1]["target_mode"] == "SC"
+    ctx = run(
+        "tick",
+        plan="1.2",
+        zero_export_offset_kw=0.25,
+        **{**kw_sc, "discharge_setpoint": "battery"},
+    )[1]
+    assert ctx["target_mode"] == "SC"
+    # Charging from the sun stays Self-Consume.
+    sun = [
+        _row(
+            "2026-11-25T10:50:00+10:00",
+            -3.0,
+            0.10,
+            grid_export_kw=0.0,
+            dispatch_mode="self_consume",
+        )
+    ]
+    ctx = run(
+        "tick",
+        plan="-3.0",
+        zero_export_offset_kw=0.25,
+        **{**kw, "attrs": {"forecast": sun}},
+    )[1]
+    assert ctx["target_mode"] == "SC"
+
 
 def test_a_solar_export_self_consumes_instead_of_forcing_discharge():
     """A tester, 26 Nov 2026: battery full, a small discharge planned while
