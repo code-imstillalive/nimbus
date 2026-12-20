@@ -577,16 +577,23 @@ def test_a_price_change_is_followed_on_the_minute_not_after_the_next_solve():
     had a 17:00 row; the blueprint followed its 16:59 row until a new plan
     landed. At a price change the plan foresaw, the minute tick follows the
     plan's row for the current minute."""
-    at = datetime(2026, 11, 22, 17, 0, 2, tzinfo=TZ)
+    at = datetime(2026, 11, 22, 17, 0, 25, tzinfo=TZ)
     rows = [
         _row("2026-11-22T16:59:00+10:00", 0.0, 0.20),
         _row("2026-11-22T17:00:00+10:00", 4.0, 0.60),
         _row("2026-11-22T17:01:00+10:00", 4.0, 0.60),
     ]
     attrs = {"forecast": rows, "home_battery_kw": 0.0}
-    _, ctx = run("tick", plan="0.0", now=at, plan_age_s=62, attrs=attrs)
+    _, ctx = run("tick", plan="0.0", now=at, plan_age_s=85, attrs=attrs)
     assert ctx["want"] == "DIS"
     assert ctx["power_kw"] == 4.0
+    # test_the_old_plans_row_waits_20_s_for_a_new_plan (20 Dec 2026): a new
+    # plan usually lands within seconds of the price change, and the old
+    # row disagreed with it often enough to send a few-second command. In
+    # the first 20 s the plan's period 0 still rules.
+    early = datetime(2026, 11, 22, 17, 0, 2, tzinfo=TZ)
+    _, ctx = run("tick", plan="0.0", now=early, plan_age_s=62, attrs=attrs)
+    assert ctx["want"] == "SC"
     # The home battery's own row, when the plan carries participants (#2573).
     home = {
         "name": "home",
@@ -599,7 +606,7 @@ def test_a_price_change_is_followed_on_the_minute_not_after_the_next_solve():
         "tick",
         plan="0.0",
         now=at,
-        plan_age_s=62,
+        plan_age_s=85,
         attrs={**attrs, "batteries": [home]},
     )
     assert ctx["power_kw"] == 3.0

@@ -537,6 +537,15 @@ variables:
         {% if a.import_price == b.import_price and a.export_price == b.export_price
               and a.p2p_rate == b.p2p_rate %}{% set ns.i = 0 %}{% endif %}
       {% endif %}
+      {# 20 Dec 2026: a new plan normally lands within seconds of a price
+         change (median 1 s, 90 % within 16 s), and the old plan's row for
+         the new minute disagreed with it at about 5 % of price changes,
+         sending a command for a few seconds. Use that row only when no new
+         plan has come 20 s into it. #}
+      {% if ns.i > 0 %}
+        {% set t = as_datetime(f[ns.i].time) %}
+        {% if (now() - t).total_seconds() < 20 %}{% set ns.i = 0 %}{% endif %}
+      {% endif %}
     {% endif %}
     {{ ns.i }}
   row_kw: >-
