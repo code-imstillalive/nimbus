@@ -225,6 +225,19 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.143.0",
+        "20 Dec 2026",
+        (
+            (
+                "One rule for a change of battery mode: a change into Hold, a "
+                "grid charge or a sale is made only when it earns at least the "
+                "Mode Change Minimum Gain (1 cent by default), and at once when "
+                "it does. The 6-changes-an-hour limit and Hold Minimum Saving "
+                "are gone."
+            ),
+        ),
+    ),
+    (
         "0.142.0",
         "19 Dec 2026",
         (
