@@ -323,6 +323,13 @@ tune these directly, no need to re-run the wizard. Every entry in
 | `number.nimbus_solver_price_spike_threshold` | Price Spike Threshold: A price at or above this is a spike | 0.0 | 0-20 | $/kWh |
 | `number.nimbus_solver_price_spike_discharge_kw` | Price Spike Discharge Rate: How hard to sell into a spike when armed | 0.0 | 0-100 | kW |
 
+**Charge start on a provisional price** (two switches on the Solver tab, next to Mode Change Minimum Gain). Some retailers show their forecast for an interval as the current price for its first seconds (LocalVolts: a `Fcst` row, then the firm price 12–36 s in).
+
+- `switch.nimbus_solver_charge_start_firm_guard_enabled` (**on** by default): a grid charge starting on a forecast price is judged on the dearer of that price and the last firm one. No delay.
+- `switch.nimbus_solver_charge_start_wait_firm_enabled` (off by default): no grid charge starts until the interval's price is firm (with no quality on the price sensor, the first 40 s of the interval), unless the price is below 0.
+
+Neither touches a charge already running, a discharge, a P2P block or a price spike.
+
 **Notes:**
 
 - Fields whose default is their own **minimum bound** (Battery Capacity,

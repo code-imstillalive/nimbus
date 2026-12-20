@@ -2704,6 +2704,14 @@ SETTINGS: dict[str, tuple[str, str]] = {
         "Finds Solcast / Open-Meteo solar forecasts automatically.",
         "Recommended on with Solcast.",
     ),
+    "solver_charge_start_firm_guard_enabled": (
+        "A grid charge starts on the dearer of the retailer's forecast and the last firm price.",
+        "On by default; never delays a charge.",
+    ),
+    "solver_charge_start_wait_firm_enabled": (
+        "No grid charge starts until the interval's price is firm (about 20-60 s in).",
+        "Off by default; a price below 0 starts at once.",
+    ),
     "solver_calibrated_objective_enabled": (
         "Equal-cost plans go to the steadier one.",
         "On by default.",

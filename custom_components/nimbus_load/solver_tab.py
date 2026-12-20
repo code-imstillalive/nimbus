@@ -243,11 +243,17 @@ _COSTS: _Card = (
         ("solver_proximal_weight_kw", "Stick to last plan"),
         ("solver_battery_charge_earliness_budget_kw", "Charge earliness"),
         ("solver_period0_hysteresis", "Mode change minimum gain"),
+        ("solver_charge_start_firm_guard_enabled", "Charge start: firm price guard"),
+        ("solver_charge_start_wait_firm_enabled", "Charge start: wait for firm price"),
         ("solver_aemo_p5min_disagreement_threshold_dollars", "AEMO disagreement"),
         ("solver_p5min_false_spike_threshold_mwh", "P5MIN false spike"),
         (
             "section",
             "Mode change minimum gain: what entering Hold, Import or Export must earn; 0 = off.",
+        ),
+        (
+            "section",
+            "Charge start: the guard judges a grid charge on the dearer of the forecast and the last firm price (no delay); the wait starts none until the price is firm.",
         ),
     ],
     "Ties: 0.005 suits most. AEMO: warn past gap. P5MIN: AUD/MWh.",

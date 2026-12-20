@@ -146,6 +146,8 @@ from .const import (
     CONF_SOLVER_CHARGE_BY_PERCENT,
     CONF_SOLVER_CHARGE_COST,
     CONF_SOLVER_CHARGE_POWER_AT_FULL_PERCENT,
+    CONF_SOLVER_CHARGE_START_FIRM_GUARD_ENABLED,
+    CONF_SOLVER_CHARGE_START_WAIT_FIRM_ENABLED,
     CONF_SOLVER_CHARGE_TAPER_START_PERCENT,
     CONF_SOLVER_DEGRADATION_COST_PER_KWH,
     CONF_SOLVER_DISCHARGE_COST,
@@ -555,6 +557,8 @@ _SOLVER_ALL_KEYS = _SOLVER_REQUIRED_KEYS + (
     # CalibratedOptions default-on switch -- resolved via
     # _SOLVER_SWITCH_ENTITY_KEYS (see that tuple's own comment).
     CONF_SOLVER_CALIBRATED_OBJECTIVE_ENABLED,
+    CONF_SOLVER_CHARGE_START_FIRM_GUARD_ENABLED,
+    CONF_SOLVER_CHARGE_START_WAIT_FIRM_ENABLED,
     # nimbus issue #452: a genuine number.py entity from the start (see
     # this file's own _SOLVER_NUMBER_ENTITY_KEYS comment below), same
     # "must be exposed here too or fetch_solver_config() never sees it"
@@ -761,6 +765,8 @@ _SOLVER_SWITCH_ENTITY_KEYS = (
     # py's main() reads this key off fetch_solver_config()'s own return
     # value to decide whether to pass solve_options=CalibratedOptions().
     CONF_SOLVER_CALIBRATED_OBJECTIVE_ENABLED,
+    CONF_SOLVER_CHARGE_START_FIRM_GUARD_ENABLED,
+    CONF_SOLVER_CHARGE_START_WAIT_FIRM_ENABLED,
     # nimbus issue #496 (Signals 7/7 of #489): same live-switch resolve
     # path -- solver_writer.py's main() reads this key off fetch_solver_
     # config()'s own return value to decide compute_signals=. Missing

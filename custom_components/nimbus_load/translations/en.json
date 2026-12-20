@@ -1964,6 +1964,12 @@
       "solver_calibrated_objective_enabled": {
         "name": "Calibrated Objective Enabled"
       },
+      "solver_charge_start_firm_guard_enabled": {
+        "name": "Charge Start Firm Price Guard Enabled"
+      },
+      "solver_charge_start_wait_firm_enabled": {
+        "name": "Charge Start Wait For Firm Price Enabled"
+      },
       "solver_dispatch_dry_run": {
         "name": "Dispatch Dry Run"
       },

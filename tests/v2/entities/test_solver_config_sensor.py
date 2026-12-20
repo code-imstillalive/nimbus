@@ -205,6 +205,8 @@ def test_a_setting_still_restoring_or_unreadable_is_unresolved(monkeypatch, capl
         _const.CONF_SOLVER_PRICE_SPIKE_OVERRIDE_ARMED,
         _const.CONF_SOLVER_CALIBRATED_OBJECTIVE_ENABLED,
         _const.CONF_SOLVER_NOWCAST_MEASUREMENT_ENABLED,
+        _const.CONF_SOLVER_CHARGE_START_FIRM_GUARD_ENABLED,
+        _const.CONF_SOLVER_CHARGE_START_WAIT_FIRM_ENABLED,
     )
     assert [
         k for k in read_by_the_solve if k not in sm._SOLVER_SWITCH_ENTITY_KEYS

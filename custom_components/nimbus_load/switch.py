@@ -47,6 +47,8 @@ from .const import (
     CONF_SOLVE_ON_PRICE_CHANGE,
     CONF_SOLVER_AUTO_INCLUDE_KNOWN_SOLAR,
     CONF_SOLVER_CALIBRATED_OBJECTIVE_ENABLED,
+    CONF_SOLVER_CHARGE_START_FIRM_GUARD_ENABLED,
+    CONF_SOLVER_CHARGE_START_WAIT_FIRM_ENABLED,
     CONF_SOLVER_DISPATCH_DRY_RUN,
     CONF_SOLVER_FLEX_SIGNALS_ENABLED,
     CONF_SOLVER_GRID_METER_POSITIVE_IS_IMPORT,
@@ -60,6 +62,8 @@ from .const import (
     DEFAULT_SOLVE_ON_PRICE_CHANGE,
     DEFAULT_SOLVER_AUTO_INCLUDE_KNOWN_SOLAR,
     DEFAULT_SOLVER_CALIBRATED_OBJECTIVE_ENABLED,
+    DEFAULT_SOLVER_CHARGE_START_FIRM_GUARD_ENABLED,
+    DEFAULT_SOLVER_CHARGE_START_WAIT_FIRM_ENABLED,
     DEFAULT_SOLVER_DISPATCH_DRY_RUN,
     DEFAULT_SOLVER_FLEX_SIGNALS_ENABLED,
     DEFAULT_SOLVER_GRID_METER_POSITIVE_IS_IMPORT,
@@ -283,6 +287,25 @@ async def async_setup_entry(
                 CONF_SOLVER_CALIBRATED_OBJECTIVE_ENABLED,
                 "Calibrated Objective Enabled",
                 DEFAULT_SOLVER_CALIBRATED_OBJECTIVE_ENABLED,
+                sw_version,
+                shared_store,
+            ),
+            # Household, 20 Dec 2026: a grid-charge start on a provisional
+            # (forecast) current price; see const.py. Read off cfg every
+            # solve, plain toggles.
+            NimbusSolverSwitch(
+                entry,
+                CONF_SOLVER_CHARGE_START_FIRM_GUARD_ENABLED,
+                "Charge Start Firm Price Guard Enabled",
+                DEFAULT_SOLVER_CHARGE_START_FIRM_GUARD_ENABLED,
+                sw_version,
+                shared_store,
+            ),
+            NimbusSolverSwitch(
+                entry,
+                CONF_SOLVER_CHARGE_START_WAIT_FIRM_ENABLED,
+                "Charge Start Wait For Firm Price Enabled",
+                DEFAULT_SOLVER_CHARGE_START_WAIT_FIRM_ENABLED,
                 sw_version,
                 shared_store,
             ),

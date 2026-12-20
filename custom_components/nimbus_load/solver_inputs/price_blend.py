@@ -130,6 +130,30 @@ def _price_scale_of_state(state: dict) -> float:
     return price_intervals.price_unit_scale((attrs or {}).get("unit_of_measurement"))
 
 
+def price_now_and_state(
+    entity_id: str, fallback: float = 0.0
+) -> tuple[float, dict | None]:
+    """`price_now()` plus the state it read (None when the read failed), so a
+    caller that also needs the attributes makes no second read."""
+    try:
+        state = solver_shared.ha_get(entity_id)
+    except Exception as err:  # noqa: BLE001 -- solver_shared.safe_num() decides, as it always has
+        solver_shared._LOGGER.debug(
+            "price_now(%s): read failed (%s); via solver_shared.safe_num()",
+            entity_id,
+            err,
+        )
+        return solver_shared.safe_num(entity_id, fallback=fallback), None
+    scale = _price_scale_of_state(state)
+    try:
+        return solver_shared.finite_float(state["state"]) * scale, state
+    except (KeyError, TypeError, ValueError):
+        return (
+            solver_shared.safe_num(entity_id, fallback=fallback / scale) * scale,
+            state,
+        )
+
+
 def price_now(entity_id: str, fallback: float = 0.0, *, quiet: bool = False) -> float:
     """A price sensor's current state in $/kWh, scaled by its own unit (nimbus
     #1537 -- a c/kWh sensor used to be read 100x too high). One read of the
@@ -153,6 +177,43 @@ def price_now(entity_id: str, fallback: float = 0.0, *, quiet: bool = False) -> 
             solver_shared.safe_num(entity_id, fallback=fallback / scale, quiet=quiet)
             * scale
         )
+
+
+#: Row qualities that mean the retailer is still showing its forecast for
+#: the interval (LocalVolts v2: "Fcst"; its firm rows are "Exp" and "Act").
+_PROVISIONAL_QUALITIES = frozenset({"fcst", "forecast", "estimate"})
+
+
+def current_price_firmness(state: dict | None, now: datetime) -> bool | None:
+    """Household, 20 Dec 2026: whether a price sensor's current state is the
+    retailer's firm price for the interval containing `now` (True), still its
+    forecast (False: a row of forecast quality, or a row for an interval
+    already over), or unknown (None: the sensor publishes no per-interval
+    quality). Reads the sensor's own `detailedForecast` rows (LocalVolts v2
+    shape: `intervalEnd`, `intervalDuration` in minutes, `quality`)."""
+    attrs = (state or {}).get("attributes") if isinstance(state, dict) else None
+    rows = (attrs or {}).get("detailedForecast")
+    if not isinstance(rows, list) or not rows:
+        return None
+    for row in rows[:3]:
+        if not isinstance(row, dict) or "quality" not in row:
+            return None
+        try:
+            end = datetime.fromisoformat(str(row["intervalEnd"]))
+            minutes = float(row.get("intervalDuration") or 5)
+        except (KeyError, TypeError, ValueError):
+            return None
+        if end <= now:
+            # The first row is an interval already over: the state is the
+            # previous interval's price until the next poll.
+            return False
+        if end - timedelta(minutes=minutes) <= now:
+            return (
+                str(row.get("quality") or "").strip().lower()
+                not in _PROVISIONAL_QUALITIES
+            )
+        return None
+    return None
 
 
 def _openadr_forecast_rows(entity_id: str) -> list | None:
