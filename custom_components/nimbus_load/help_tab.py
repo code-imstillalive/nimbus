@@ -252,7 +252,7 @@ WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ),
     (
         "0.142.0",
-        "19 Dec 2026",
+        "20 Dec 2026",
         (
             (
                 "A car charger is no longer switched on and off for a few "
