@@ -8,6 +8,16 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+**One rule for a change of mode: it must earn its keep, and nothing is delayed.**
+
+- **Mode Change Minimum Gain** (`number.nimbus_solver_period0_hysteresis`, the setting that was Direction Change Margin; same entity, same value, $ per change, default 0.01, 0 = off). When Self-Consume or Hold is running and a new plan wants Hold, a grid charge or a sale, the change is made only when it earns at least this much over as long as the new mode would last (up to 15 minutes). Otherwise the plan that stays is published. A change that earns it is made at once.
+- **Never held back:** going back to Self-Consume, and ending a grid charge or a sale the plan no longer wants. A change the previous plan had already scheduled for this minute (a charge block starting on time) is not weighed either, and a P2P commitment or a price spike is outside the rule, as before.
+- **Removed: the limit of 6 mode changes an hour.** It delayed changes the plan wanted. On the reference household on 20 Dec 2026 it kept the battery feeding a car charger for 10 minutes while the plan wanted the grid to carry it, after only 4 commands to the inverter in 37 minutes (it counted some changes twice).
+- **Removed: Hold Minimum Saving** (`number.nimbus_solver_hold_min_saving`, 0.140.0). Its job is done by the one rule, in dollars per change for every mode, not dollars per kWh for Holds only. The entity is removed on the first start. If you had set it, check that Mode Change Minimum Gain suits you (1 cent by default).
+- **Removed: the kept previous power.** The old rule kept the previous plan's kW for period 0, with three exceptions. What stays is now a mode, worked out from this solve's own readings (Hold: the battery idle; Self-Consume: the battery balancing the house and the sun).
+- Why (reference household, 13 to 20 Dec 2026, read from its recorder): 301 mode changes in 7.4 days. Of the 113 unscheduled entries to Hold, a grid charge or a sale that the plan itself had priced, 64 were worth under 1 cent, 14 cents in all. 16 were one-minute grid charges on the first price of a five-minute interval, which firmed up dearer a minute later.
+- The plan sensor's `period0_hysteresis` now reads `off`, `no_previous`, `same_mode`, `self_consume`, `left_forced`, `blocked`, `floor`, `kept` or `switched`, and `period0_hysteresis_delta` what the change earns. `period0_hold_check` stays as a record (`pays`, `self_consume`, `floor`, `no_check`, `not_holding`).
+
 ## [0.142.0] - 2026-12-19
 
 **A car charger is no longer switched on and off for a few cents.**

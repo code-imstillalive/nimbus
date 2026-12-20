@@ -243,6 +243,28 @@ def _async_remove_retired_switches(
             _LOGGER.info("Nimbus: removed the retired switch %s", entity_id)
 
 
+# Numbers a release added and a later one removed, deleted the same way.
+# - solver_hold_min_saving: 0.140.0. Its job (a Hold worth too little is not
+#   entered) is done by the Mode Change Minimum Gain, in dollars per change,
+#   for every mode (solver_plan.period0_mode_gate).
+RETIRED_NUMBER_KEYS: tuple[str, ...] = ("solver_hold_min_saving",)
+
+
+def _async_remove_retired_numbers(
+    hass: HomeAssistant, entry: NimbusConfigEntry
+) -> None:
+    """Delete this entry's registry rows for numbers no release creates any
+    more. Only exact unique_ids built from `RETIRED_NUMBER_KEYS`."""
+    registry = er.async_get(hass)
+    for key in RETIRED_NUMBER_KEYS:
+        entity_id = registry.async_get_entity_id(
+            "number", DOMAIN, f"{entry.entry_id}_{key}"
+        )
+        if entity_id is not None:
+            registry.async_remove(entity_id)
+            _LOGGER.info("Nimbus: removed the retired number %s", entity_id)
+
+
 async def _async_report_orphaned_forecast_entities(
     hass: HomeAssistant, entry: NimbusConfigEntry
 ) -> None:
@@ -546,6 +568,7 @@ async def _async_setup_entry_impl(
     # reconciles cleanly instead of a rename racing entity creation.
     try:
         _async_remove_retired_switches(hass, entry)
+        _async_remove_retired_numbers(hass, entry)
         await _async_rename_stale_forecast_entities(hass, entry)
         # nimbus #1270. Runs AFTER the rename, deliberately: clearing an
         # orphan frees the entity_id it was squatting, but the rename pass

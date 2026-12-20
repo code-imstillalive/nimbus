@@ -1652,22 +1652,16 @@ DEFAULT_SOLVER_EXPORT_FLOOR_PRICE: Final = 0.0
 # low forecast (#1749) also stopped the battery covering the house. 0 = off.
 CONF_SOLVER_BATTERY_SELL_MARGIN: Final = "solver_battery_sell_margin"
 DEFAULT_SOLVER_BATTERY_SELL_MARGIN: Final = 0.0
-# nimbus issue #1654, option A: keep period 0's site mode (self-consume /
-# hold / import / export; solver_shared.dispatch_mode) unless switching
-# saves more than this ($ over the horizon). The same mode is never a switch. 18 Oct 05:25-06:56 the
-# plan flipped between discharge and hold for fractions of a cent at the
-# reserve floor, and the inverter got 26 mode commands. 0 = off.
+# The Mode Change Minimum Gain (solver_plan.period0_mode_gate): entering
+# Hold, Import or Export from a passive mode in period 0 costs the plan this
+# much ($ per change), so it happens only when it earns at least that over as
+# long as the new mode would last (up to 15 minutes). A return to
+# Self-Consume, and leaving Import or Export, are never held back. 18 Oct
+# 05:25-06:56 the plan flipped between discharge and hold for fractions of a
+# cent at the reserve floor, and the inverter got 26 mode commands. 0 = off.
+# (The key keeps its first name, from nimbus issue #1654's keep rule.)
 CONF_SOLVER_PERIOD0_HYSTERESIS: Final = "solver_period0_hysteresis"
 DEFAULT_SOLVER_PERIOD0_HYSTERESIS: Final = 0.01
-# nimbus-issues #29 (Forgejo; household, 18 Dec 2026): a Hold (battery
-# idle while the house imports) stands only when it saves at least this
-# much per kWh the battery would otherwise have covered, as the Hold check
-# re-solve prices it (solver_plan.period0_hold_check). Below it, period 0
-# self-consumes. 17-18 Dec 2026 the reference household held four times
-# overnight to buy at a one-minute 19.8 c price, for about 2 c/kWh. The
-# owner chooses how sensitive this is; 0 = off (the check only records).
-CONF_SOLVER_HOLD_MIN_SAVING: Final = "solver_hold_min_saving"
-DEFAULT_SOLVER_HOLD_MIN_SAVING: Final = 0.0
 # Household, 12 Oct 2026: a battery cannot take full charge power near full
 # (the CC->CV taper). From `taper start` percent SoC the plan's charge ceiling
 # falls in a straight line to `power at full` percent of max charge at 100%.

@@ -1029,17 +1029,16 @@ class Plan:
     #   "still_two_way" every re-solve was optimal and pairs are still two-way
     direction_exclusivity: str = "not_checked"
     direction_two_way_pairs: int = 0
-    # nimbus issue #1654 (option A): what the period-0 direction hysteresis
-    # did on this solve. One of "off", "no_previous", "same_mode" (the same
-    # site mode as the previous plan: no switch, nothing pinned),
-    # "kept" (the previous direction, pinned, cost within the margin),
-    # "switched" (the switch saved more than the margin, or the pin was
-    # infeasible), "blocked" (a period-0 constraint rules the previous
-    # direction out, so no pinned re-solve ran; #773), "export_floor" and
-    # "grid_charge" (the pin was refused: it sold more below the export
-    # floor, or bought its charge from the grid; #2066), "kept_from_surplus"
-    # (the previous charge, cut to what the solar surplus carries, kept).
-    # `period0_hysteresis_delta` is pinned minus free cost, $.
+    # What the rule for a change of mode in period 0 did on this solve
+    # (solver_plan.period0_mode_gate). One of "off", "no_previous",
+    # "same_mode" (the mode running: no change), "self_consume" (back to the
+    # default) and "left_forced" (an import or export ended): both published
+    # at once; "blocked" (a period-0 commitment rules staying out), "floor"
+    # (staying would take the battery to its floor), "switched" (the change
+    # earns the Mode Change Minimum Gain or more) and "kept" (it earns less:
+    # this is the plan that stays). `period0_hysteresis_delta` is what the
+    # change earns over its dwell, $ (the staying plan's cost less the
+    # changing plan's).
     period0_hysteresis: str = "off"
     # The mode each period means for the site (solver_plan.site_modes:
     # self_consume / hold / export / import), set by the assembly once the
@@ -1047,18 +1046,13 @@ class Plan:
     site_modes: tuple[str, ...] = ()
     period0_hysteresis_delta: float | None = None
     # nimbus #1654 step 1 (3 Dec 2026): whether period 0's Hold while
-    # importing pays -- "not_holding", "pays", "self_consume" (it doesn't:
-    # publish Self-Consume), "floor" (the battery would reach its Min SoC or
-    # reserve covering the import: hold), "no_check" (the re-solve failed),
-    # "hold_kept_switch_cap" / "self_consume_switch_cap" (a flip the 6-an-hour
-    # backstop refused while the check acts: the Hold, or Self-Consume, last
-    # published is kept).
+    # importing pays -- "not_holding", "pays", "self_consume" (it doesn't),
+    # "floor" (the battery would reach its Min SoC or
+    # reserve covering the import: hold), "no_check" (the re-solve failed).
+    # A record: it changes nothing published.
     # `period0_hold_check_delta` is covering-the-import minus holding, $.
     period0_hold_check: str = "not_holding"
     period0_hold_check_delta: float | None = None
-    # True only on a record-only Hold check flip that the switch backstop
-    # would have refused had the check acted (solver_plan.period0_hold_check).
-    period0_hold_check_would_cap: bool | None = None
     # A participant's (an EV's) period-0 keep rule (solver_plan.
     # period0_participant_hysteresis; a tester's car, 12 Dec 2026): per
     # participant name, "kept" (its previous setting kept: stopping it saved
