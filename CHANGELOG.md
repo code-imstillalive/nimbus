@@ -21,6 +21,12 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - Battery dispatch blueprint (users re-import it from main; merged 20 Dec): at a price change, the old plan's next row is used only after 20 s, so a new plan has time to arrive (#2835).
 - Internal: tests 1020 -> 1020 (named parts in existing tests). No golden snapshot changes.
 - Install shapes (#2394): installs whose price sensor carries `detailedForecast` quality rows (LocalVolts; the reference household and the test box) see the guard act. Other installs: the guard does nothing; the wait, if switched on, uses the first 40 s.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.2) at 3a4b9ad3** (`release/0.144.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 16:31 AEST, 20 Dec; read through 16:34).
+  - 127 of the 131 Nimbus entities carrying a version read 0.144.0; the other four are the daily reports. Plan `optimal` (16:32). 65 Solver numbers present, none unavailable. No Nimbus line in the system log since the restart and no Nimbus repair. Unavailable: BaaBaa's two test sensors, not part of this release.
+  - The new code runs: `switch.nimbus_solver_charge_start_firm_guard_enabled` is on and `switch.nimbus_solver_charge_start_wait_firm_enabled` off, as their defaults, and `sensor.nimbus_solver_config` carries both. The test box's import price is a LocalVolts copy whose `detailedForecast` rows carry `quality` (an `Fcst` row for the next interval was seen at 16:33), so the guard's path runs there.
+  - Not seen on devhub: a solve in the first seconds of an interval priced at the dearer of the forecast and the last firm price, or the wait holding a charge back (it is off). Covered by the tests and by the reference household's recorder (13 to 20 Dec).
+  - Merged on the household's decision of 20 Dec 2026 ("no wait default", the wait a tick box), without Mark Purcell's review (he is away).
+- Consumer check: two new switches, `switch.nimbus_solver_charge_start_firm_guard_enabled` (on) and `switch.nimbus_solver_charge_start_wait_firm_enabled` (off); the plan sensor's `period0_hysteresis` may read `wait_firm`. No entity id, name or other setting changes.
 
 ## [0.143.0] - 2026-12-20
 
