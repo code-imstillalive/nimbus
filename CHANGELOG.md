@@ -23,6 +23,12 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - Battery dispatch blueprint (users re-import it from main; merged the same day): the Zero-export offset applies again when the plan calls a battery covering the house Self-Consume (#2831); new opt-in **Keep a P2P block going on a stale plan**, and Control Panel buttons act at once (#2832).
 - Internal: tests 1020 -> 1020 (named parts in existing tests). One golden snapshot changes two lines (`kept` becomes `left_forced`); no plan value moves.
 - Install shapes (#2394): every install with a battery (the rule decides period 0's mode for all). Installs that had set Hold Minimum Saving above 0 (the reference household, 5 c/kWh) lose that setting; its job is done by Mode Change Minimum Gain at 1 cent.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.2) at 80459764** (`release/0.143.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 12:03 AEST, 20 Dec; read through 12:06).
+  - 127 of the 131 Nimbus entities carrying a version read 0.143.0; the other four are the daily reports. Plan `optimal` (12:05). 65 Solver numbers present, none unavailable (66 less the retired Hold Minimum Saving). No Nimbus ERROR and no repair. Warnings since the restart: the test box's known flex telemetry clamp, forecast drift note and stochastic note. Unavailable: BaaBaa's two test sensors, not part of this release.
+  - The new code runs: `number.nimbus_solver_period0_hysteresis` is named "Mode Change Minimum Gain" at 0.01; `number.nimbus_solver_hold_min_saving` is gone from the state machine and the entity registry; the plan reads `period0_hysteresis: same_mode`.
+  - Not seen on devhub: a change refused for earning under 1 c (none arose in the minutes read). Covered by the tests and the week's replay on the reference household's recorder.
+  - Merged on the household's decision ("1c it is. We evaluate"), without Mark Purcell's review (he is away; the pin removal is his own nimbus-issues #19 decision).
+- Consumer check: `number.nimbus_solver_hold_min_saving` is removed; `number.nimbus_solver_period0_hysteresis` keeps its entity id and value under a new name; the plan sensor's `period0_hysteresis` attribute has new values. No other entity id, name or setting changes.
 
 ## [0.142.0] - 2026-12-19
 
