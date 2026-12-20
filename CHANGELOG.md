@@ -8,6 +8,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.143.0] - 2026-12-20
+
 **One rule for a change of mode: it must earn its keep, and nothing is delayed.**
 
 - **Mode Change Minimum Gain** (`number.nimbus_solver_period0_hysteresis`, the setting that was Direction Change Margin; same entity, same value, $ per change, default 0.01, 0 = off). When Self-Consume or Hold is running and a new plan wants Hold, a grid charge or a sale, the change is made only when it earns at least this much over as long as the new mode would last (up to 15 minutes). Otherwise the plan that stays is published. A change that earns it is made at once.
@@ -17,6 +19,10 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **Removed: the kept previous power.** The old rule kept the previous plan's kW for period 0, with three exceptions. What stays is now a mode, worked out from this solve's own readings (Hold: the battery idle; Self-Consume: the battery balancing the house and the sun).
 - Why (reference household, 13 to 20 Dec 2026, read from its recorder): 301 mode changes in 7.4 days. Of the 113 unscheduled entries to Hold, a grid charge or a sale that the plan itself had priced, 64 were worth under 1 cent, 14 cents in all. 16 were one-minute grid charges on the first price of a five-minute interval, which firmed up dearer a minute later.
 - The plan sensor's `period0_hysteresis` now reads `off`, `no_previous`, `same_mode`, `self_consume`, `left_forced`, `blocked`, `floor`, `kept` or `switched`, and `period0_hysteresis_delta` what the change earns. `period0_hold_check` stays as a record (`pays`, `self_consume`, `floor`, `no_check`, `not_holding`).
+- Household decision, 20 Dec 2026: one minimum gain per change (1 cent) instead of the Hold Minimum Saving per kWh, the 6-an-hour cap, the pinned previous power and a minimum time on the mode.
+- Battery dispatch blueprint (users re-import it from main; merged the same day): the Zero-export offset applies again when the plan calls a battery covering the house Self-Consume (#2831); new opt-in **Keep a P2P block going on a stale plan**, and Control Panel buttons act at once (#2832).
+- Internal: tests 1020 -> 1020 (named parts in existing tests). One golden snapshot changes two lines (`kept` becomes `left_forced`); no plan value moves.
+- Install shapes (#2394): every install with a battery (the rule decides period 0's mode for all). Installs that had set Hold Minimum Saving above 0 (the reference household, 5 c/kWh) lose that setting; its job is done by Mode Change Minimum Gain at 1 cent.
 
 ## [0.142.0] - 2026-12-19
 
@@ -27,6 +33,12 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - Both settings are on each car's device and are read live, with no reload. A house battery or second battery gets neither and plans exactly as before; an install without a car plans exactly as before.
 - Internal: tests 1020 -> 1020 (named parts in existing tests). One golden snapshot changes (the site with a car): each solve costs one start (10.2 c) more.
 - Install shapes (#2394): installs with a car set up as a Battery Participant (testers, Mark Purcell's install, the test box's test car). The reference household has no car in Nimbus: unchanged.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.2) at 4c45533c** (`release/0.142.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 07:47 AEST, 19 Dec; read through 07:51).
+  - 127 of the 131 Nimbus entities carrying a version read 0.142.0; the other four are the daily reports. Plan `optimal`. All 66 Solver numbers present, none unavailable. No Nimbus ERROR and no Nimbus repair. Warnings since the restart: the test box's known flex telemetry clamp, forecast drift note and stochastic note, and its test car's unreachable departure target and live SoC below its own floor. Unavailable: BaaBaa's two test sensors, not part of this release.
+  - The new code runs: the test car's `number.nimbus_test_ev_charger_start_cost` (0.1) and `number.nimbus_test_ev_charger_minimum_kw` (1.4) are live, where on 0.141.0 the first was an unavailable leftover.
+  - Solve time unchanged with the start cost on: 5.65 to 6.50 s after the restart, against a 6.47 s median (136 solves) in the two hours before.
+  - Not seen on devhub: a car switching on spare solar (its test car is far below its floor and charging continuously). Merged on green as a household-requested dispatch change, without Mark Purcell's review (he is away); opened on his Forgejo (PR 40) for review later.
+- Consumer check: two new entities per car (`number.nimbus_<car>_charger_start_cost`, `number.nimbus_<car>_charger_minimum_kw`); no entity id, name or setting changes elsewhere. Sites without a car plan exactly as before.
 
 ## [0.141.0] - 2026-12-18
 
