@@ -85,74 +85,97 @@ def _pinned(plan, *, cost_delta=0.0, status="optimal"):
     )
 
 
-# --- period0_direction_hysteresis (#1654) ----------------------------------
+# --- period0_mode_gate: the one rule for a change of mode in period 0 ------
 
 
-def test_hysteresis_off_and_without_a_previous_plan(charging, discharging):
-    assert (
-        solver_plan.period0_direction_hysteresis(
-            charging, discharging, lambda kw: None, 0.0
-        ).period0_hysteresis
-        == "off"
+def _stays(plan, free, gain, status="optimal"):
+    """`plan` as the re-solve that stays in the last mode: `gain` dearer than
+    the plan as solved (`free`)."""
+    return _pinned(
+        plan,
+        cost_delta=float(free.total_cost) - float(plan.total_cost) + gain,
+        status=status,
     )
-    assert (
-        solver_plan.period0_direction_hysteresis(
-            charging, None, lambda kw: None, 0.05
-        ).period0_hysteresis
-        == "no_previous"
-    )
+
+
+def test_mode_gate_off_and_without_a_previous_mode(charging, discharging):
+    gate = solver_plan.period0_mode_gate
+    assert solver_plan._plan_mode(charging) == "import"
+    assert solver_plan._plan_mode(discharging) == "self_consume"
+    never = lambda kw: None
+    assert gate(charging, "self_consume", never, 0.0).period0_hysteresis == "off"
+    assert gate(charging, None, never, 0.01).period0_hysteresis == "no_previous"
     failed = dataclasses.replace(charging, status="infeasible")
-    assert (
-        solver_plan.period0_direction_hysteresis(
-            failed, discharging, lambda kw: None, 0.05
-        ).period0_hysteresis
-        == "no_previous"
+    assert gate(failed, "self_consume", never, 0.01).period0_hysteresis == "no_previous"
+    # The mode running is what the previous plan meant for this minute, read
+    # from the plan the last solve saved (so it is there after a restart). A
+    # previous plan that does not reach this minute says nothing.
+    running = solver_plan.running_mode
+    assert running(discharging, charging) == "self_consume"
+    assert running(charging, discharging) == "import"
+    assert running(None, charging) is None
+    old = dataclasses.replace(
+        discharging,
+        periods=PeriodGrid(np.full(4, 0.5), start=START - timedelta(hours=3)),
     )
+    assert running(old, charging) is None
+    # A change the previous plan had already scheduled for this minute
+    # (a charge block starting on time): that plan's own row for now is the
+    # mode running, so it is the same mode and nothing is weighed.
+    later = dataclasses.replace(
+        charging,
+        periods=PeriodGrid(
+            np.full(4, 0.5), start=START + timedelta(hours=1, minutes=10)
+        ),
+    )
+    scheduled = dataclasses.replace(
+        discharging,
+        battery_charge_kw=np.array([0.0, 0.0, 4.0, 4.0]),
+        battery_discharge_kw=np.array([2.0, 2.0, 0.0, 0.0]),
+        grid_import_kw=np.array([0.0, 0.0, 6.0, 6.0]),
+    )
+    assert solver_plan._plan_mode(scheduled, 0) == "self_consume"
+    assert running(scheduled, later) == "import"
+    out = gate(later, running(scheduled, later), never, 0.05)
+    assert out.period0_hysteresis == "same_mode"
 
 
 @pytest.mark.parametrize(
-    ("cost_delta", "status", "want"),
+    ("gain", "status", "want"),
     [
-        (0.01, "optimal", "kept"),
-        (0.0499, "optimal", "kept"),
-        (0.0501, "optimal", "switched"),
-        (0.01, "infeasible", "switched"),
+        (0.004, "optimal", "kept"),
+        (0.0099, "optimal", "kept"),
+        (0.0101, "optimal", "switched"),
+        (0.004, "infeasible", "switched"),
     ],
 )
-def test_hysteresis_keeps_the_previous_direction_only_within_the_margin(
-    charging, discharging, cost_delta, status, want
+def test_entering_a_mode_must_earn_the_minimum_gain(
+    charging, discharging, gain, status, want
 ):
+    # Self-Consume is running and the plan wants a grid charge. Staying is
+    # re-solved with the battery doing what self-consumption does on this
+    # solve's own numbers (covering the 2 kW house), never a previous kW.
     seen = []
 
     def resolve(kw):
         seen.append(kw)
-        return _pinned(
-            discharging,
-            cost_delta=float(charging.total_cost)
-            - float(discharging.total_cost)
-            + cost_delta,
-            status=status,
-        )
+        return _stays(discharging, charging, gain, status)
 
-    out = solver_plan.period0_direction_hysteresis(charging, discharging, resolve, 0.05)
+    out = solver_plan.period0_mode_gate(charging, "self_consume", resolve, 0.01)
     assert out.period0_hysteresis == want
-    # The pin is the previous plan's own period-0 kW.
-    assert seen == [pytest.approx(solver_plan._period0_net_kw(discharging))]
+    assert seen == [pytest.approx(2.0)]
     if want == "kept":
-        assert solver_plan._period0_net_kw(out) == pytest.approx(
-            solver_plan._period0_net_kw(discharging)
-        )
-        assert out.period0_hysteresis_delta == pytest.approx(cost_delta, abs=1e-4)
+        assert solver_plan._plan_mode(out) == "self_consume"
+        assert out.period0_hysteresis_delta == pytest.approx(gain, abs=1e-4)
     elif status == "optimal":
-        assert solver_plan._period0_net_kw(out) == pytest.approx(
-            solver_plan._period0_net_kw(charging)
-        )
+        assert solver_plan._plan_mode(out) == "import"
+        assert out.period0_hysteresis_delta == pytest.approx(gain, abs=1e-4)
 
 
-def test_hysteresis_survives_a_failing_re_solve(
+def test_period0_modes_instruments_and_spike_helpers(
     charging, discharging, pin_logger_on, monkeypatch
 ):
-    # test_hysteresis_survives_a_failing_re_solve
+    # test_the_mode_gate_survives_a_failing_re_solve
     # test_a_participant_keeps_its_previous_setting_within_the_margin (a tester's EV,
     # 12 Dec 2026: the plan switched the car between 11 kW and idle every couple of
     # minutes). Small stand-in plans; the alignment maps new period 0 to old period 0.
@@ -165,7 +188,6 @@ def test_hysteresis_survives_a_failing_re_solve(
         period0_hysteresis_delta: float | None = None
         period0_hold_check: str = "not_holding"
         period0_hold_check_delta: float | None = None
-        period0_hold_check_would_cap: bool | None = None
         participant_hysteresis: dict = dataclasses.field(default_factory=dict)
         periods: object = dataclasses.field(
             default_factory=lambda: SimpleNamespace(hours=[1 / 60] * 30)
@@ -286,140 +308,113 @@ def test_hysteresis_survives_a_failing_re_solve(
     def boom(kw):
         raise RuntimeError("re-solve failed")
 
-    out = solver_plan.period0_direction_hysteresis(charging, discharging, boom, 0.05)
+    gate = solver_plan.period0_mode_gate
+    out = gate(charging, "self_consume", boom, 0.05)
     assert out.period0_hysteresis == "switched"
 
     # test_a_blocker_check_that_raises_falls_through_to_the_re_solve
     def bad(kw):
         raise ValueError("cannot tell")
 
-    out = solver_plan.period0_direction_hysteresis(
-        charging,
-        discharging,
-        lambda kw: _pinned(
-            discharging,
-            cost_delta=float(charging.total_cost) - float(discharging.total_cost),
-        ),
-        0.05,
-        pin_blocked=bad,
-    )
+    cheap_stay = lambda kw: _stays(discharging, charging, 0.0)
+    out = gate(charging, "self_consume", cheap_stay, 0.05, pin_blocked=bad)
     assert out.period0_hysteresis == "kept"
-
-    # test_the_export_floor_refuses_a_pin_that_sells_more_below_it
-    cheap = dataclasses.replace(
+    # test_a_commitment_that_forbids_staying_is_published_as_solved
+    asked = []
+    out = gate(
         charging,
-        effective_export_price=np.full(len(charging.grid_export_kw), 0.02),
+        "self_consume",
+        lambda kw: asked.append(kw) or cheap_stay(kw),
+        0.05,
+        pin_blocked=lambda kw: ["a P2P commitment"],
     )
-    pinned = dataclasses.replace(
+    assert out.period0_hysteresis == "blocked" and asked == []
+    assert solver_plan._plan_mode(out) == "import"
+
+    # test_a_return_to_self_consume_and_leaving_a_forced_mode_never_wait
+    # (household, 8 Dec 2026: "i need it to respond... flip flop or not").
+    # Whatever was running, a plan that self-consumes is published at once;
+    # and an Import or Export the plan no longer asks for is left at once,
+    # whichever mode the plan wants next. Nothing is re-solved for either.
+    n = len(charging.battery_charge_kw)
+    first = np.zeros(n)
+    first[0] = 1.0
+    holding = dataclasses.replace(
         discharging,
-        grid_export_kw=np.asarray(charging.grid_export_kw, dtype=float) + 1.0,
-        total_cost=float(charging.total_cost),
+        battery_discharge_kw=np.zeros(n),
+        battery_charge_kw=np.zeros(n),
+        grid_import_kw=np.asarray(discharging.grid_import_kw, dtype=float)
+        + np.asarray(discharging.battery_discharge_kw, dtype=float),
     )
-    out = solver_plan.period0_direction_hysteresis(
-        cheap, discharging, lambda kw: pinned, 0.05, export_floor=0.10
-    )
-    assert out.period0_hysteresis == "export_floor"
-    # With the floor off, or the price above it, the same pin is kept.
-    assert (
-        solver_plan.period0_direction_hysteresis(
-            cheap, discharging, lambda kw: pinned, 0.05, export_floor=0.0
-        ).period0_hysteresis
-        == "kept"
-    )
-    assert (
-        solver_plan.period0_direction_hysteresis(
-            cheap, discharging, lambda kw: pinned, 0.05, export_floor=0.01
-        ).period0_hysteresis
-        == "kept"
-    )
+    assert solver_plan._plan_mode(holding) == "hold"
+    for was in ("hold", "import", "export"):
+        out = gate(discharging, was, boom, 0.05)
+        assert out.period0_hysteresis == "self_consume", was
+        assert out.period0_hysteresis_delta is None
+    for was, plan_now in (
+        ("import", holding),
+        ("export", holding),
+        ("export", charging),
+    ):
+        assert gate(plan_now, was, boom, 0.05).period0_hysteresis == "left_forced"
+    # 20 Dec 2026, 09:40: a grid charge ended and the plan held the battery
+    # idle; a car charger then started (10.8 kW at a 6 c import). The Hold is
+    # published the moment the charge ends, and stays while the plan holds.
+    assert gate(holding, "import", boom, 0.01).period0_hysteresis == "left_forced"
+    assert gate(holding, "hold", boom, 0.01).period0_hysteresis == "same_mode"
 
-    # test_a_pinned_charge_bought_from_the_grid_is_not_kept
-    # nimbus #2066, 26 Oct 07:23: cloud took solar from 1.15 to 0.06 kW and
-    # the kept solar charge became a charge from the grid at 15.1 c, for a
-    # $0.0002 saving in mode changes.
-    pinned = dataclasses.replace(
+    # test_what_staying_means_is_read_live_never_a_previous_kw (6 Dec 2026,
+    # 07:27-07:41: a discharge planned on a 0.35 kW solar forecast was pinned
+    # and kept while the real sun was above the house). With 3 kW of spare
+    # solar and room in the battery, staying in Self-Consume is a 3 kW
+    # charge; staying in Hold is the battery idle.
+    roomy = BatteryConfig(
+        name="home",
+        capacity_kwh=10.0,
+        initial_soc_kwh=5.0,
+        min_soc_kwh=1.0,
+        max_soc_kwh=9.5,
+        max_charge_kw=4.0,
+        max_discharge_kw=4.0,
+        charge_efficiency=0.95,
+        discharge_efficiency=0.95,
+        charge_cost=0.006,
+        discharge_cost=0.006,
+        salvage_value=0.25,
+    )
+    spare_sun_sold = dataclasses.replace(
         charging,
-        grid_import_kw=np.asarray(discharging.grid_import_kw, dtype=float) + 1.0,
-        total_cost=float(discharging.total_cost),
+        battery_charge_kw=np.zeros(n),
+        battery_discharge_kw=np.zeros(n),
+        grid_import_kw=np.zeros(n),
+        grid_export_kw=3.0 * first,
     )
-    out = solver_plan.period0_direction_hysteresis(
-        discharging, charging, lambda kw: pinned, 0.05
-    )
-    assert out.period0_hysteresis == "grid_charge"
-    assert solver_plan._period0_net_kw(out) == pytest.approx(
-        solver_plan._period0_net_kw(discharging)
-    )
+    assert solver_plan._plan_mode(spare_sun_sold, 0, roomy) == "hold"
+    stays_at = []
 
-    # test_a_pinned_charge_the_surplus_carries_is_kept
-    # Midday on a sunny day: the previous charge, planned on an earlier solar
-    # reading, imports 1 kW kept whole (refused, `grid_charge`), and released
-    # the free plan goes idle with the surplus sold below the export floor,
-    # whose own exemption flips it back on the next solve. The charge cut by
-    # that 1 kW imports nothing extra, so it is kept, and the battery stays
-    # on charge.
-    prev_kw = solver_plan._period0_net_kw(charging)
-    charge = np.asarray(charging.battery_charge_kw, dtype=float).copy()
-    charge[0] -= 1.0
-    cut = dataclasses.replace(
-        charging,
-        battery_charge_kw=charge,
-        grid_import_kw=np.asarray(discharging.grid_import_kw, dtype=float),
-        total_cost=float(discharging.total_cost) + 0.001,
-    )
-    seen = []
+    def stay(kw):
+        stays_at.append(kw)
+        return _stays(discharging, spare_sun_sold, 0.002)
 
-    def resolve(kw):
-        seen.append(kw)
-        return pinned if kw == pytest.approx(prev_kw) else cut
-
-    out = solver_plan.period0_direction_hysteresis(discharging, charging, resolve, 0.05)
-    assert out.period0_hysteresis == "kept_from_surplus"
-    assert seen == [pytest.approx(prev_kw), pytest.approx(prev_kw + 1.0)]
-    assert solver_plan._period0_net_kw(out) == pytest.approx(prev_kw + 1.0)
-    assert out.period0_hysteresis_delta == pytest.approx(0.001, abs=1e-4)
-    # Not when the cut charge costs more than the margin, and not when the
-    # surplus carries no charge at all (#2066's cloud: the pin is released).
-    expensive = dataclasses.replace(
-        cut, total_cost=float(discharging.total_cost) + 0.06
+    out = gate(spare_sun_sold, "self_consume", stay, 0.01, home=roomy)
+    assert out.period0_hysteresis == "kept" and stays_at == [pytest.approx(-3.0)]
+    stays_at.clear()
+    out = gate(
+        charging, "hold", lambda kw: stay(kw) and _stays(holding, charging, 0.002), 0.01
     )
-    assert (
-        solver_plan.period0_direction_hysteresis(
-            discharging,
-            charging,
-            lambda kw: pinned if kw == pytest.approx(prev_kw) else expensive,
-            0.05,
-        ).period0_hysteresis
-        == "grid_charge"
-    )
-    all_grid = dataclasses.replace(
-        charging,
-        grid_import_kw=np.asarray(discharging.grid_import_kw, dtype=float) - prev_kw,
-        total_cost=float(discharging.total_cost),
-    )
-    seen = []
+    assert out.period0_hysteresis == "kept" and stays_at == [pytest.approx(0.0)]
+    assert solver_plan._plan_mode(out) == "hold"
+    # A stay that would not be a passive mode after all is not published.
+    out = gate(charging, "hold", lambda kw: _stays(charging, charging, 0.002), 0.01)
+    assert out.period0_hysteresis == "switched"
 
-    def resolve_all_grid(kw):
-        seen.append(kw)
-        return all_grid
-
-    assert (
-        solver_plan.period0_direction_hysteresis(
-            discharging, charging, resolve_all_grid, 0.05
-        ).period0_hysteresis
-        == "grid_charge"
-    )
-    assert seen == [pytest.approx(prev_kw)]
-
-    # test_the_keep_rule_compares_modes_not_kw
+    # test_the_rule_compares_modes_not_kw
     # Mark Purcell, 6 Dec 2026: "A self-consumption plan followed by another
     # self-consumption plan is no switch at all, whichever way solar moves."
     # That morning (07:27-07:41): house 3.63 kW, live solar 3.79 kW, the
     # previous plan (made on a 0.35 kW solar forecast) discharging 2.285 kW
     # to cover the house. On kW the two plans differed in direction, the
     # previous discharge was pinned, cost $0.0006 more, and was kept.
-    n = len(charging.battery_charge_kw)
-    first = np.zeros(n)
-    first[0] = 1.0
     covering_the_house = dataclasses.replace(
         discharging,
         battery_discharge_kw=2.285 * first,
@@ -445,25 +440,31 @@ def test_hysteresis_survives_a_failing_re_solve(
             total_cost=float(charging_from_solar.total_cost) + 0.0006,
         )
 
-    out = solver_plan.period0_direction_hysteresis(
-        charging_from_solar, covering_the_house, resolve_cheap, 0.01
+    out = gate(
+        charging_from_solar,
+        solver_plan.running_mode(covering_the_house, charging_from_solar),
+        resolve_cheap,
+        0.01,
     )
     assert out.period0_hysteresis == "same_mode"
     assert solver_plan._period0_net_kw(out) == pytest.approx(-0.16)
     assert seen == []  # no switch, so nothing is pinned or re-solved
-    # A battery that really sells to the grid is another mode: going from it
-    # to self-consume is a switch, and the keep rule judges it as before.
+    # A battery that really sells to the grid is another mode. A plan that
+    # stops selling is published at once: a sale is never kept.
     selling = dataclasses.replace(
         covering_the_house,
         battery_discharge_kw=4.0 * first,
         grid_export_kw=2.0 * first,
     )
     assert solver_plan._plan_mode(selling) == "export"
-    out = solver_plan.period0_direction_hysteresis(
-        charging_from_solar, selling, resolve_cheap, 0.01
+    out = gate(
+        charging_from_solar,
+        solver_plan.running_mode(selling, charging_from_solar),
+        resolve_cheap,
+        0.01,
     )
-    assert out.period0_hysteresis == "kept"
-    assert seen == [pytest.approx(4.0)]
+    assert out.period0_hysteresis == "self_consume"
+    assert seen == []
     # A grid charge is `import`.
     assert solver_plan._plan_mode(charging) == "import"
     # With the home battery's own limits, a full battery left idle while its
@@ -759,15 +760,18 @@ def test_hysteresis_survives_a_failing_re_solve(
 
     free, idle = morning(), morning(pin=0.0)
     assert solver_plan._deadband_class(solver_plan._period0_net_kw(free)) == 1
-    # one minute of idle is worth under the 1 c margin, as on 2 Dec ...
+    # one minute of idle is worth under 1 c, as on 2 Dec, and idle was kept.
+    # The battery covering the house is Self-Consume, the default: it is
+    # published at once, with nothing to weigh.
     assert float(idle.total_cost) - float(free.total_cost) < 0.01
-    out = solver_plan.period0_direction_hysteresis(
-        free, idle, lambda kw, periods=1: morning(pin=kw, periods=periods), 0.01
+    assert solver_plan._plan_mode(free) == "self_consume"
+    out = gate(
+        free,
+        solver_plan.running_mode(idle, free),
+        lambda kw, periods=1: morning(pin=kw, periods=periods),
+        0.01,
     )
-    # ... but idle for as long as the discharge would last (period 0 and the
-    # next 15 minutes) is not: the plan switches to discharge.
-    assert out.period0_hysteresis == "switched", out.period0_hysteresis
-    assert out.period0_hysteresis_delta > 0.01
+    assert out.period0_hysteresis == "self_consume", out.period0_hysteresis
 
     # test_hold_only_when_it_pays (#1654 step 1): the same morning held idle
     # (as published at 08:07) is a Hold while importing. Re-solved with the
@@ -797,111 +801,68 @@ def test_hysteresis_survives_a_failing_re_solve(
     sun[:] = 0.0
     dear_evening = morning(pin=0.0)
     assert check(dear_evening).period0_hold_check == "pays"
-
-    # test_18_oct_chatter_the_backstop_holds (#1654, 18 Oct 05:25-06:56: 26
-    # mode commands in 91 minutes). The free plan flips every solve and each
-    # switch is now judged over its dwell, so each clears the margin: the
-    # backstop lets at most PERIOD0_SWITCHES_PER_HOUR through in any hour.
-    monkeypatch.setattr(solver_plan, "_PERIOD0_SWITCHES", [])
-
-    def flip(free_plan, published):
-        return solver_plan.period0_direction_hysteresis(
-            free_plan,
-            published,
-            lambda kw: _pinned(
-                published,
-                cost_delta=float(free_plan.total_cost)
-                - float(published.total_cost)
-                + 0.02,
-            ),
-            0.01,
-            now_s=minute * 60.0,
-        )
-
-    # discharging and idle, as on 18 Oct at the reserve floor (a plan that
-    # charges from the grid takes its own rule, `grid_charge`, outside the cap)
-    # idle with the grid carrying the house: a Hold, against the battery
-    # carrying it (Self-Consume). The switch is between modes.
-    idle_plan = dataclasses.replace(
-        discharging,
-        battery_discharge_kw=np.zeros(len(discharging.battery_discharge_kw)),
-        battery_charge_kw=np.zeros(len(discharging.battery_charge_kw)),
-        grid_import_kw=np.asarray(discharging.grid_import_kw, dtype=float)
-        + np.asarray(discharging.battery_discharge_kw, dtype=float),
+    # The rule itself, on the same two mornings, Self-Consume running. The
+    # Hold worth more later is entered at once; and a battery that covering
+    # the house would take to its floor within the dwell holds whatever it
+    # earns.
+    low = SimpleNamespace(
+        initial_soc_kwh=0.02 * 122.2 + 0.3, discharge_efficiency=0.926
     )
-    assert solver_plan._plan_mode(idle_plan) == "hold"
-    assert solver_plan._plan_mode(discharging) == "self_consume"
-    published, switched_at = discharging, []
-    for minute in range(91):
-        out = flip(idle_plan if minute % 2 == 0 else discharging, published)
-        if out.period0_hysteresis == "switched":
-            switched_at.append(minute)
-        assert out.period0_hysteresis in (
-            "switched",
-            "kept_switch_cap",
-            "same_mode",
-        )
-        published = out
-    assert switched_at, "the plan never switched at all"
-    for m in switched_at:
-        in_hour = [x for x in switched_at if m <= x < m + 60]
-        assert len(in_hour) <= solver_plan.PERIOD0_SWITCHES_PER_HOUR, switched_at
-    # Without the live solve's clock (a test, a diagnostic) there is no cap.
-    assert (
-        solver_plan.period0_direction_hysteresis(
-            charging,
-            discharging,
-            lambda kw: _pinned(
-                discharging,
-                cost_delta=float(charging.total_cost)
-                - float(discharging.total_cost)
-                + 0.02,
-            ),
-            0.01,
-        ).period0_hysteresis
-        == "switched"
+    resolve_morning = lambda kw, periods=1: morning(pin=kw, periods=periods)
+    dear_hold = morning(pin=0.0, periods=solver_plan._dwell_periods(free))
+    out = gate(dear_hold, "self_consume", resolve_morning, 0.01)
+    assert out.period0_hysteresis == "switched", out.period0_hysteresis_delta
+    assert out.period0_hysteresis_delta >= 0.01
+    # (held for one minute only it is worth a third of a cent: not entered)
+    out = gate(dear_evening, "self_consume", resolve_morning, 0.01)
+    assert out.period0_hysteresis == "kept", out.period0_hysteresis_delta
+    out = gate(
+        dear_evening, "self_consume", boom, 0.01, home=low, floor_kwh=0.02 * 122.2
     )
-
-    # test_a_hold_check_flip_is_a_switch (Mark Purcell's review, 5 Dec 2026):
-    # a Hold check whose delta moves around HOLD_CHECK_TOLERANCE for an hour
-    # would flip Hold and Self-Consume every minute. Each flip is a mode
-    # change at the inverter, so it counts against the same 6-an-hour cap.
-    monkeypatch.setattr(solver_plan, "_PERIOD0_SWITCHES", [])
-    monkeypatch.setattr(solver_plan, "_PERIOD0_HOLD_LAST", {"mode": None})
+    assert out.period0_hysteresis == "floor"
     sun[:] = np.where(
         t_h < 0.5, 3.2, np.clip(45 * np.sin(np.pi * (t_h + 2.1) / 13.5), 0, None)
     )
-    assert _period0_holds_and_imports(idle)
-    modes = []
-    for minute in range(60):
-        wobble = -0.002 if minute % 2 else 0.0005  # either side of the tolerance
-        out = solver_plan.period0_hold_check(
-            idle,
-            lambda kw, periods=1, d=wobble: dataclasses.replace(
-                idle, total_cost=float(idle.total_cost) + d
-            ),
-            initial_soc_kwh=0.095 * 122.2,
-            floor_kwh=0.02 * 122.2,
-            discharge_efficiency=0.926,
-            max_discharge_kw=40.0,
-            now_s=minute * 60.0,
-            acts=True,
-        )
-        modes.append(solver_plan._hold_mode(out.period0_hold_check))
-    changes = sum(modes[i] != modes[i + 1] for i in range(len(modes) - 1))
-    assert 0 < changes <= solver_plan.PERIOD0_SWITCHES_PER_HOUR, modes
+    # ... and the Hold that does not pay (the sun refills the battery) is not
+    # entered: the plan that covers the house is published.
+    out = gate(
+        morning(pin=0.0, periods=solver_plan._dwell_periods(free)),
+        "self_consume",
+        resolve_morning,
+        0.01,
+    )
+    assert out.period0_hysteresis == "kept", out.period0_hysteresis
+    assert solver_plan._plan_mode(out) == "self_consume"
+    assert solver_plan._period0_net_kw(out) == pytest.approx(5.15 - 3.2)
 
-    # test_record_only_flips_leave_the_live_budget_alone (Mark Purcell's
-    # review, 5 Dec 2026, 19:09): while the check only records, its flips never
-    # reach the inverter, so an hour of verdicts hovering around the tolerance
-    # must not use up the 6-an-hour budget a real direction switch needs (the
-    # 2 Dec morning). The uncapped verdict is published; a flip acting would
-    # have had refused is marked would_cap.
-    monkeypatch.setattr(solver_plan, "_PERIOD0_SWITCHES", [])
-    monkeypatch.setattr(solver_plan, "_PERIOD0_HOLD_SHADOW_SWITCHES", [])
-    monkeypatch.setattr(solver_plan, "_PERIOD0_HOLD_LAST", {"mode": None})
+    # test_18_oct_chatter_dust_never_enters_a_hold (#1654, 18 Oct 05:25-06:56:
+    # 26 mode commands in 91 minutes; 13 to 20 Dec 2026: 54 of the 70 Holds
+    # the plan had priced were worth under 1 c). The plan flips between Hold
+    # and the battery covering the house on every solve. With each Hold worth
+    # 0.2 c the published mode never leaves Self-Consume; with each worth 2 c
+    # every one is entered and left at once: nothing is delayed or counted.
+    idle_plan = holding
+    for worth, want_changes in ((0.002, 0), (0.02, 91)):
+        published, changes = discharging, 0
+        for minute in range(91):
+            wants = idle_plan if minute % 2 == 0 else discharging
+            out = gate(
+                wants,
+                solver_plan.running_mode(published, wants),
+                lambda kw, w=worth, wants=wants: _stays(discharging, wants, w),
+                0.01,
+            )
+            changes += solver_plan._plan_mode(out) != solver_plan._plan_mode(published)
+            published = out
+        assert changes == want_changes, (worth, changes)
+
+    # test_hold_check_daily_counts (Mark Purcell's review, 6 Dec 2026): the
+    # Hold check is a record. An hour of verdicts either side of its
+    # tolerance, tallied per local day; only the last PERIOD0_HOLD_DAILY_DAYS
+    # days are kept.
     monkeypatch.setattr(solver_plan, "_PERIOD0_HOLD_DAILY", {})
-    verdicts, would_cap = [], 0
+    assert _period0_holds_and_imports(idle)
+    verdicts = []
     for minute in range(60):
         wobble = -0.002 if minute % 2 else 0.0005
         out = solver_plan.period0_hold_check(
@@ -913,59 +874,21 @@ def test_hysteresis_survives_a_failing_re_solve(
             floor_kwh=0.02 * 122.2,
             discharge_efficiency=0.926,
             max_discharge_kw=40.0,
-            now_s=minute * 60.0,
-            acts=False,
             day="2026-12-02" if minute < 30 else "2026-12-03",
         )
         verdicts.append(out.period0_hold_check)
-        would_cap += bool(getattr(out, "period0_hold_check_would_cap", None))
-    assert set(verdicts) == {"pays", "self_consume"}, set(verdicts)  # uncapped
-    assert would_cap > 0, "acting would have hit the cap"
-    assert solver_plan._PERIOD0_SWITCHES == [], solver_plan._PERIOD0_SWITCHES
-    # test_hold_check_daily_counts (Mark Purcell's review, 6 Dec 2026): the
-    # same hour, tallied per local day, so the record-only week is judged on
-    # numbers. Every solve is counted once, under its own day, with would_cap
-    # beside the verdicts; only the last PERIOD0_HOLD_DAILY_DAYS days are kept.
+    assert set(verdicts) == {"pays", "self_consume"}, set(verdicts)
     daily = solver_plan.hold_check_daily_counts()
     assert sorted(daily) == ["2026-12-02", "2026-12-03"], daily
     assert [daily[d]["solves"] for d in sorted(daily)] == [30, 30], daily
     assert (
         sum(c.get("pays", 0) + c.get("self_consume", 0) for c in daily.values()) == 60
     )
-    assert sum(c.get("would_cap", 0) for c in daily.values()) == would_cap
     for d in range(1, 13):
         solver_plan._tally_hold_check(f"2027-01-{d:02d}", idle)
     assert sorted(solver_plan.hold_check_daily_counts()) == [
         f"2027-01-{d:02d}" for d in range(13 - solver_plan.PERIOD0_HOLD_DAILY_DAYS, 13)
     ]
-    switched = solver_plan.period0_direction_hysteresis(
-        charging,
-        discharging,
-        lambda kw: _pinned(
-            discharging,
-            cost_delta=float(charging.total_cost)
-            - float(discharging.total_cost)
-            + 0.02,
-        ),
-        0.01,
-        now_s=60 * 60.0,
-    )
-    assert switched.period0_hysteresis == "switched", switched.period0_hysteresis
-    # A plan the direction backstop kept is never turned into Self-Consume.
-    capped = dataclasses.replace(idle, period0_hysteresis="kept_switch_cap")
-    assert (
-        solver_plan.period0_hold_check(
-            capped,
-            lambda kw, periods=1: dataclasses.replace(
-                idle, total_cost=float(idle.total_cost) - 0.05
-            ),
-            initial_soc_kwh=0.095 * 122.2,
-            floor_kwh=0.02 * 122.2,
-            discharge_efficiency=0.926,
-            max_discharge_kw=40.0,
-        ).period0_hold_check
-        == "hold_kept_switch_cap"
-    )
 
     # test_16_oct_night_the_hold_pays (Mark Purcell's review, 5 Dec 2026): the
     # night the Hold was made for. 16 Oct 2026, 00:00: the battery idle, the
@@ -1025,18 +948,26 @@ def test_hysteresis_survives_a_failing_re_solve(
         verdict.period0_hold_check,
         verdict.period0_hold_check_delta,
     )
-    # Record-only for now (the review's suggestion): the verdict is published,
-    # `dispatch_hold` is left as the plan set it until this is switched on.
-    assert solver_plan.solver_shared.HOLD_CHECK_ACTS is False
+    # The rule, from Self-Consume. In this stand-in night the battery can
+    # refill at 12 c after 07:00, so the Hold is close to a tie (the check
+    # reads a tie as "pays"): on a 1.4 kW house it earns under a tenth of a
+    # cent over its dwell, and it is not entered. The battery covers the house.
+    out = gate(
+        held_night,
+        "self_consume",
+        lambda kw, periods=1: night(pin=kw, periods=periods),
+        0.01,
+    )
+    assert out.period0_hysteresis == "kept", out.period0_hysteresis_delta
+    assert 0.0 <= out.period0_hysteresis_delta < 0.002
+    assert solver_plan._period0_net_kw(out) == pytest.approx(1.4)
 
-    # test_owner_hold_min_saving (nimbus-issues #29; household, 18 Dec 2026):
-    # the owner sets what a Hold must save per kWh it keeps. The night of 17
-    # to 18 Dec: idle while the house imports at a one-minute 19.8 c, 21.5 c
-    # after it, and a battery that runs out before morning. That Hold saves
-    # about 1.7 c/kWh: it stands with the setting at 0 (the check only
-    # records, as before) and self-consumes at 5 c/kWh, which also makes the
-    # check act. The same battery before a 45 c morning saves far more than
-    # 5 c/kWh, so that Hold stands.
+    # test_17_dec_night_a_hold_for_a_one_minute_price (nimbus-issues #29;
+    # household, 18 Dec 2026). The night of 17 to 18 Dec: idle while the
+    # house imports at a one-minute 19.8 c, 21.5 c after it, and a battery
+    # that runs out before morning. That Hold saves about 1.7 c/kWh on the
+    # 2 kW house for one minute, a twentieth of a cent: with Self-Consume
+    # running it is not entered, and the battery covers the house.
     def short_night(now_c, later_c, pin=None, periods=1):
         buy = np.where(n_t < 1 / 60, now_c, later_c)
         return build_plan(
@@ -1069,26 +1000,17 @@ def test_hysteresis_survives_a_failing_re_solve(
             loads=[LoadConfig(name="house", forecast_kw=np.full(len(n_hours), 2.0))],
         )
 
-    def owner(now_c, later_c, min_saving):
-        held = short_night(now_c, later_c, pin=0.0)
-        assert _period0_holds_and_imports(held)
-        return solver_plan.period0_hold_check(
-            held,
-            lambda kw, periods=1: short_night(now_c, later_c, pin=kw, periods=periods),
-            initial_soc_kwh=0.30 * 122.2,
-            floor_kwh=0.02 * 122.2,
-            discharge_efficiency=0.926,
-            max_discharge_kw=40.0,
-            min_saving_per_kwh=min_saving,
-        )
-
-    assert owner(0.198, 0.215, 0.0).period0_hold_check == "pays"
-    dust = owner(0.198, 0.215, 0.05)
-    assert dust.period0_hold_check == "self_consume", dust.period0_hold_check_delta
-    dear = owner(0.17, 0.45, 0.05)
-    assert dear.period0_hold_check == "pays", dear.period0_hold_check_delta
-    assert not solver_plan.solver_shared.hold_check_acts(0.0)
-    assert solver_plan.solver_shared.hold_check_acts(0.05)
+    held = short_night(0.198, 0.215, pin=0.0)
+    assert _period0_holds_and_imports(held)
+    dust = gate(
+        held,
+        "self_consume",
+        lambda kw, periods=1: short_night(0.198, 0.215, pin=kw, periods=periods),
+        0.01,
+    )
+    assert dust.period0_hysteresis == "kept", dust.period0_hysteresis_delta
+    assert 0.0 <= dust.period0_hysteresis_delta < 0.002
+    assert solver_plan._period0_net_kw(dust) == pytest.approx(2.0)
 
     # test_a_short_block_is_published: a tester, 5 Dec 2026. The plan sensor
     # says how many kWh the first short block is short and from when, and

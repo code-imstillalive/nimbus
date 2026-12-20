@@ -864,10 +864,14 @@ def test_a_stored_plan_that_did_not_solve_is_no_previous_plan(
             )
             return _fleet_plan(_export(0.083), [held_home, fleet[1]], stored)
 
-        out = solver_plan.period0_direction_hysteresis(
-            free, stored, _home_pinned, 0.01, home=fleet[0]
+        out = solver_plan.period0_mode_gate(
+            free,
+            solver_plan.running_mode(stored, free, fleet[0]),
+            _home_pinned,
+            0.01,
+            home=fleet[0],
         )
-        assert home_pins == [(-5.0, 3)]
+        assert home_pins == [(-5.0, 3)]  # judged over the quarter hour
         assert out.period0_hysteresis == "kept"
         assert _kw(out, "home") == pytest.approx(5.0)  # still charging
         # The solve itself is tied to the home battery's own previous plan,

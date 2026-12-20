@@ -2734,21 +2734,10 @@ def publish_plan(
         }
         for i in range(n_periods)
     ]
-    # nimbus #1654 step 1: a Hold while importing stands only when it pays
-    # (solver_plan.period0_hold_check re-solved it); period 0 only, the one
-    # the inverter acts on. Record-only while HOLD_CHECK_ACTS is False and
-    # the owner's Hold Minimum Saving is 0 (nimbus-issues #29).
-    if (
-        solver_shared.hold_check_acts(sw._cfg_num(cfg, "solver_hold_min_saving", 0.0))
-        and forecast
-        and getattr(plan, "period0_hold_check", None)
-        in ("self_consume", "self_consume_switch_cap")
-    ):
-        forecast[0]["dispatch_hold"] = False
     if forecast:
         _steady_solar_charge(forecast[0], now)
-        # Period 0's mode follows the two adjustments above: a Hold that does
-        # not pay, or a brief shortfall under a solar charge, is self-consume.
+        # Period 0's mode follows the adjustment above: a brief shortfall
+        # under a solar charge is self-consume.
         if forecast[0].get(
             "dispatch_mode"
         ) == solver_shared.DISPATCH_MODE_HOLD and not forecast[0].get("dispatch_hold"):
@@ -2944,20 +2933,14 @@ def publish_plan(
                 plan, "direction_exclusivity", "not_checked"
             ),
             "direction_two_way_pairs": getattr(plan, "direction_two_way_pairs", 0),
-            # nimbus #1654: what the period-0 direction hysteresis did.
+            # What the rule for a change of mode in period 0 did
+            # (solver_plan.period0_mode_gate) and what the change earns, $.
             "period0_hysteresis": getattr(plan, "period0_hysteresis", "off"),
             "period0_hysteresis_delta": getattr(plan, "period0_hysteresis_delta", None),
-            # nimbus #1654 step 1: whether period 0's Hold pays (see
-            # solver_plan.period0_hold_check) and by how much, $.
+            # nimbus #1654 step 1, a record: whether period 0's Hold pays
+            # (solver_plan.period0_hold_check) and by how much, $.
             "period0_hold_check": getattr(plan, "period0_hold_check", "not_holding"),
             "period0_hold_check_delta": getattr(plan, "period0_hold_check_delta", None),
-            # Only on a record-only flip the switch backstop would have refused
-            # had the check acted (absent otherwise).
-            **(
-                {"period0_hold_check_would_cap": True}
-                if getattr(plan, "period0_hold_check_would_cap", None)
-                else {}
-            ),
             # nimbus #2573: the home battery's own planned power now (+
             # discharge, - charge). The state stays the fleet total; a
             # dispatcher driving the house inverter follows this one. On a

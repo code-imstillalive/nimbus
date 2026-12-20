@@ -1369,21 +1369,6 @@ def p2p_block_start_minutes(cfg: dict) -> frozenset[int]:
 # taper. The plan therefore also holds the target this many hours earlier.
 CHARGE_BY_MARGIN_HOURS = 1.0
 
-# nimbus #1654 step 1 (Mark Purcell's review, 5 Dec 2026): record-only first.
-# The Hold check's verdict is published on the plan, but it changes
-# `dispatch_hold`, and its flips count against the live switch backstop, only
-# once this is True, after about a week of records shows the verdicts are
-# sensible.
-HOLD_CHECK_ACTS = False
-
-
-def hold_check_acts(min_saving_per_kwh: float = 0.0) -> bool:
-    """True when the Hold check changes period 0: switched on for every
-    site (HOLD_CHECK_ACTS), or by the owner's Hold Minimum Saving
-    (`solver_hold_min_saving` above 0; nimbus-issues #29)."""
-    return bool(HOLD_CHECK_ACTS) or float(min_saving_per_kwh or 0.0) > 0.0
-
-
 # The mode a period of the plan means for the site (Mark Purcell, 6 Dec 2026:
 # "Don't make it an edge case, make it a core default. Self consumption if
 # you are not exporting in peak and charging in off peak"). Named by the

@@ -1056,7 +1056,22 @@ def _plan_mode(plan, idx: int = 0, home=None, soc_start_kwh=None) -> str | None:
         return None
     if home is None:
         return solver_shared.dispatch_mode(battery_kw=battery, grid_net_kw=grid_net)
+    caps = _home_caps_kw(plan, idx, home, soc_start_kwh)
+    if caps is None:
+        return solver_shared.dispatch_mode(battery_kw=battery, grid_net_kw=grid_net)
+    return solver_shared.dispatch_mode(
+        battery_kw=battery,
+        grid_net_kw=grid_net,
+        charge_cap_kw=caps[0],
+        discharge_cap_kw=caps[1],
+    )
+
+
+def _home_caps_kw(plan, idx: int, home, soc_start_kwh=None):
+    """(charge, discharge) kW the home battery can take and give by itself in
+    period `idx` (see `_plan_mode`); None when they cannot be worked out."""
     try:
+        batteries = list(getattr(plan, "batteries", None) or [])
         if soc_start_kwh is None:
             if idx == 0:
                 soc_start_kwh = float(home.initial_soc_kwh)
@@ -1077,7 +1092,7 @@ def _plan_mode(plan, idx: int = 0, home=None, soc_start_kwh=None) -> str | None:
             )
         if not home.available:
             max_charge = max_discharge = 0.0
-        charge_cap, discharge_cap = solver_shared.battery_caps_kw(
+        return solver_shared.battery_caps_kw(
             soc_start_kwh=soc_start_kwh,
             hours=hours,
             min_soc_kwh=float(home.min_soc_kwh),
@@ -1088,13 +1103,7 @@ def _plan_mode(plan, idx: int = 0, home=None, soc_start_kwh=None) -> str | None:
             discharge_efficiency=float(home.discharge_efficiency),
         )
     except (AttributeError, IndexError, TypeError, ValueError):
-        return solver_shared.dispatch_mode(battery_kw=battery, grid_net_kw=grid_net)
-    return solver_shared.dispatch_mode(
-        battery_kw=battery,
-        grid_net_kw=grid_net,
-        charge_cap_kw=charge_cap,
-        discharge_cap_kw=discharge_cap,
-    )
+        return None
 
 
 def site_modes(plan, home=None) -> tuple[str, ...]:
@@ -1158,79 +1167,6 @@ def _anchor_target_kw(plan, previous_plan) -> tuple[int | None, float | None]:
     if idx is None:
         return None, None
     return idx, _period0_net_kw(previous_plan, idx)
-
-
-# A kW margin so float noise in two solves' period-0 export is not a
-# difference (the dispatch deadband's own order of magnitude is far above it).
-_EXPORT_FLOOR_TOL_KW = 0.01
-
-
-def _sells_below_floor_instead(plan, pinned, export_floor: float) -> bool:
-    """True when keeping `pinned` would export more in period 0 than the free
-    `plan`, at a period-0 export price below `export_floor`. Never raises."""
-    if export_floor <= 0:
-        return False
-    try:
-        price0 = float(plan.effective_export_price[0])
-        extra = float(pinned.grid_export_kw[0]) - float(plan.grid_export_kw[0])
-    except (AttributeError, IndexError, TypeError, ValueError):
-        return False
-    return price0 < export_floor and extra > _EXPORT_FLOOR_TOL_KW
-
-
-def _charges_from_grid_instead(plan, pinned) -> bool:
-    """True when keeping `pinned` would charge the battery in period 0 and
-    import more there than the free `plan` does: the kept charge would be
-    bought from the grid. Never raises."""
-    try:
-        pinned_kw = _period0_net_kw(pinned)
-        extra = float(pinned.grid_import_kw[0]) - float(plan.grid_import_kw[0])
-    except (AttributeError, IndexError, TypeError, ValueError):
-        return False
-    if pinned_kw is None:
-        return False
-    return pinned_kw < -DISPATCH_DEADBAND_KW and extra > DISPATCH_DEADBAND_KW
-
-
-def _surplus_charge_pin(plan, pinned, prev_kw, resolve_pinned, margin):
-    """The previous charge, cut to what it can take without importing more
-    in period 0 than the free `plan`, kept when it is still a charge and
-    within `margin`. None otherwise. Never raises.
-
-    The previous charge's kW was planned against an earlier solar reading.
-    Kept whole, it buys the difference from the grid, so `grid_charge`
-    refuses it; released, the free plan goes idle with the surplus exported
-    below the floor, and the next solve's `export_floor` refuses holding
-    idle. At midday the two alternated charge and idle every few minutes,
-    each switch worth under a cent. A charge the surplus can carry stops
-    that without buying anything the free plan would not buy."""
-    try:
-        extra = float(pinned.grid_import_kw[0]) - float(plan.grid_import_kw[0])
-        cut_kw = min(0.0, float(prev_kw) + extra)
-        if _deadband_class(cut_kw) != -1:
-            return None
-        cut = resolve_pinned(cut_kw)
-        if (
-            getattr(cut, "status", None) != "optimal"
-            or cut.total_cost is None
-            or plan.total_cost is None
-            or _charges_from_grid_instead(plan, cut)
-        ):
-            return None
-        delta = float(cut.total_cost) - float(plan.total_cost)
-    except Exception:  # noqa: BLE001 - a stability aid must not fail a solve
-        solver_shared._LOGGER.debug(
-            "Nimbus #1654 period0 hysteresis: surplus charge re-solve failed",
-            exc_info=True,
-        )
-        return None
-    if delta > margin:
-        return None
-    return dataclasses.replace(
-        cut,
-        period0_hysteresis="kept_from_surplus",
-        period0_hysteresis_delta=round(delta, 4),
-    )
 
 
 #: A power limit relaxed out of the way when diagnosing (#2127), kW.
@@ -1394,12 +1330,6 @@ def _diagnosed(plan, rebuild, batteries: list, grid: Any):
 # 2 Dec 2026 08:07: kept idle for $0.0019 (one minute's worth) while the house
 # imported ~2.2 kW until 08:15.
 PERIOD0_DWELL_CAP_H = 0.25
-# The backstop that keeps what #1654 was for (18 Oct: 26 mode commands in 91
-# minutes): after this many direction switches in the last hour, a switch the
-# margin would allow is held off while keeping the previous direction is
-# feasible.
-PERIOD0_SWITCHES_PER_HOUR = 6
-_PERIOD0_SWITCHES: list[float] = []
 
 
 def _dwell_periods(plan, home=None) -> int:
@@ -1422,35 +1352,19 @@ def _dwell_periods(plan, home=None) -> int:
     return max(k, 1)
 
 
-# nimbus #1654 step 1 (Mark Purcell, 3 Dec 2026): Hold only when it pays. When
-# period 0 holds the battery idle while the grid imports, the problem is
-# re-solved with the battery covering that import for as long as the hold
-# would last (the dwell, up to PERIOD0_DWELL_CAP_H). The re-solve counts the
-# battery's later value, its losses and the discharge cost through the whole
-# plan. If covering the import costs less than holding, by more than
-# HOLD_CHECK_TOLERANCE, the Hold does not pay and Self-Consume is published.
+# nimbus #1654 step 1 (Mark Purcell, 3 Dec 2026): does a Hold pay? A record
+# only: `period0_mode_gate` decides whether a Hold is entered. When period 0
+# holds the battery idle while the grid imports, the problem is re-solved
+# with the battery covering that import for as long as the hold would last
+# (the dwell, up to PERIOD0_DWELL_CAP_H). The re-solve counts the battery's
+# later value, its losses and the discharge cost through the whole plan. If
+# covering the import costs less than holding, by more than
+# HOLD_CHECK_TOLERANCE, the verdict is "self_consume"; else "pays".
 # Not the stored-energy dual: at a SoC limit it reads only one side (the value
 # of ADDING a kWh), so a full battery saved for the evening read as nearly
 # worthless (found in the golden master, 3 Dec 2026). The Min SoC and the
 # reserve are a hard floor in this test, whatever their price or hours.
-HOLD_CHECK_TOLERANCE = 0.001  # $ over the dwell: a tie keeps the plan's Hold
-# The mode the Hold check last published while period 0 held and imported:
-# "hold", "self_consume", or None (period 0 was not holding).
-_PERIOD0_HOLD_LAST: dict = {"mode": None}
-
-
-def _hold_mode(verdict) -> str | None:
-    if verdict in ("self_consume", "self_consume_switch_cap"):
-        return "self_consume"
-    if verdict in ("pays", "floor", "no_check", "hold_kept_switch_cap"):
-        return "hold"
-    return None
-
-
-# Record-only Hold check flips (HOLD_CHECK_ACTS False): the times a flip would
-# have been sent, kept apart from _PERIOD0_SWITCHES so they never use up the
-# live direction backstop (Mark Purcell's review, 5 Dec 2026).
-_PERIOD0_HOLD_SHADOW_SWITCHES: list[float] = []
+HOLD_CHECK_TOLERANCE = 0.001  # $ over the dwell: a tie reads "pays"
 
 # nimbus #1654 step 1 (Mark Purcell's review, 6 Dec 2026): how many solves
 # gave each Hold check verdict, per local day of the plan, so the record-only
@@ -1465,8 +1379,6 @@ def _tally_hold_check(day: str, plan) -> None:
     counts = _PERIOD0_HOLD_DAILY.setdefault(day, {})
     verdict = str(getattr(plan, "period0_hold_check", "not_holding"))
     counts[verdict] = counts.get(verdict, 0) + 1
-    if getattr(plan, "period0_hold_check_would_cap", None):
-        counts["would_cap"] = counts.get("would_cap", 0) + 1
     counts["solves"] = counts.get("solves", 0) + 1
     for old in sorted(_PERIOD0_HOLD_DAILY)[:-PERIOD0_HOLD_DAILY_DAYS]:
         del _PERIOD0_HOLD_DAILY[old]
@@ -1485,41 +1397,13 @@ def period0_hold_check(
     floor_kwh,
     discharge_efficiency,
     max_discharge_kw,
-    now_s=None,
-    acts=None,
     day=None,
-    min_saving_per_kwh=0.0,
 ):
-    """`plan` with `period0_hold_check` set (see HOLD_CHECK_TOLERANCE). Never
-    raises: on any failure the plan's Hold stands ("no_check").
-
-    A flip between Hold and Self-Consume is a mode change at the inverter, so
-    when the check acts (`acts`, default solver_shared.HOLD_CHECK_ACTS) it
-    counts as a switch (Mark Purcell's review, 5 Dec 2026): with the live
-    solve's clock (`now_s`), each flip goes into the same
-    PERIOD0_SWITCHES_PER_HOUR backstop as a direction switch, and a flip the
-    backstop refuses keeps the mode last published ("hold_kept_switch_cap"
-    keeps the Hold, "self_consume_switch_cap" keeps Self-Consume). If a solve
-    makes both a direction switch and a Hold flip, they are two entries with
-    the same `now_s`: two mode changes at the inverter.
-
-    While the check is record-only (`acts` False) its flips never reach the
-    inverter, so they are not counted against the live backstop and the cap
-    is not applied: the uncapped verdict is published, and
-    `period0_hold_check_would_cap` is set True on a flip that acting would
-    have had refused (live switches plus the record-only flips in the last
-    hour at the cap). A plan the direction backstop kept
-    ("kept_switch_cap") is never turned into Self-Consume
-    ("hold_kept_switch_cap"). Without `now_s` (a test, a diagnostic) nothing
-    is counted and there is no backstop.
-
-    `min_saving_per_kwh` is the owner's Hold Minimum Saving
-    (`solver_hold_min_saving`, nimbus-issues #29): above 0, a Hold stands
-    only when it saves at least this per kWh the battery would have
-    covered over the dwell, and the check acts (solver_shared.
-    hold_check_acts). 0 keeps the record-only check as it was."""
-    if acts is None:
-        acts = solver_shared.hold_check_acts(min_saving_per_kwh)
+    """`plan` with `period0_hold_check` and `period0_hold_check_delta` set
+    (see HOLD_CHECK_TOLERANCE): a record, it changes nothing published. Never
+    raises: on any failure the verdict is "no_check". With `day` (the plan's
+    local day, on a live solve) the verdict is counted for the diagnostics
+    download (`hold_check_daily_counts`)."""
     out = _period0_hold_check(
         plan,
         resolve_pinned,
@@ -1527,41 +1411,7 @@ def period0_hold_check(
         floor_kwh=floor_kwh,
         discharge_efficiency=discharge_efficiency,
         max_discharge_kw=max_discharge_kw,
-        min_saving_per_kwh=min_saving_per_kwh,
     )
-    if (
-        out.period0_hold_check == "self_consume"
-        and getattr(out, "period0_hysteresis", None) == "kept_switch_cap"
-    ):
-        out = dataclasses.replace(out, period0_hold_check="hold_kept_switch_cap")
-    if now_s is None:
-        return out
-    new, last = _hold_mode(out.period0_hold_check), _PERIOD0_HOLD_LAST["mode"]
-    if new is not None and last is not None and new != last:
-        if acts:
-            if _switches_in_last_hour(now_s) >= PERIOD0_SWITCHES_PER_HOUR:
-                out = dataclasses.replace(
-                    out,
-                    period0_hold_check=(
-                        "hold_kept_switch_cap"
-                        if last == "hold"
-                        else "self_consume_switch_cap"
-                    ),
-                )
-                new = last
-            else:
-                _PERIOD0_SWITCHES.append(now_s)
-        else:
-            _PERIOD0_HOLD_SHADOW_SWITCHES[:] = [
-                t for t in _PERIOD0_HOLD_SHADOW_SWITCHES if now_s - t < 3600.0
-            ]
-            in_hour = _switches_in_last_hour(now_s) + len(_PERIOD0_HOLD_SHADOW_SWITCHES)
-            if in_hour >= PERIOD0_SWITCHES_PER_HOUR:
-                out = dataclasses.replace(out, period0_hold_check_would_cap=True)
-                new = last  # acting would have kept the last mode
-            else:
-                _PERIOD0_HOLD_SHADOW_SWITCHES.append(now_s)
-    _PERIOD0_HOLD_LAST["mode"] = new
     if day is not None:
         _tally_hold_check(day, out)
     return out
@@ -1575,7 +1425,6 @@ def _period0_hold_check(
     floor_kwh,
     discharge_efficiency,
     max_discharge_kw,
-    min_saving_per_kwh=0.0,
 ):
     try:
         net = _period0_net_kw(plan)
@@ -1615,14 +1464,7 @@ def _period0_hold_check(
     ):
         return dataclasses.replace(plan, period0_hold_check="no_check")
     delta = float(covered.total_cost) - float(plan.total_cost)
-    # nimbus-issues #29: with the owner's Hold Minimum Saving set, the Hold
-    # must save at least that per kWh the battery would have covered over
-    # the dwell; a smaller saving, or a tie, self-consumes.
-    min_saving = max(0.0, float(min_saving_per_kwh or 0.0))
-    if min_saving > 0.0:
-        verdict = "self_consume" if delta < min_saving * cover_kw * hours else "pays"
-    else:
-        verdict = "self_consume" if delta < -HOLD_CHECK_TOLERANCE else "pays"
+    verdict = "self_consume" if delta < -HOLD_CHECK_TOLERANCE else "pays"
     return dataclasses.replace(
         plan, period0_hold_check=verdict, period0_hold_check_delta=round(delta, 4)
     )
@@ -1638,188 +1480,188 @@ def _takes_periods(resolve_pinned) -> bool:
     return len(params) >= 2 or any(p.kind is p.VAR_POSITIONAL for p in params)
 
 
-def _switches_in_last_hour(now_s: float) -> int:
-    _PERIOD0_SWITCHES[:] = [t for t in _PERIOD0_SWITCHES if now_s - t < 3600.0]
-    return len(_PERIOD0_SWITCHES)
+# One rule for a change of mode in period 0 (reference household, 20 Dec 2026;
+# nimbus-issues #29 option (b), a cost on each mode change inside the plan).
+# Entering Hold, Import or Export from a passive mode costs the plan
+# `min_gain` dollars: the published plan is the cheaper of "stay in the mode
+# running" and "change, and pay the cost". With one yes/no choice that
+# is two solves compared, with no integer variable in the LP.
+#
+# What staying means is taken from this solve's own live numbers, never from
+# a previous plan's kW: Hold is the battery idle, Self-Consume the battery
+# balancing the house and the solar as far as it can. (6 Dec 2026: a
+# discharge planned on a stale solar forecast was pinned and kept while the
+# real sun was above the house.)
+#
+# "The mode running" is the mode the previous plan gave this very minute, so
+# a change that plan had already scheduled (a charge block starting on time)
+# is the plan followed, not a change.
+#
+# Never refused and never delayed (household, 8 Dec 2026: "i need it to
+# respond... flip flop or not"): a return to Self-Consume, the default; and
+# leaving a forced mode (Import, Export) the plan no longer asks for. There
+# is no minimum time and no count of changes an hour.
+#
+# 13 to 20 Dec 2026, reference household: 301 mode changes in 7.4 days. Of
+# the 113 unscheduled entries to a non-default mode that the plan had priced,
+# 64 were worth under 1 c over their dwell, $0.14 in all: Holds for a
+# fraction of a cent overnight, and one-minute grid charges on the first,
+# provisional price of each five-minute interval (16 of them; the firmer
+# price a minute later was 1.8 c/kWh dearer on average at midday).
+_PASSIVE_MODES = (
+    solver_shared.DISPATCH_MODE_SELF_CONSUME,
+    solver_shared.DISPATCH_MODE_HOLD,
+)
 
 
-def _note_switch(out, now_s: float):
-    if out.period0_hysteresis in ("switched", "export_floor", "grid_charge", "blocked"):
-        _PERIOD0_SWITCHES.append(now_s)
-    return out
+def running_mode(previous_plan, plan, home=None) -> str | None:
+    """The mode running as `plan` is made: what the previous plan meant for
+    the minute `plan`'s period 0 starts in (the proximal anchor's own
+    alignment). Read from the plan the last solve saved, so it is there after
+    a restart. None when there is no previous plan, or it does not reach this
+    minute."""
+    if previous_plan is None:
+        return None
+    idx, _kw = _anchor_target_kw(plan, previous_plan)
+    if idx is None:
+        return None
+    try:
+        soc_now = None if home is None else float(home.initial_soc_kwh)
+    except (AttributeError, TypeError, ValueError):
+        soc_now = None
+    return _plan_mode(previous_plan, idx, home, soc_start_kwh=soc_now)
 
 
-def period0_direction_hysteresis(
+def _self_consume_kw(plan, home) -> float | None:
+    """What self-consumption gives the home battery in period 0, kW
+    (+ discharge): the house less the solar, as far as its power, room and
+    energy allow."""
+    net = _period0_net_kw(plan)
+    try:
+        grid_net = float(plan.grid_import_kw[0]) - float(plan.grid_export_kw[0])
+    except (AttributeError, IndexError, TypeError, ValueError):
+        return None
+    if net is None:
+        return None
+    demand = net + grid_net
+    caps = None if home is None else _home_caps_kw(plan, 0, home)
+    if caps is None:
+        return demand
+    return min(max(demand, -max(0.0, caps[0])), max(0.0, caps[1]))
+
+
+def period0_mode_gate(
     plan,
-    previous_plan,
+    last_mode,
     resolve_pinned,
-    margin,
+    min_gain,
     *,
-    pin_blocked=None,
-    export_floor=0.0,
-    now_s=None,
     home=None,
-):
-    """#1654 option A with step 2 (see _dwell_periods and the cap above);
-    the rules below are unchanged. `now_s` is the live solve's monotonic
-    clock: given, every switch published is counted and the
-    PERIOD0_SWITCHES_PER_HOUR backstop applies; not given (a test, a
-    diagnostic), nothing is counted and there is no backstop. `home` is the
-    home battery's config, for the modes (`_plan_mode`)."""
-    out = _period0_direction_hysteresis(
-        plan,
-        previous_plan,
-        resolve_pinned,
-        margin,
-        pin_blocked=pin_blocked,
-        export_floor=export_floor,
-        now_s=now_s,
-        home=home,
-    )
-    return out if now_s is None else _note_switch(out, now_s)
-
-
-def _period0_direction_hysteresis(
-    plan,
-    previous_plan,
-    resolve_pinned,
-    margin,
-    *,
     pin_blocked=None,
-    export_floor=0.0,
-    now_s=None,
-    home=None,
+    floor_kwh=None,
 ):
-    """nimbus issue #1654, option A: keep the previous mode when a switch
-    is worth less than `margin` ($ over the horizon).
+    """`plan`, or the plan that stays in `last_mode`, with `period0_hysteresis`
+    saying which and why (see the rule above). Never raises: on any failure
+    the plan as solved stands.
 
-    The previous mode is the one the previous plan meant for the new period
-    0's start (the proximal anchor's own alignment): self-consume, hold,
-    import or export (`_plan_mode`). The same mode is no
-    switch, published as `same_mode`. When the new plan's mode differs, the
-    problem is re-solved with batteries[0] pinned at that previous kW
-    (`resolve_pinned`, the #1417 instrument's re-solve), and the pinned plan
-    is kept when it costs at most `margin` more. 18 Oct 05:25-06:56: every
-    flip at the reserve floor was under 1c, and the inverter got 26 mode
-    commands. Returns the plan to publish, with `period0_hysteresis` set.
-    Never raises: on any failure the free plan stands.
+    `last_mode` is the mode running (`running_mode`).
+    `resolve_pinned(kw, periods)` re-solves the same problem with the home
+    battery held at `kw` for `periods` periods.
+    `pin_blocked(kw)` lists what forbids that in period 0 (a P2P commitment):
+    then the plan as solved stands ("blocked"). `floor_kwh` is the home
+    battery's Min SoC or reserve: a Hold that keeps it off that floor within
+    the dwell stands whatever it saves ("floor").
 
-    `pin_blocked(pin_net_kw)` (#773, 19 Oct devhub dump), when given, lists
-    the period-0 constraints the pin provably violates
-    (`pin_blockers.period0_pin_blockers`, arithmetic, no solve). A non-empty
-    list means the previous direction is not available at all, so the plan
-    is published as `blocked` without the pinned re-solve. Before this the
-    re-solve ran anyway, came back infeasible, and was logged and dumped as
-    a #773 solver failure: a charge pin from the previous plan landing on a
-    period where a fixed export commitment forbids charging.
+    Verdicts: "off" (`min_gain` 0), "no_previous", "same_mode",
+    "self_consume" (back to the default), "left_forced", "blocked", "floor",
+    "switched" (the change earns `min_gain` or more, or staying cannot be
+    solved) and "kept" (it earns less: the plan that stays for the dwell is
+    published, so the next solve finds the stay running and weighs the
+    change afresh).
+    `period0_hysteresis_delta` is what the change earns over its dwell, $
+    (as long as the plan stays in the new mode, up to PERIOD0_DWELL_CAP_H).
+    So what a Hold must be worth per kWh falls as the load it would spare
+    the battery rises: at 1 c, about 0.3 c/kWh for a 13 kW car charger and
+    1.7 c/kWh for a 2.3 kW house at night."""
 
-    `export_floor` (household, 20 Oct 2026; GridConfig.export_floor_price):
-    the pinned plan is not kept when it exports more in period 0 than the
-    free plan does while period 0's export price is below the floor. The
-    floor's penalty alone cannot carry that over the margin when period 0 is
-    short: on 20 Oct period 0 was one minute, so holding the battery idle
-    while 6.5 kW of solar was exported cost under a cent, and the margin
-    kept it idle solve after solve. Published as `export_floor`.
+    def said(verdict, out=plan, delta=None):
+        return dataclasses.replace(
+            out,
+            period0_hysteresis=verdict,
+            period0_hysteresis_delta=None if delta is None else round(delta, 4),
+        )
 
-    Nor is a pinned CHARGE kept when it imports more in period 0 than the
-    free plan (nimbus #2066, reference household 26 Oct 2026). At 07:23
-    solar fell from 1.15 kW to 0.06 kW under cloud; the previous plan's
-    0.2 kW solar charge, kept for $0.0002, became a 0.17 kW charge from the
-    grid at 15.1 c while the forecast sun two hours ahead cost 6.5 c. A
-    pin exists to stop the inverter chattering, not to buy energy the free
-    plan would not buy. Published as `grid_charge`, unless the charge cut
-    to what the period-0 surplus carries is still a charge within the
-    margin: that is kept, as `kept_from_surplus`.
-    """
-    if margin <= 0:
-        return dataclasses.replace(plan, period0_hysteresis="off")
-    if previous_plan is None or getattr(plan, "status", None) != "optimal":
-        return dataclasses.replace(plan, period0_hysteresis="no_previous")
-    _idx, prev_kw = _anchor_target_kw(plan, previous_plan)
-    new_kw = _period0_net_kw(plan)
-    if prev_kw is None or new_kw is None:
-        return dataclasses.replace(plan, period0_hysteresis="no_previous")
-    # Modes, not kW (Mark Purcell, 6 Dec 2026): a self-consumption plan
-    # followed by another is no switch at all, whichever way solar moved the
-    # battery's sign, and nothing is pinned.
-    # The previous plan's period is the one running now, so the battery's
-    # state for it is this solve's own starting SoC.
-    prev_mode = _plan_mode(
-        previous_plan,
-        _idx,
-        home,
-        soc_start_kwh=None if home is None else float(home.initial_soc_kwh),
+    try:
+        gain = float(min_gain or 0.0)
+    except (TypeError, ValueError):
+        gain = 0.0
+    if gain <= 0:
+        return said("off")
+    new_mode = (
+        _plan_mode(plan, 0, home)
+        if getattr(plan, "status", None) == "optimal"
+        else None
     )
-    new_mode = _plan_mode(plan, 0, home)
-    if prev_mode is not None and prev_mode == new_mode:
-        return dataclasses.replace(plan, period0_hysteresis="same_mode")
-    if prev_mode is None and _deadband_class(prev_kw) == _deadband_class(new_kw):
-        return dataclasses.replace(plan, period0_hysteresis="same_mode")
+    if last_mode is None or new_mode is None:
+        return said("no_previous")
+    if new_mode == last_mode:
+        return said("same_mode")
+    if new_mode == solver_shared.DISPATCH_MODE_SELF_CONSUME:
+        return said("self_consume")
+    if last_mode not in _PASSIVE_MODES:
+        return said("left_forced")
+    keep_kw = (
+        0.0
+        if last_mode == solver_shared.DISPATCH_MODE_HOLD
+        else _self_consume_kw(plan, home)
+    )
+    if keep_kw is None:
+        return said("switched")
+    dwell = _dwell_periods(plan, home)
+    if keep_kw > 0 and floor_kwh is not None and home is not None:
+        try:
+            hours = sum(float(h) for h in list(plan.periods.hours)[:dwell])
+            used = keep_kw * max(hours, PERIOD0_DWELL_CAP_H)
+            if float(home.initial_soc_kwh) - used / float(
+                home.discharge_efficiency
+            ) <= float(floor_kwh):
+                return said("floor")
+        except (AttributeError, TypeError, ValueError, ZeroDivisionError):
+            pass
     if pin_blocked is not None:
         try:
-            blockers = pin_blocked(prev_kw)
+            blockers = pin_blocked(keep_kw)
         except Exception:  # noqa: BLE001 - a stability aid must not fail a solve
             solver_shared._LOGGER.debug(
-                "Nimbus #1654 period0 hysteresis: blocker check raised", exc_info=True
+                "Nimbus period-0 mode gate: blocker check raised", exc_info=True
             )
             blockers = []
         if blockers:
-            solver_shared._LOGGER.debug(
-                "Nimbus #1654 period0 hysteresis: previous %.3f kW blocked by %s",
-                prev_kw,
-                "; ".join(blockers),
-            )
-            return dataclasses.replace(plan, period0_hysteresis="blocked")
-    # step 2: keep the previous direction over as long as the new one would
-    # last (one period when period 0 alone covers PERIOD0_DWELL_CAP_H)
-    dwell = _dwell_periods(plan, home)
+            return said("blocked")
+    takes_periods = _takes_periods(resolve_pinned)
     try:
-        pinned = (
-            resolve_pinned(prev_kw, dwell)
-            if dwell > 1 and _takes_periods(resolve_pinned)
-            else resolve_pinned(prev_kw)
+        stays = (
+            resolve_pinned(keep_kw, dwell)
+            if dwell > 1 and takes_periods
+            else resolve_pinned(keep_kw)
         )
     except Exception:  # noqa: BLE001 - a stability aid must not fail a solve
         solver_shared._LOGGER.debug(
-            "Nimbus #1654 period0 hysteresis: pinned re-solve raised", exc_info=True
+            "Nimbus period-0 mode gate: re-solve raised", exc_info=True
         )
-        return dataclasses.replace(plan, period0_hysteresis="switched")
+        return said("switched")
     if (
-        getattr(pinned, "status", None) != "optimal"
-        or pinned.total_cost is None
+        getattr(stays, "status", None) != "optimal"
+        or stays.total_cost is None
         or plan.total_cost is None
     ):
-        return dataclasses.replace(plan, period0_hysteresis="switched")
-    delta = float(pinned.total_cost) - float(plan.total_cost)
-    if _sells_below_floor_instead(plan, pinned, export_floor):
-        return dataclasses.replace(
-            plan,
-            period0_hysteresis="export_floor",
-            period0_hysteresis_delta=round(delta, 4),
-        )
-    if _charges_from_grid_instead(plan, pinned):
-        kept = _surplus_charge_pin(plan, pinned, prev_kw, resolve_pinned, margin)
-        if kept is not None:
-            return kept
-        return dataclasses.replace(
-            plan,
-            period0_hysteresis="grid_charge",
-            period0_hysteresis_delta=round(delta, 4),
-        )
-    if delta <= margin:
-        return dataclasses.replace(
-            pinned, period0_hysteresis="kept", period0_hysteresis_delta=round(delta, 4)
-        )
-    if now_s is not None and _switches_in_last_hour(now_s) >= PERIOD0_SWITCHES_PER_HOUR:
-        # the backstop: enough mode changes this hour; keep what is running
-        return dataclasses.replace(
-            pinned,
-            period0_hysteresis="kept_switch_cap",
-            period0_hysteresis_delta=round(delta, 4),
-        )
-    return dataclasses.replace(
-        plan, period0_hysteresis="switched", period0_hysteresis_delta=round(delta, 4)
-    )
+        return said("switched")
+    delta = float(stays.total_cost) - float(plan.total_cost)
+    if delta >= gain:
+        return said("switched", delta=delta)
+    if _plan_mode(stays, 0, home) not in _PASSIVE_MODES:
+        return said("switched", delta=delta)
+    return said("kept", out=stays, delta=delta)
 
 
 # A participant (an EV) is "charging" or "discharging" in period 0 beyond this
@@ -1868,7 +1710,6 @@ _HOME_PERIOD0_FIELDS = (
     "period0_hysteresis_delta",
     "period0_hold_check",
     "period0_hold_check_delta",
-    "period0_hold_check_would_cap",
 )
 
 
@@ -2868,14 +2709,14 @@ def assemble_and_solve_plan(
         ),
         pin_participant=all_batteries[0].name,
     )
-    # nimbus issue #1654, option A. Not over an existing period-0 pin (a P2P
-    # commitment): that pin already decides period 0.
+    # The one rule for a change of mode in period 0 (`period0_mode_gate`). Not
+    # over an existing period-0 pin (a P2P commitment): that pin already
+    # decides period 0.
     if all_batteries and all_batteries[0].period0_pin_net_kw is None:
-        now_s = time.monotonic()
-
-        plan = period0_direction_hysteresis(
+        home = all_batteries[0]
+        plan = period0_mode_gate(
             plan,
-            previous_plan,
+            running_mode(previous_plan, plan, home),
             _home_pin_resolver(
                 lambda pinned: _build(
                     pinned,
@@ -2889,6 +2730,7 @@ def assemble_and_solve_plan(
                 "solver_period0_hysteresis",
                 0.01,  # const.DEFAULT_SOLVER_PERIOD0_HYSTERESIS
             ),
+            home=home,
             pin_blocked=lambda pin_kw: pin_blockers.period0_pin_blockers(
                 pin_kw,
                 batteries=all_batteries,
@@ -2901,12 +2743,10 @@ def assemble_and_solve_plan(
                 thermal_loads=thermal_loads,
                 risk_aversion=risk_aversion,
             ),
-            export_floor=grid.export_floor_price,
-            now_s=now_s,
-            home=all_batteries[0],
+            floor_kwh=max(float(home.min_soc_kwh), float(home.reserve_kwh)),
         )
-        # nimbus #1654 step 1: does period 0's Hold while importing pay?
-        home = all_batteries[0]
+        # nimbus #1654 step 1, record only: does period 0's Hold while
+        # importing pay?
         plan = period0_hold_check(
             plan,
             lambda pin_kw, pin_periods=1: _build(
@@ -2923,13 +2763,7 @@ def assemble_and_solve_plan(
             floor_kwh=max(float(home.min_soc_kwh), float(home.reserve_kwh)),
             discharge_efficiency=float(home.discharge_efficiency),
             max_discharge_kw=float(home.max_discharge_kw),
-            now_s=now_s,
             day=_local(grid_times[0]).date().isoformat(),
-            min_saving_per_kwh=_cfg_num(
-                cfg,
-                "solver_hold_min_saving",
-                0.0,  # const.DEFAULT_SOLVER_HOLD_MIN_SAVING
-            ),
         )
     # A participant's (an EV's) period-0 keep rule. The home battery is free
     # in its re-solve, unless its own rule above has just kept it.
