@@ -243,6 +243,43 @@ def test_disarming_runs_the_fallback_whatever_the_plan_says():
         assert ran == FALLBACK, kwargs
         assert ctx["power_kw"] == 0
 
+    # test_a_stale_plan_inside_a_p2p_block_keeps_the_block_going
+    # Household, 9 Dec 2026 (golden rule 13), into the blueprint 20 Dec: with
+    # "Keep a P2P block going" on, a stale plan inside a Solver P2P block keeps
+    # discharging at the block's rate (+ house load in Battery power mode,
+    # + export bias) until the reserve; outside a block, at the reserve, or
+    # with the option off (the default), the fallback as before.
+    eve = NOW.replace(hour=19, minute=13)
+    blocks = {
+        "number.nimbus_solver_p2p_block_1_rate_kw": "11.5",
+        "time.nimbus_solver_p2p_block_1_start_hour": "17:00:00",
+        "time.nimbus_solver_p2p_block_1_end_hour": "20:00:00",
+        "number.nimbus_solver_p2p_export_bias_kw": "0.4",
+        "number.nimbus_solver_battery_reserve_percent": "5",
+        "sensor.soc": "50",
+        "sensor.house": "2.0",
+    }
+    keep = {
+        "now": eve,
+        "plan_age_s": 11 * 60,
+        "max_power_kw": 40.0,
+        "stale_block_keep": True,
+        "soc_sensor": "sensor.soc",
+        "house_load_sensor": "sensor.house",
+    }
+    ran, ctx = run("tick", plan="3.0", extra=blocks, **keep)
+    assert (ctx["target_mode"], ctx["power_kw"]) == ("DIS", 13.9)
+    assert ran[0] == "discharge_actions"
+    ctx = run("tick", plan="3.0", extra=blocks, discharge_setpoint="export", **keep)[1]
+    assert ctx["power_kw"] == 11.9  # sell power: the inverter covers the house
+    for case in (
+        {"extra": {**blocks, "sensor.soc": "5"}},  # at the reserve
+        {"extra": blocks, "now": NOW},  # 09:13, outside the block
+        {"extra": blocks, "stale_block_keep": False},  # the default
+    ):
+        ran, _ = run("tick", plan="3.0", **{**keep, **case})
+        assert ran == FALLBACK, case
+
     # test_power_is_clamped_to_the_maximum_and_always_positive
     ran, ctx = run("plan", plan="-12.0")
     assert ctx["power_kw"] == 5.0
@@ -480,6 +517,13 @@ def test_a_manual_mode_overrides_the_plan_until_automatic():
     assert ctx["want"] == "DIS"
     _, ctx = run("tick", plan="2.0")
     assert ctx["want"] == "DIS"
+    # Household, 20 Dec 2026: a button press runs at once (its own trigger),
+    # not at the next minute.
+    trig = {t.get("id"): t for t in _blueprint()["triggers"]}
+    assert trig["manual"]["event_type"] == "state_changed"
+    ran, ctx = run("manual", plan="0.0", mode_select=sel, extra={sel: "Charge"})
+    assert ctx["target_mode"] == "CHG"
+    assert ran[0] == "charge_actions"
     # Disarming still runs the fallback whatever the select says.
     ran, _ = run(
         "disarmed", plan="2.0", armed=False, mode_select=sel, extra={sel: "Charge"}
