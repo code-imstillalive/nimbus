@@ -225,6 +225,19 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.144.0",
+        "21 Dec 2026",
+        (
+            (
+                "A grid charge no longer starts on a price that is only the "
+                "retailer's forecast: the Charge Start Firm Price Guard (on) "
+                "prices it at the dearer of the forecast and the last firm "
+                "price. A new switch, off by default, waits for the firm price "
+                "before starting a grid charge."
+            ),
+        ),
+    ),
+    (
         "0.143.0",
         "20 Dec 2026",
         (

@@ -8,6 +8,20 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.144.0] - 2026-12-21
+
+**A grid charge no longer starts on a price that is only the retailer's forecast.**
+
+- **Charge Start Firm Price Guard** (`switch.nimbus_solver_charge_start_firm_guard_enabled`, new, **on** by default). Some retailers show their forecast for an interval as the current price for its first seconds (LocalVolts: the `Fcst` row, replaced by the firm price 12 to 36 s in). While the current price is that forecast, the current five minutes are priced at the dearer of the forecast and the last firm price (if under 15 minutes old). There is no deliberate wait: a charge worth it at that price starts at once; if the price really did drop, the charge starts when the firm price arrives. Not applied to a price below 0.
+- **Charge Start Wait For Firm Price** (`switch.nimbus_solver_charge_start_wait_firm_enabled`, new, off by default). When on, no grid charge starts from Self-Consume or Hold until the price is firm, unless the price is below 0. The plan sensor's `period0_hysteresis` then reads `wait_firm`. With no quality on the price sensor, the first 40 s of an interval count as provisional.
+- Firmness comes from the price sensor's own `detailedForecast` rows (`quality`, `intervalEnd`, `intervalDuration`). A sensor without them: the guard does nothing, the wait uses the 40 s.
+- Neither touches a charge already running, a discharge, a P2P block or a price spike; on the AEMO fallback nothing changes. Both switches sit next to Mode Change Minimum Gain on the Solver tab.
+- Why (reference household, 13 to 20 Dec 2026, read from its recorder): in daylight the forecast price ran cheap (the firm price was 1.8 c/kWh dearer on average at 09:00 to 13:00 and 4.6 c at 13:00 to 17:00). Of 19 grid charges lasting 95 s or less, 16 started on a forecast price and stopped within 25 s of the firm price arriving.
+- Household decision, 20 Dec 2026: no wait by default; the guard on; the wait a tick box, off, "so everyone can run their own style".
+- Battery dispatch blueprint (users re-import it from main; merged 20 Dec): at a price change, the old plan's next row is used only after 20 s, so a new plan has time to arrive (#2835).
+- Internal: tests 1020 -> 1020 (named parts in existing tests). No golden snapshot changes.
+- Install shapes (#2394): installs whose price sensor carries `detailedForecast` quality rows (LocalVolts; the reference household and the test box) see the guard act. Other installs: the guard does nothing; the wait, if switched on, uses the first 40 s.
+
 ## [0.143.0] - 2026-12-20
 
 **One rule for a change of mode: it must earn its keep, and nothing is delayed.**
@@ -23,6 +37,12 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - Battery dispatch blueprint (users re-import it from main; merged the same day): the Zero-export offset applies again when the plan calls a battery covering the house Self-Consume (#2831); new opt-in **Keep a P2P block going on a stale plan**, and Control Panel buttons act at once (#2832).
 - Internal: tests 1020 -> 1020 (named parts in existing tests). One golden snapshot changes two lines (`kept` becomes `left_forced`); no plan value moves.
 - Install shapes (#2394): every install with a battery (the rule decides period 0's mode for all). Installs that had set Hold Minimum Saving above 0 (the reference household, 5 c/kWh) lose that setting; its job is done by Mode Change Minimum Gain at 1 cent.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.2) at 80459764** (`release/0.143.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 12:03 AEST, 20 Dec; read through 12:06).
+  - 127 of the 131 Nimbus entities carrying a version read 0.143.0; the other four are the daily reports. Plan `optimal` (12:05). 65 Solver numbers present, none unavailable (66 less the retired Hold Minimum Saving). No Nimbus ERROR and no repair. Warnings since the restart: the test box's known flex telemetry clamp, forecast drift note and stochastic note. Unavailable: BaaBaa's two test sensors, not part of this release.
+  - The new code runs: `number.nimbus_solver_period0_hysteresis` is named "Mode Change Minimum Gain" at 0.01; `number.nimbus_solver_hold_min_saving` is gone from the state machine and the entity registry; the plan reads `period0_hysteresis: same_mode`.
+  - Not seen on devhub: a change refused for earning under 1 c (none arose in the minutes read). Covered by the tests and the week's replay on the reference household's recorder.
+  - Merged on the household's decision ("1c it is. We evaluate"), without Mark Purcell's review (he is away; the pin removal is his own nimbus-issues #19 decision).
+- Consumer check: `number.nimbus_solver_hold_min_saving` is removed; `number.nimbus_solver_period0_hysteresis` keeps its entity id and value under a new name; the plan sensor's `period0_hysteresis` attribute has new values. No other entity id, name or setting changes.
 
 ## [0.142.0] - 2026-12-19
 
