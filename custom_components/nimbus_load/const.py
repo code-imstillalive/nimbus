@@ -1170,6 +1170,8 @@ DEFAULT_SOLVER_CALIBRATED_OBJECTIVE_ENABLED: Final = True
 # of that forecast and the last firm price. The wait (default off) starts no
 # grid charge until the price is firm, unless the price is below 0. Neither
 # touches a charge already running, a discharge, a P2P block or a spike.
+# Entities: switch.nimbus_solver_charge_start_firm_guard_enabled and
+# switch.nimbus_solver_charge_start_wait_firm_enabled.
 CONF_SOLVER_CHARGE_START_FIRM_GUARD_ENABLED: Final = (
     "solver_charge_start_firm_guard_enabled"
 )

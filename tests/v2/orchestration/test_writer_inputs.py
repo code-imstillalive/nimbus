@@ -249,47 +249,37 @@ def test_instant_readings_edge_shapes(ha, monkeypatch):
     assert firm(lv("Exp", end=block), wall) is False  # last interval's row
     assert firm({"state": "0.05", "attributes": {}}, wall) is None
     with monkeypatch.context() as mp:
-        state = {"now": lv("Exp")}
-        mp.setattr(sw.solver_shared, "ha_get", lambda _e: state["now"])
         mp.setitem(sw._LAST_FIRM_IMPORT, "value", None)
         cfg = {}
-        run = lambda v, **k: sw._charge_start_firm_price(
-            cfg, "sensor.import", v, block, False, wall=wall, **k
-        )
-        assert run(0.10) == 0.10  # firm: kept as the last firm price
-        state["now"] = lv("Fcst")
+
+        def run(v, state, at=wall):
+            return sw._charge_start_firm_price(cfg, state, v, block, False, wall=at)
+
+        assert run(0.10, lv("Exp")) == 0.10  # firm: kept as the last firm price
         # The guard (default on): judged on the dearer last firm price, no wait.
-        assert run(0.05) == 0.10
+        assert run(0.05, lv("Fcst")) == 0.10
         assert cfg["_charge_start_wait_firm"] is False
-        assert run(0.12) == 0.12  # a dearer forecast is used as it is
+        assert run(0.12, lv("Fcst")) == 0.12  # a dearer forecast stands
+        assert run(-0.02, lv("Fcst")) == -0.02  # below 0: never held back
         # The wait (off by default): no grid charge starts on it...
         cfg["solver_charge_start_wait_firm_enabled"] = True
-        assert run(0.05) == 0.10 and cfg["_charge_start_wait_firm"] is True
+        assert run(0.05, lv("Fcst")) == 0.10 and cfg["_charge_start_wait_firm"]
         # ...unless the price is below 0.
-        assert run(-0.02) == 0.10 and cfg["_charge_start_wait_firm"] is False
+        assert run(-0.02, lv("Fcst")) == -0.02
+        assert cfg["_charge_start_wait_firm"] is False
         # Guard off: the price stands; with no quality, the wait counts the
         # first 40 s of the interval.
         cfg["solver_charge_start_firm_guard_enabled"] = False
-        assert run(0.05) == 0.05 and cfg["_charge_start_wait_firm"] is True
-        state["now"] = {"state": "0.05", "attributes": {}}
-        assert run(0.05) == 0.05 and cfg["_charge_start_wait_firm"] is True
-        late = wall + timedelta(seconds=45)
-        assert (
-            sw._charge_start_firm_price(
-                cfg, "sensor.import", 0.05, block, False, wall=late
-            )
-            == 0.05
-        )
+        assert run(0.05, lv("Fcst")) == 0.05 and cfg["_charge_start_wait_firm"]
+        bare = {"state": "0.05", "attributes": {}}
+        assert run(0.05, bare) == 0.05 and cfg["_charge_start_wait_firm"]
+        assert run(0.05, bare, wall + timedelta(seconds=45)) == 0.05
         assert cfg["_charge_start_wait_firm"] is False
         # Both off, or on the AEMO fallback: nothing changes.
         cfg["solver_charge_start_wait_firm_enabled"] = False
-        assert run(0.05) == 0.05 and cfg["_charge_start_wait_firm"] is False
-        assert (
-            sw._charge_start_firm_price(
-                {}, "sensor.import", 0.05, block, True, wall=wall
-            )
-            == 0.05
-        )
+        assert run(0.05, lv("Fcst")) == 0.05 and not cfg["_charge_start_wait_firm"]
+        aemo = sw._charge_start_firm_price({}, lv("Fcst"), 0.05, block, True, wall=wall)
+        assert aemo == 0.05
 
 
 # --- generic price forecasts --------------------------------------------------

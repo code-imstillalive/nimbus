@@ -130,6 +130,30 @@ def _price_scale_of_state(state: dict) -> float:
     return price_intervals.price_unit_scale((attrs or {}).get("unit_of_measurement"))
 
 
+def price_now_and_state(
+    entity_id: str, fallback: float = 0.0
+) -> tuple[float, dict | None]:
+    """`price_now()` plus the state it read (None when the read failed), so a
+    caller that also needs the attributes makes no second read."""
+    try:
+        state = solver_shared.ha_get(entity_id)
+    except Exception as err:  # noqa: BLE001 -- solver_shared.safe_num() decides, as it always has
+        solver_shared._LOGGER.debug(
+            "price_now(%s): read failed (%s); via solver_shared.safe_num()",
+            entity_id,
+            err,
+        )
+        return solver_shared.safe_num(entity_id, fallback=fallback), None
+    scale = _price_scale_of_state(state)
+    try:
+        return solver_shared.finite_float(state["state"]) * scale, state
+    except (KeyError, TypeError, ValueError):
+        return (
+            solver_shared.safe_num(entity_id, fallback=fallback / scale) * scale,
+            state,
+        )
+
+
 def price_now(entity_id: str, fallback: float = 0.0, *, quiet: bool = False) -> float:
     """A price sensor's current state in $/kWh, scaled by its own unit (nimbus
     #1537 -- a c/kWh sensor used to be read 100x too high). One read of the
