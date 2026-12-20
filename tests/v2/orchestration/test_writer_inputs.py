@@ -222,6 +222,75 @@ def test_instant_readings_edge_shapes(ha, monkeypatch):
         assert exp == [2.0, 2.0, 2.0, 2.0]  # fully real: nothing to extend
         assert seen["hist"] == [(grid[0], 1.0)] and seen["spot"] == "sensor.spot_now"
 
+    # test_a_grid_charge_start_on_a_provisional_price (household, 20 Dec 2026)
+    # The retailer's forecast shown as the current price for an interval's
+    # first seconds (LocalVolts `Fcst`, then the firm `Exp`).
+    wall = datetime(2026, 12, 20, 0, 50, 10, tzinfo=UTC)
+    block = wall.replace(second=0)
+
+    def lv(quality, end=None):
+        end = end or wall.replace(minute=55, second=0)
+        return {
+            "state": "0.05",
+            "attributes": {
+                "detailedForecast": [
+                    {
+                        "intervalEnd": end.isoformat().replace("+00:00", "Z"),
+                        "intervalDuration": "5",
+                        "quality": quality,
+                    }
+                ]
+            },
+        }
+
+    firm = price_blend.current_price_firmness
+    assert firm(lv("Exp"), wall) is True
+    assert firm(lv("Fcst"), wall) is False
+    assert firm(lv("Exp", end=block), wall) is False  # last interval's row
+    assert firm({"state": "0.05", "attributes": {}}, wall) is None
+    with monkeypatch.context() as mp:
+        state = {"now": lv("Exp")}
+        mp.setattr(sw.solver_shared, "ha_get", lambda _e: state["now"])
+        mp.setitem(sw._LAST_FIRM_IMPORT, "value", None)
+        cfg = {}
+        run = lambda v, **k: sw._charge_start_firm_price(
+            cfg, "sensor.import", v, block, False, wall=wall, **k
+        )
+        assert run(0.10) == 0.10  # firm: kept as the last firm price
+        state["now"] = lv("Fcst")
+        # The guard (default on): judged on the dearer last firm price, no wait.
+        assert run(0.05) == 0.10
+        assert cfg["_charge_start_wait_firm"] is False
+        assert run(0.12) == 0.12  # a dearer forecast is used as it is
+        # The wait (off by default): no grid charge starts on it...
+        cfg["solver_charge_start_wait_firm_enabled"] = True
+        assert run(0.05) == 0.10 and cfg["_charge_start_wait_firm"] is True
+        # ...unless the price is below 0.
+        assert run(-0.02) == 0.10 and cfg["_charge_start_wait_firm"] is False
+        # Guard off: the price stands; with no quality, the wait counts the
+        # first 40 s of the interval.
+        cfg["solver_charge_start_firm_guard_enabled"] = False
+        assert run(0.05) == 0.05 and cfg["_charge_start_wait_firm"] is True
+        state["now"] = {"state": "0.05", "attributes": {}}
+        assert run(0.05) == 0.05 and cfg["_charge_start_wait_firm"] is True
+        late = wall + timedelta(seconds=45)
+        assert (
+            sw._charge_start_firm_price(
+                cfg, "sensor.import", 0.05, block, False, wall=late
+            )
+            == 0.05
+        )
+        assert cfg["_charge_start_wait_firm"] is False
+        # Both off, or on the AEMO fallback: nothing changes.
+        cfg["solver_charge_start_wait_firm_enabled"] = False
+        assert run(0.05) == 0.05 and cfg["_charge_start_wait_firm"] is False
+        assert (
+            sw._charge_start_firm_price(
+                {}, "sensor.import", 0.05, block, True, wall=wall
+            )
+            == 0.05
+        )
+
 
 # --- generic price forecasts --------------------------------------------------
 

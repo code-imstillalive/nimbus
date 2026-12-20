@@ -155,6 +155,43 @@ def price_now(entity_id: str, fallback: float = 0.0, *, quiet: bool = False) -> 
         )
 
 
+#: Row qualities that mean the retailer is still showing its forecast for
+#: the interval (LocalVolts v2: "Fcst"; its firm rows are "Exp" and "Act").
+_PROVISIONAL_QUALITIES = frozenset({"fcst", "forecast", "estimate"})
+
+
+def current_price_firmness(state: dict | None, now: datetime) -> bool | None:
+    """Household, 20 Dec 2026: whether a price sensor's current state is the
+    retailer's firm price for the interval containing `now` (True), still its
+    forecast (False: a row of forecast quality, or a row for an interval
+    already over), or unknown (None: the sensor publishes no per-interval
+    quality). Reads the sensor's own `detailedForecast` rows (LocalVolts v2
+    shape: `intervalEnd`, `intervalDuration` in minutes, `quality`)."""
+    attrs = (state or {}).get("attributes") if isinstance(state, dict) else None
+    rows = (attrs or {}).get("detailedForecast")
+    if not isinstance(rows, list) or not rows:
+        return None
+    for row in rows[:3]:
+        if not isinstance(row, dict) or "quality" not in row:
+            return None
+        try:
+            end = datetime.fromisoformat(str(row["intervalEnd"]))
+            minutes = float(row.get("intervalDuration") or 5)
+        except (KeyError, TypeError, ValueError):
+            return None
+        if end <= now:
+            # The first row is an interval already over: the state is the
+            # previous interval's price until the next poll.
+            return False
+        if end - timedelta(minutes=minutes) <= now:
+            return (
+                str(row.get("quality") or "").strip().lower()
+                not in _PROVISIONAL_QUALITIES
+            )
+        return None
+    return None
+
+
 def _openadr_forecast_rows(entity_id: str) -> list | None:
     """nimbus #1583: an OpenADR 3 VEN price sensor's full forecast rows, from
     its `openadr3_ven.get_forecast` action (the sensor publishes only a

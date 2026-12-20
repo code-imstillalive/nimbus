@@ -139,6 +139,19 @@ def test_mode_gate_off_and_without_a_previous_mode(charging, discharging):
     out = gate(later, running(scheduled, later), never, 0.05)
     assert out.period0_hysteresis == "same_mode"
 
+    # test_a_grid_charge_waits_for_the_firm_price (household, 20 Dec 2026):
+    # with the wait on and the price provisional, a grid charge from a
+    # passive mode does not start, whatever it earns (even at a 0 gain); a
+    # charge already running is untouched.
+    stay = lambda kw: _stays(discharging, charging, 0.5)
+    for gain in (0.01, 0.0):
+        out = gate(charging, "self_consume", stay, gain, wait_firm=True)
+        assert out.period0_hysteresis == "wait_firm"
+        assert solver_plan._plan_mode(out) == "self_consume"
+    assert gate(charging, "self_consume", stay, 0.01).period0_hysteresis == "switched"
+    out = gate(charging, "import", stay, 0.01, wait_firm=True)
+    assert out.period0_hysteresis == "same_mode"
+
 
 @pytest.mark.parametrize(
     ("gain", "status", "want"),

@@ -1162,6 +1162,22 @@ DEFAULT_SOLVER_FLEX_SIGNALS_ENABLED: Final = False
 # architecture ever needs rolling back on their own live install.
 CONF_SOLVER_CALIBRATED_OBJECTIVE_ENABLED: Final = "solver_calibrated_objective_enabled"
 DEFAULT_SOLVER_CALIBRATED_OBJECTIVE_ENABLED: Final = True
+# Household, 20 Dec 2026: a retailer may show its forecast for the interval
+# as the current price for its first seconds (LocalVolts: a `Fcst` row, then
+# the firm `Exp` row 12-36 s in; in daylight the forecast ran 1-5 c cheaper,
+# so the plan started grid charges that stopped when the firm price came).
+# The guard (default on, no delay) judges a grid-charge START on the dearer
+# of that forecast and the last firm price. The wait (default off) starts no
+# grid charge until the price is firm, unless the price is below 0. Neither
+# touches a charge already running, a discharge, a P2P block or a spike.
+CONF_SOLVER_CHARGE_START_FIRM_GUARD_ENABLED: Final = (
+    "solver_charge_start_firm_guard_enabled"
+)
+DEFAULT_SOLVER_CHARGE_START_FIRM_GUARD_ENABLED: Final = True
+CONF_SOLVER_CHARGE_START_WAIT_FIRM_ENABLED: Final = (
+    "solver_charge_start_wait_firm_enabled"
+)
+DEFAULT_SOLVER_CHARGE_START_WAIT_FIRM_ENABLED: Final = False
 # nimbus issue #1259: the PV forecast step between solar_kw[0] (the live-
 # measured anchor) and solar_kw[1] (the first genuine forecast period).
 # The issue proposed blending the anchor forward over the first few

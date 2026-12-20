@@ -1559,6 +1559,7 @@ def period0_mode_gate(
     home=None,
     pin_blocked=None,
     floor_kwh=None,
+    wait_firm=False,
 ):
     """`plan`, or the plan that stays in `last_mode`, with `period0_hysteresis`
     saying which and why (see the rule above). Never raises: on any failure
@@ -1571,6 +1572,10 @@ def period0_mode_gate(
     then the plan as solved stands ("blocked"). `floor_kwh` is the home
     battery's Min SoC or reserve: a Hold that keeps it off that floor within
     the dwell stands whatever it saves ("floor").
+
+    `wait_firm`: the current import price is provisional and the owner chose
+    to wait for the firm one: a grid charge from a passive mode does not
+    start ("wait_firm"), whatever it earns.
 
     Verdicts: "off" (`min_gain` 0), "no_previous", "same_mode",
     "self_consume" (back to the default), "left_forced", "blocked", "floor",
@@ -1595,7 +1600,7 @@ def period0_mode_gate(
         gain = float(min_gain or 0.0)
     except (TypeError, ValueError):
         gain = 0.0
-    if gain <= 0:
+    if gain <= 0 and not wait_firm:
         return said("off")
     new_mode = (
         _plan_mode(plan, 0, home)
@@ -1657,6 +1662,14 @@ def period0_mode_gate(
     ):
         return said("switched")
     delta = float(stays.total_cost) - float(plan.total_cost)
+    # Household, 20 Dec 2026: with "Charge Start Wait For Firm Price" on, a
+    # grid charge does not start on a provisional price, whatever it earns.
+    if (
+        wait_firm
+        and new_mode == solver_shared.DISPATCH_MODE_IMPORT
+        and _plan_mode(stays, 0, home) in _PASSIVE_MODES
+    ):
+        return said("wait_firm", out=stays, delta=delta)
     if delta >= gain:
         return said("switched", delta=delta)
     if _plan_mode(stays, 0, home) not in _PASSIVE_MODES:
@@ -2744,6 +2757,7 @@ def assemble_and_solve_plan(
                 risk_aversion=risk_aversion,
             ),
             floor_kwh=max(float(home.min_soc_kwh), float(home.reserve_kwh)),
+            wait_firm=bool(cfg.get("_charge_start_wait_firm")),
         )
         # nimbus #1654 step 1, record only: does period 0's Hold while
         # importing pay?

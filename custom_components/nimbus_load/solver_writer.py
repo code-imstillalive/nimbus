@@ -3323,6 +3323,86 @@ class _PriceBlend:
     spot_import_source: Any
 
 
+#: The last firm import price seen for the current interval, and when (UTC).
+_LAST_FIRM_IMPORT: dict[str, Any] = {"value": None, "at": None}
+#: A last firm price older than this is not used by the guard, s.
+_LAST_FIRM_MAX_AGE_S = 900.0
+#: With no quality on the price sensor, the wait treats the first this many
+#: seconds of an interval as provisional (LocalVolts' firm row: p99 36 s).
+CHARGE_START_WAIT_FALLBACK_S = 40.0
+
+
+def _cfg_flag(cfg: dict, key: str, default: bool) -> bool:
+    value = cfg.get(key)
+    return default if value is None else bool(value)
+
+
+def _charge_start_firm_price(
+    cfg: dict,
+    sensor: str,
+    value: float,
+    block_start: datetime,
+    on_aemo: bool,
+    *,
+    wall: datetime | None = None,
+) -> float:
+    """Household, 20 Dec 2026. A retailer may show its forecast for the
+    interval as the current price for its first seconds (LocalVolts: `Fcst`,
+    then the firm `Exp` 12-36 s in; in daylight the forecast ran 1-5 c
+    cheaper, so the plan started grid charges that stopped a minute later).
+
+    Returns the price period 0 uses, and sets on `cfg` what the period-0 mode
+    gate needs: `_charge_start_wait_firm` (True: no grid charge starts this
+    solve). The guard (Charge Start Firm Price Guard, default on) uses the
+    dearer of the provisional price and the last firm one, with no delay.
+    The wait (Charge Start Wait For Firm Price, default off) holds a grid
+    charge start until the price is firm, unless it is below 0; with no
+    quality on the sensor, through the first CHARGE_START_WAIT_FALLBACK_S of
+    the interval. Neither touches a charge already running (the gate only
+    weighs a change of mode), a discharge, a P2P block or a spike."""
+    cfg["_charge_start_wait_firm"] = False
+    guard = _cfg_flag(cfg, "solver_charge_start_firm_guard_enabled", True)
+    wait = _cfg_flag(cfg, "solver_charge_start_wait_firm_enabled", False)
+    if on_aemo or not (guard or wait):
+        return value
+    wall = wall or datetime.now(UTC)
+    try:
+        state = solver_shared.ha_get(sensor)
+    except Exception:  # noqa: BLE001 -- a guard must never fail a solve
+        state = None
+    firm = price_blend.current_price_firmness(state, wall)
+    if firm is True:
+        _LAST_FIRM_IMPORT.update(value=value, at=wall)
+        return value
+    provisional = firm is False or (
+        firm is None
+        and wait
+        and (wall - block_start).total_seconds() < CHARGE_START_WAIT_FALLBACK_S
+    )
+    if not provisional:
+        return value
+    out = value
+    last, at = _LAST_FIRM_IMPORT["value"], _LAST_FIRM_IMPORT["at"]
+    if (
+        guard
+        and firm is False
+        and last is not None
+        and at is not None
+        and (wall - at).total_seconds() <= _LAST_FIRM_MAX_AGE_S
+        and last > value
+    ):
+        out = last
+        solver_shared._LOGGER.debug(
+            "Nimbus charge start: provisional import price %.4f, judged on the "
+            "last firm %.4f",
+            value,
+            last,
+        )
+    if wait and value >= 0:
+        cfg["_charge_start_wait_firm"] = True
+    return out
+
+
 def _price_blend_phase(
     _prices,
     cfg,
@@ -3364,6 +3444,14 @@ def _price_blend_phase(
         _settled_export_value = price_blend.price_now(
             settled_export_sensor, fallback=spot_export[0]
         )
+    # Household, 20 Dec 2026: a grid-charge start on a provisional price.
+    _settled_import_value = _charge_start_firm_price(
+        cfg,
+        settled_import_sensor,
+        _settled_import_value,
+        _block_start,
+        price_source_on_aemo,
+    )
     for _i in range(n_settled_periods):
         spot_import_raw[_i] = _settled_import_value
         spot_export[_i] = _settled_export_value
