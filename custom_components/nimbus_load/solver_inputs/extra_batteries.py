@@ -189,9 +189,17 @@ def _solver_writer():
     return solver_writer
 
 
-def participants_charging_now_kw() -> float:
-    """What the battery participants are charging right now, kW, from each
-    one's own power sensor (a required participant field).
+#: nimbus-issues #38: room `auto` allows for the meter and a participant's
+#: own power sensor updating at different moments (a car ramping up reads
+#: ahead of the meter): 0.5 kW, or 10 % of the participant's charging.
+_METER_SLACK_KW = 0.5
+_METER_SLACK_SHARE = 0.10
+
+
+def participants_charging_now_kw(meter_kw: float | None = None) -> float:
+    """What the battery participants charging inside the whole-house meter
+    are charging right now, kW, from each one's own power sensor (a required
+    participant field).
 
     A tester, 22 Nov 2026 (0.109.0): period 0's house load is the live
     whole-house meter, and that meter already carries a car charging inside
@@ -199,6 +207,19 @@ def participants_charging_now_kw() -> float:
     planned as the participant's own battery, so the plan counted it twice,
     saw no spare solar, held the house battery and exported at -0.1c every
     minute the car charged. `build_load_arrays()` takes this off the meter.
+
+    nimbus-issues #38 (Mark's site, 21 Dec 2026): a car on a DC charger on
+    the inverter's DC side is never in the meter. Taking its 20 kW off a
+    1.7 kW meter left period 0 with no house load at all. Each participant's
+    **Charging is in the whole-house meter** setting decides:
+    - `inside`: always taken off (the 22 Nov behaviour);
+    - `outside`: never taken off;
+    - `auto` (the default, and any participant saved before the setting):
+      taken off only while what is left of `meter_kw` holds it, with
+      `_METER_SLACK_KW` or `_METER_SLACK_SHARE` of room for the two sensors
+      updating at different moments. A charge bigger than the whole meter
+      cannot be inside it. With no meter reading, `auto` takes it off, as
+      before.
 
     Charging only (a participant discharging is not taken off). An unreadable
     sensor counts as nothing, so the meter is used as before.
@@ -209,16 +230,22 @@ def participants_charging_now_kw() -> float:
         return 0.0
     try:
         from ..const import (
+            CONF_BATTERY_PARTICIPANT_CHARGER_METERING,
             CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE,
             CONF_BATTERY_PARTICIPANT_POWER_SENSOR,
             DOMAIN,
+            PARTICIPANT_CHARGER_METERING_INSIDE,
+            PARTICIPANT_CHARGER_METERING_OUTSIDE,
             SUBENTRY_TYPE_BATTERY_PARTICIPANT,
         )
     except ImportError:  # pragma: no cover - standalone/cron path
         from const import (  # type: ignore[no-redef]
+            CONF_BATTERY_PARTICIPANT_CHARGER_METERING,
             CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE,
             CONF_BATTERY_PARTICIPANT_POWER_SENSOR,
             DOMAIN,
+            PARTICIPANT_CHARGER_METERING_INSIDE,
+            PARTICIPANT_CHARGER_METERING_OUTSIDE,
             SUBENTRY_TYPE_BATTERY_PARTICIPANT,
         )
     try:
@@ -227,11 +254,15 @@ def participants_charging_now_kw() -> float:
         return 0.0
     if not entries:
         return 0.0
+    room = meter_kw if meter_kw is not None and math.isfinite(meter_kw) else None
     total = 0.0
     for subentry in entries[0].subentries.values():
         if subentry.subentry_type != SUBENTRY_TYPE_BATTERY_PARTICIPANT:
             continue
         data = subentry.data
+        metering = data.get(CONF_BATTERY_PARTICIPANT_CHARGER_METERING)
+        if metering == PARTICIPANT_CHARGER_METERING_OUTSIDE:
+            continue
         sensor = data.get(CONF_BATTERY_PARTICIPANT_POWER_SENSOR)
         if not sensor:
             continue
@@ -242,10 +273,18 @@ def participants_charging_now_kw() -> float:
             continue
         if not math.isfinite(kw):
             continue
-        charging = (
-            kw if data.get(CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE) else -kw
+        charging = max(
+            0.0,
+            kw if data.get(CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE) else -kw,
         )
-        total += max(0.0, charging)
+        if charging <= 0.0:
+            continue
+        if metering != PARTICIPANT_CHARGER_METERING_INSIDE and room is not None:
+            slack = max(_METER_SLACK_KW, _METER_SLACK_SHARE * charging)
+            if charging > room + slack:
+                continue
+            room = max(0.0, room - charging)
+        total += charging
     return total
 
 

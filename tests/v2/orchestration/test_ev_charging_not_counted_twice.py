@@ -7,6 +7,13 @@ spare solar, held the house battery, and solar was exported at -0.1c every
 minute the car charged. Period 0's house load is the meter less what the
 participants are charging now, read from each participant's own (required)
 power sensor.
+
+nimbus-issues #38 (Mark's site, 21 Dec 2026): a car on a DC charger on the
+inverter's DC side is never in the meter. Taking its 20 kW off a 1.7 kW meter
+left period 0 with no house load at all. Each participant's "Charging is in
+the whole-house meter" setting decides: Inside always takes it off, Outside
+never does, and Automatic (the default) takes it off only while the meter's
+reading holds it.
 """
 
 from __future__ import annotations
@@ -25,6 +32,8 @@ _NOW = datetime(2026, 11, 22, 2, 31, tzinfo=UTC)
 _GRID = [_NOW + timedelta(minutes=i) for i in range(N)]
 HOUSE = "sensor.whole_house"
 EV_POWER = "sensor.ev_charger_power"
+EV2_POWER = "sensor.ev2_charger_power"
+METERING = "battery_participant_charger_metering"
 
 
 def _site(monkeypatch, participants):
@@ -95,15 +104,43 @@ CAR = {
             {**CAR, "battery_participant_power_positive_is_charge": False},
             13.0,
         ),
-        # Never below zero.
-        (("5.0", "kW"), ("11.0", "kW"), CAR, 0.0),
+        # #38: an 11 kW charge cannot be inside a 5 kW meter: on Automatic
+        # the meter stands (before #38 this read 0.0).
+        (("5.0", "kW"), ("11.0", "kW"), CAR, 5.0),
+        # ... unless the owner says it is inside: never below zero.
+        (("5.0", "kW"), ("11.0", "kW"), {**CAR, METERING: "inside"}, 0.0),
+        # #38, Mark's site at 11:00: 1.67 kW house, the car 20.9 kW on the
+        # DC charger. Automatic and Outside both keep the meter.
+        (("1.668", "kW"), ("20.9", "kW"), CAR, 1.668),
+        (("1.668", "kW"), ("20.9", "kW"), {**CAR, METERING: "outside"}, 1.668),
+        # Outside, even when the meter could hold it.
+        (("13.0", "kW"), ("11.0", "kW"), {**CAR, METERING: "outside"}, 13.0),
+        # Inside and Automatic agree on the tester's minute.
+        (("13.0", "kW"), ("11.0", "kW"), {**CAR, METERING: "inside"}, 2.0),
+        (("13.0", "kW"), ("11.0", "kW"), {**CAR, METERING: "auto"}, 2.0),
+        # Automatic allows the car's sensor to read ahead of the meter while
+        # it ramps up (10 % of 11 kW = 1.1 kW of room): taken off, floored.
+        (("10.5", "kW"), ("11.0", "kW"), CAR, 0.0),
+        # ... but not further than that.
+        (("9.0", "kW"), ("11.0", "kW"), CAR, 9.0),
+        # Two cars on Automatic: one inside the meter (7 kW of a 9 kW
+        # reading), one that cannot be (the second car's 20 kW): only the
+        # first is taken off. CAR above has no saved setting, as a
+        # participant saved before #38, so it is also Automatic's default.
+        (
+            ("9.0", "kW"),
+            ("7.0", "kW"),
+            [CAR, {**CAR, "battery_participant_power_sensor": EV2_POWER}],
+            2.0,
+        ),
     ],
 )
 def test_period_zero_house_load_leaves_out_the_car_charging(
     monkeypatch, house, car, participant, expected
 ):
-    _site(monkeypatch, [participant])
-    got = _build({HOUSE: house, EV_POWER: car})
+    participants = participant if isinstance(participant, list) else [participant]
+    _site(monkeypatch, participants)
+    got = _build({HOUSE: house, EV_POWER: car, EV2_POWER: ("20.0", "kW")})
     assert got.load_kw[0] == pytest.approx(expected)
     # The meter's own reading is still published as it is.
     assert got.live_load_kw == pytest.approx(float(house[0]))
