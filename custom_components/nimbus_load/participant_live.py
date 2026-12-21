@@ -60,16 +60,33 @@ def number_entity_id(title: str) -> str:
     return f"number.nimbus_{slug(title)}_{NUMBER_SUFFIX}"
 
 
+#: On "Report as: Automatic", any of these set makes a participant a car
+#: (purcell-lab nimbus-issues#36, Mark's site 21 Dec 2026: both cars on
+#: Automatic, their departure in the live entities rather than the wizard,
+#: so they got no start cost or charger minimum). A trip calendar, a charger
+#: session entity or a "this car is on the charger" entity only describe a car.
+#: Not the availability entity: a stationary battery can have one too (an
+#: online sensor), Mark Purcell's review, 21 Dec 2026.
+CAR_KEYS = (
+    "battery_participant_trip_calendar_entity",
+    "battery_participant_session_entity",
+    "battery_participant_charger_car_entity",
+    "battery_participant_second_charger_car_entity",
+)
+
+
 def is_car(data: dict) -> bool:
-    """A car: set as a vehicle, or on automatic with a departure hour or a
-    trip calendar (sensor.py's own rule for what flex telemetry reports)."""
+    """A car: set as a vehicle, or on Automatic with a wizard departure hour
+    or any of `CAR_KEYS` set. Report as Stationary wins either way. The one
+    rule for the start cost, the charger minimum and flex telemetry
+    (sensor.py)."""
     kind = data.get("battery_participant_asset_kind") or "auto"
     if kind == "vehicle":
         return True
     if kind == "stationary":
         return False
-    return data.get(DEPARTURE_KEY) is not None or bool(
-        data.get("battery_participant_trip_calendar_entity")
+    return data.get(DEPARTURE_KEY) is not None or any(
+        bool(data.get(key)) for key in CAR_KEYS
     )
 
 
