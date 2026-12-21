@@ -184,14 +184,42 @@ def price_now(entity_id: str, fallback: float = 0.0, *, quiet: bool = False) -> 
 _PROVISIONAL_QUALITIES = frozenset({"fcst", "forecast", "estimate"})
 
 
+def _estimate_firmness(attrs: dict | None, now: datetime) -> bool | None:
+    """Purcell-lab nimbus-issues#37 (Mark's recorder, 21 Dec 2026): Amber
+    Express marks a provisional price with a boolean `estimate` on the state,
+    beside its interval's `start_time` / `end_time`. At hh:mm:59 it moves to
+    the next interval with `estimate: true`, still carrying the previous
+    interval's firm price; the firm price arrives 15-26 s in with
+    `estimate: false`. None when the state has no boolean `estimate` or its
+    times can't be read, so the LocalVolts row logic decides."""
+    if not isinstance(attrs, dict) or not isinstance(attrs.get("estimate"), bool):
+        return None
+    try:
+        end = datetime.fromisoformat(str(attrs["end_time"]))
+        if end <= now:
+            return False  # the interval is over: a stale state
+        if attrs["estimate"]:
+            return False
+        start = datetime.fromisoformat(str(attrs["start_time"]))
+        if start <= now:
+            return True
+    except (KeyError, TypeError, ValueError):
+        return None
+    return None
+
+
 def current_price_firmness(state: dict | None, now: datetime) -> bool | None:
     """Household, 20 Dec 2026: whether a price sensor's current state is the
     retailer's firm price for the interval containing `now` (True), still its
     forecast (False: a row of forecast quality, or a row for an interval
     already over), or unknown (None: the sensor publishes no per-interval
     quality). Reads the sensor's own `detailedForecast` rows (LocalVolts v2
-    shape: `intervalEnd`, `intervalDuration` in minutes, `quality`)."""
+    shape: `intervalEnd`, `intervalDuration` in minutes, `quality`), or, first,
+    Amber Express's state attributes (`_estimate_firmness()`)."""
     attrs = (state or {}).get("attributes") if isinstance(state, dict) else None
+    amber = _estimate_firmness(attrs, now)
+    if amber is not None:
+        return amber
     rows = (attrs or {}).get("detailedForecast")
     if not isinstance(rows, list) or not rows:
         return None

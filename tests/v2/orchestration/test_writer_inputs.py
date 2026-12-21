@@ -15,7 +15,7 @@ import dataclasses
 import importlib
 import json
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import numpy as np
 import pytest
@@ -248,6 +248,25 @@ def test_instant_readings_edge_shapes(ha, monkeypatch):
     assert firm(lv("Fcst"), wall) is False
     assert firm(lv("Exp", end=block), wall) is False  # last interval's row
     assert firm({"state": "0.05", "attributes": {}}, wall) is None
+    # Amber Express (purcell-lab nimbus-issues#37, Mark's recorder 21 Dec): a
+    # boolean `estimate` on the state beside `start_time` / `end_time`.
+    aest = timezone(timedelta(hours=10))
+
+    def amber(estimate, start, end):
+        at = {"start_time": start.isoformat(), "end_time": end.isoformat()}
+        return {"state": "0.0782", "attributes": {"estimate": estimate, **at}}
+
+    t1130 = datetime(2026, 12, 21, 11, 30, tzinfo=aest)
+    t1135 = t1130 + timedelta(minutes=5)
+    t1140 = t1135 + timedelta(minutes=5)
+    assert firm(amber(True, t1130, t1135), t1130 + timedelta(seconds=5)) is False
+    assert firm(amber(False, t1130, t1135), t1130 + timedelta(seconds=16)) is True
+    # Moved to the next interval one second early, still an estimate.
+    assert firm(amber(True, t1135, t1140), t1135 - timedelta(seconds=1)) is False
+    # Firm, but the interval is over and no update came yet: stale.
+    assert firm(amber(False, t1130, t1135), t1135 + timedelta(seconds=10)) is False
+    # No `estimate`: the LocalVolts rows decide, as before.
+    assert firm(lv("Fcst"), wall) is False
     with monkeypatch.context() as mp:
         mp.setitem(sw._LAST_FIRM_IMPORT, "value", None)
         cfg = {}
@@ -280,6 +299,17 @@ def test_instant_readings_edge_shapes(ha, monkeypatch):
         assert run(0.05, lv("Fcst")) == 0.05 and not cfg["_charge_start_wait_firm"]
         aemo = sw._charge_start_firm_price({}, lv("Fcst"), 0.05, block, True, wall=wall)
         assert aemo == 0.05
+        # Amber with the wait on: wait while `estimate` is true, start once
+        # it turns false (15-26 s in), not after a fixed 40 s.
+        mp.setitem(sw._LAST_FIRM_IMPORT, "value", None)
+        cfg = {"solver_charge_start_wait_firm_enabled": True}
+        at5, at16 = t1130 + timedelta(seconds=5), t1130 + timedelta(seconds=16)
+        state = amber(True, t1130, t1135)
+        assert sw._charge_start_firm_price(cfg, state, 0.0782, t1130, False, wall=at5)
+        assert cfg["_charge_start_wait_firm"] is True
+        state = amber(False, t1130, t1135)
+        assert sw._charge_start_firm_price(cfg, state, 0.0528, t1130, False, wall=at16)
+        assert cfg["_charge_start_wait_firm"] is False
 
 
 # --- generic price forecasts --------------------------------------------------

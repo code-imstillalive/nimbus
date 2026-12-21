@@ -8,6 +8,10 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **Charge Start Wait For Firm Price works on Amber Express.** Amber marks a provisional price with `estimate: true` on the price sensor (beside `start_time` / `end_time`); the firm price arrives 15 to 26 s into the interval with `estimate: false`. Nimbus now reads that, so with the wait switched on a grid charge starts as soon as Amber's price is firm instead of after a fixed 40 s, and a stale state from an interval already over counts as provisional. The guard changes nothing on Amber: its provisional price is the last firm price carried over (Mark Purcell's recorder, 25 intervals, 21 Dec; purcell-lab nimbus-issues#37). LocalVolts is read as before.
+- Install shapes (#2394): Amber Express installs (Mark Purcell's install) see the wait end on Amber's own flag. LocalVolts installs (the reference household, the test box): unchanged. Unseen live on an Amber install yet.
+- Internal: tests 1020 -> 1020 (named parts in the existing firm-price test).
+
 ## [0.144.0] - 2026-12-21
 
 **A grid charge no longer starts on a price that is only the retailer's forecast.**
