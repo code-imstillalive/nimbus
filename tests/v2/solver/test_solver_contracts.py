@@ -417,7 +417,9 @@ def test_a_proved_outcome_keeps_its_own_name():
     # test_a_chargers_starts_are_counted_for_the_next_hours_only (13 Dec
     # 2026): a binary for every period of a two-day plan took a one-car
     # solve from 0.1 s to 6-8 s. Periods starting within 6 hours get one;
-    # later charging shares one plain variable.
+    # later charging shares one more binary (21 Dec 2026: as a plain
+    # variable its cost grew with the late rate, so tomorrow's charge was
+    # planned as a thin trickle instead of full speed from spare solar).
     hours = np.array([1 / 60] * 30 + [5 / 60] * 66 + [0.5] * 104)
     p = LPProblem()
     names = [
@@ -430,10 +432,56 @@ def test_a_proved_outcome_keeps_its_own_name():
     starts_h = np.cumsum(hours) - hours
     counted = int((starts_h < network.CHARGE_START_HORIZON_H - 1e-6).sum())
     binaries = [v for v, b in zip(p._var_index, p._binary, strict=True) if b]
-    assert len(binaries) == counted == 96
-    assert binaries[-1] == f"charge_on_car_{counted - 1}"
-    assert "charge_on_car_late" in p._var_index
-    assert "charge_on_car_late" not in binaries
+    assert len(binaries) == counted + 1 == 97
+    assert binaries[-2] == f"charge_on_car_{counted - 1}"
+    assert binaries[-1] == "charge_on_car_late"
+    # ... and its rate is free: a tester's car needing 20 kWh by 14:00
+    # tomorrow, with 9 kW of spare solar from 07:00, charges from the sun
+    # at full speed for 2.5 h, as with no start cost; before (the cost in
+    # proportion to the late peak) it was planned at 2.8 kW for 7.5 h.
+    plan_h = np.array([1 / 60] * 30 + [5 / 60] * 66 + [0.5] * 60)
+    start_h = np.cumsum(plan_h) - plan_h
+    clock = (19.5 + start_h) % 24
+    sun = np.where((start_h > 10) & (clock >= 7) & (clock < 17), 9.0, 0.0)
+    m = len(plan_h)
+
+    def tomorrow(cost):
+        plan = network.build_plan(
+            periods=PeriodGrid(plan_h),
+            grid=GridConfig(
+                import_price=np.full(m, 0.30),
+                export_price=np.full(m, 0.06),
+                import_limit_kw=40.0,
+                export_limit_kw=40.0,
+            ),
+            batteries=[
+                _battery(max_charge_kw=0.0, max_discharge_kw=0.0),
+                _battery(
+                    name="car",
+                    capacity_kwh=60.0,
+                    initial_soc_kwh=20.0,
+                    min_soc_kwh=0.0,
+                    max_soc_kwh=60.0,
+                    max_charge_kw=11.0,
+                    max_discharge_kw=0.0,
+                    salvage_value=0.0,
+                    must_have_soc_by_period_index=int(np.searchsorted(start_h, 18.5)),
+                    must_have_soc_kwh=40.0,
+                    charge_start_cost=cost,
+                    charge_min_kw=4.1 if cost else 0.0,
+                ),
+            ],
+            solar=SolarConfig(forecast_kw=sun + 1.0),
+            loads=[LoadConfig(name="load", forecast_kw=np.full(m, 1.0))],
+        )
+        car = next(b for b in plan.batteries if b.name == "car")
+        return np.asarray(car.charge_kw, dtype=float)
+
+    free, costed = tomorrow(0.0), tomorrow(0.10)
+    assert costed.max() == pytest.approx(9.0, abs=0.05)
+    assert float((plan_h * (costed > 0.05)).sum()) == pytest.approx(
+        float((plan_h * (free > 0.05)).sum())
+    )
     assert f"charge_on_car_{counted}" not in p._var_index
     # No cost, or a battery that can never charge: nothing is added.
     for cost, ub in ((0.0, 7.0), (0.10, 0.0)):
