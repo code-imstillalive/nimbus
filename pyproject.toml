@@ -194,6 +194,11 @@ dev = [
     # real, importable directory so StaticPathConfig registration
     # (a route registration, not a file existence check) succeeds.
     "home-assistant-frontend",
+    # 21 Dec 2026: a newer habluetooth drops `habluetooth.util.recover_adapter`,
+    # which HA 2026.8.3's bluetooth test fixtures patch, so every real-HA test
+    # errored at setup on three PRs at once. 6.26.5 is the version HA 2026.8.3
+    # itself pins. Move it with the pytest-homeassistant-custom-component pin.
+    "habluetooth==6.26.5",
 ]
 
 [project.urls]
