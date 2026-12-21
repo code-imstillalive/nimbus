@@ -170,23 +170,19 @@ def test_a_setting_still_restoring_or_unreadable_is_unresolved(monkeypatch, capl
         )
 
     subs = {
-        "s1": participant("Car", **{sm.CONF_BATTERY_PARTICIPANT_DEPARTURE_HOUR: 0}),
+        "s1": participant("Car", battery_participant_departure_hour=0),
         "s2": participant(
-            "Van", **{sm.CONF_BATTERY_PARTICIPANT_TRIP_CALENDAR_ENTITY: "calendar.van"}
+            "Van", battery_participant_trip_calendar_entity="calendar.van"
         ),
         "s3": participant("Shed battery", battery_participant_kwh_per_100km=18.0),
         "s4": SimpleNamespace(subentry_type=sm.SUBENTRY_TYPE_LOAD, data={}),
         # Mark's "do both": "Report as" overrides the default either way.
         "s5": participant(
             "House battery with a deadline",
-            **{
-                sm.CONF_BATTERY_PARTICIPANT_DEPARTURE_HOUR: 17,
-                sm.CONF_BATTERY_PARTICIPANT_ASSET_KIND: "stationary",
-            },
+            battery_participant_departure_hour=17,
+            battery_participant_asset_kind="stationary",
         ),
-        "s6": participant(
-            "Bike", **{sm.CONF_BATTERY_PARTICIPANT_ASSET_KIND: "vehicle"}
-        ),
+        "s6": participant("Bike", battery_participant_asset_kind="vehicle"),
     }
     with monkeypatch.context() as mp:
         attrs = _sensor(mp, _numbers(), subentries=subs).extra_state_attributes
