@@ -184,14 +184,72 @@ def price_now(entity_id: str, fallback: float = 0.0, *, quiet: bool = False) -> 
 _PROVISIONAL_QUALITIES = frozenset({"fcst", "forecast", "estimate"})
 
 
+def price_state_intervals_old(state: dict | None, block_start: datetime) -> int:
+    """How many whole intervals before `block_start` the price state's own
+    interval ended (0 when current or unknown): Amber's `end_time`, or a
+    LocalVolts first row's `intervalEnd`. purcell-lab nimbus#43: a state more
+    than one interval old is a stuck feed."""
+    attrs = (state or {}).get("attributes") if isinstance(state, dict) else None
+    if not isinstance(attrs, dict):
+        return 0
+    end_text = attrs.get("end_time")
+    minutes = 5.0
+    if end_text is None:
+        rows = attrs.get("detailedForecast")
+        row = rows[0] if isinstance(rows, list) and rows else None
+        if not isinstance(row, dict):
+            return 0
+        end_text = row.get("intervalEnd")
+        try:
+            minutes = float(row.get("intervalDuration") or 5)
+        except (TypeError, ValueError):
+            minutes = 5.0
+    try:
+        end = datetime.fromisoformat(str(end_text))
+        behind = (block_start - end).total_seconds()
+    except (TypeError, ValueError):
+        return 0
+    if behind <= 0 or minutes <= 0:
+        return 0
+    return int(behind // (minutes * 60)) + 1
+
+
+def _estimate_firmness(attrs: dict | None, now: datetime) -> bool | None:
+    """Purcell-lab nimbus-issues#37 (Mark's recorder, 21 Dec 2026): Amber
+    Express marks a provisional price with a boolean `estimate` on the state,
+    beside its interval's `start_time` / `end_time`. At hh:mm:59 it moves to
+    the next interval with `estimate: true`, still carrying the previous
+    interval's firm price; the firm price arrives 15-26 s in with
+    `estimate: false`. None when the state has no boolean `estimate` or its
+    times can't be read, so the LocalVolts row logic decides."""
+    if not isinstance(attrs, dict) or not isinstance(attrs.get("estimate"), bool):
+        return None
+    try:
+        end = datetime.fromisoformat(str(attrs["end_time"]))
+        if end <= now:
+            return False  # the interval is over: a stale state
+        if attrs["estimate"]:
+            return False
+        start = datetime.fromisoformat(str(attrs["start_time"]))
+        if start <= now:
+            return True
+    except (KeyError, TypeError, ValueError):
+        return None
+    return None
+
+
 def current_price_firmness(state: dict | None, now: datetime) -> bool | None:
     """Household, 20 Dec 2026: whether a price sensor's current state is the
     retailer's firm price for the interval containing `now` (True), still its
     forecast (False: a row of forecast quality, or a row for an interval
     already over), or unknown (None: the sensor publishes no per-interval
     quality). Reads the sensor's own `detailedForecast` rows (LocalVolts v2
-    shape: `intervalEnd`, `intervalDuration` in minutes, `quality`)."""
+    shape: `intervalEnd`, `intervalDuration` in minutes, `quality`), or, first,
+    Amber Express's state attributes (`_estimate_firmness()`)."""
     attrs = (state or {}).get("attributes") if isinstance(state, dict) else None
+    amber = _estimate_firmness(attrs, now)
+    if amber is not None:
+        return amber
     rows = (attrs or {}).get("detailedForecast")
     if not isinstance(rows, list) or not rows:
         return None
