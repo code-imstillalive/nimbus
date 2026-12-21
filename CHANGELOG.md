@@ -8,7 +8,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
-- **A car on "Report as: Automatic" is a car without a wizard departure hour.** On Automatic, a participant with a plug-in (availability) entity, a charger session entity or a charger-car entity now counts as a car, as well as one with a departure hour or a trip calendar. So it gets 0.142.0's charger start cost and charger minimum, and flex telemetry reports it as a vehicle. Mark Purcell's two cars, on Automatic with their departure in the live entities, had neither (purcell-lab nimbus-issues#36). Report as: Stationary still wins. One rule now serves the plan and flex telemetry (`participant_live.is_car()`).
+- **A car on "Report as: Automatic" is a car without a wizard departure hour.** On Automatic, a participant with a charger session entity or a charger-car entity now counts as a car (an availability entity alone does not: a stationary battery can have one), as well as one with a departure hour or a trip calendar. So it gets 0.142.0's charger start cost and charger minimum, and flex telemetry reports it as a vehicle. Mark Purcell's two cars, on Automatic with their departure in the live entities, had neither (purcell-lab nimbus-issues#36). Report as: Stationary still wins. One rule now serves the plan and flex telemetry (`participant_live.is_car()`).
 - Install shapes (#2394): Mark Purcell's install (cars on Automatic) changes; the reference household and the test box have no car participants on Automatic. Unseen live.
 - Internal: tests 1020 -> 1020 (named parts in an existing test).
 

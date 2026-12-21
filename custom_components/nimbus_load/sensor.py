@@ -273,8 +273,8 @@ from .power_units import power_to_kw
 def _is_vehicle(data: dict) -> bool:
     """#2140 (Mark Purcell: "do both"): a participant's explicit "Report as"
     wins either way; on `auto` it is a vehicle when a departure hour or a
-    trip calendar is set (purcell-lab nimbus-issues#36: or a plug-in,
-    session or charger-car entity). One rule, participant_live.is_car()."""
+    trip calendar is set (purcell-lab nimbus-issues#36: or a session or
+    charger-car entity). One rule, participant_live.is_car()."""
     return participant_live.is_car(data)
 
 

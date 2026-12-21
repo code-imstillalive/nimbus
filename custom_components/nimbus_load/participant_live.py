@@ -63,12 +63,12 @@ def number_entity_id(title: str) -> str:
 #: On "Report as: Automatic", any of these set makes a participant a car
 #: (purcell-lab nimbus-issues#36, Mark's site 21 Dec 2026: both cars on
 #: Automatic, their departure in the live entities rather than the wizard,
-#: so they got no start cost or charger minimum). A trip calendar, a plug-in
-#: (availability) entity, a charger session entity or a "this car is on the
-#: charger" entity only describe a car.
+#: so they got no start cost or charger minimum). A trip calendar, a charger
+#: session entity or a "this car is on the charger" entity only describe a car.
+#: Not the availability entity: a stationary battery can have one too (an
+#: online sensor), Mark Purcell's review, 21 Dec 2026.
 CAR_KEYS = (
     "battery_participant_trip_calendar_entity",
-    "battery_participant_available_entity",
     "battery_participant_session_entity",
     "battery_participant_charger_car_entity",
     "battery_participant_second_charger_car_entity",
