@@ -8,6 +8,15 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **Period 0's house load no longer reads 0 while a car charges outside the whole-house meter** (purcell-lab/nimbus-issues #38). Since 0.109.0 (22 Nov 2026) period 0 took every Battery Participant's live charging off the whole-house meter, for a car charging inside the house. A car on a DC charger on the inverter's DC side is never in that meter. On Mark Purcell's site on 21 Dec 2026, a 20.9 kW charge taken off a 1.67 kW meter left the plan's current period with no house load, so it planned 1.7 to 4 kW too little import while a car charged. A new optional participant setting, **Charging is in the whole-house meter**, decides:
+  - *Automatic* (the default, and every participant saved before it): taken off only while the meter reads at least that much, with 0.5 kW or 10 % of room;
+  - *Inside*: always taken off (the 0.109.0 behaviour);
+  - *Outside*: never taken off.
+  The tester's case (13.0 kW meter with the car's 11 kW in it) reads 2.0 kW as before.
+- Internal: nine cases added to the parametrised test in `tests/v2/orchestration/test_ev_charging_not_counted_twice.py`, which also changes one existing case (5.0 kW meter, 11 kW car: 0.0 before, 5.0 now on Automatic). 6 of the 15 fail against 0.144.0's code.
+- Install shapes (#2394): installs with a Battery Participant and a Whole-house cross-check sensor. Mark Purcell's install (two cars on a DC-coupled charger): period 0 keeps the meter. The tester's AC charger inside the meter: unchanged. Unseen live: not yet installed on devhub or any site.
+- Consumer check: one new optional participant setting (`battery_participant_charger_metering`, default `auto`); no entity id, name or other setting changes. A participant on Automatic whose charge is bigger than the meter's reading (plus room) is no longer taken off period 0's house load.
+
 ## [0.144.0] - 2026-12-21
 
 **A grid charge no longer starts on a price that is only the retailer's forecast.**
