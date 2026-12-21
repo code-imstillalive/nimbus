@@ -3330,6 +3330,12 @@ _LAST_FIRM_MAX_AGE_S = 900.0
 #: With no quality on the price sensor, the wait treats the first this many
 #: seconds of an interval as provisional (LocalVolts' firm row: p99 36 s).
 CHARGE_START_WAIT_FALLBACK_S = 40.0
+# Mark Purcell's review (purcell-lab nimbus#43, 21 Dec 2026): the wait for a
+# firm price never runs longer than this into an interval, and not at all on
+# a price state more than one interval old: a stuck feed (an outage, or
+# `estimate` left true) must not block every grid charge. The guard's price
+# still applies.
+CHARGE_START_WAIT_MAX_S = 90.0
 
 
 def _cfg_flag(cfg: dict, key: str, default: bool) -> bool:
@@ -3372,10 +3378,12 @@ def _charge_start_firm_price(
     if value < 0:
         return value
     out = _guarded_price(value, wall) if guard and firm is False else value
-    if wait and (
-        firm is False
-        or (wall - block_start).total_seconds() < CHARGE_START_WAIT_FALLBACK_S
-    ):
+    into = (wall - block_start).total_seconds()
+    stuck = firm is False and (
+        into > CHARGE_START_WAIT_MAX_S
+        or price_blend.price_state_intervals_old(state, block_start) > 1
+    )
+    if wait and not stuck and (firm is False or into < CHARGE_START_WAIT_FALLBACK_S):
         cfg["_charge_start_wait_firm"] = True
     return out
 

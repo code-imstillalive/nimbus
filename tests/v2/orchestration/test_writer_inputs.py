@@ -310,6 +310,18 @@ def test_instant_readings_edge_shapes(ha, monkeypatch):
         state = amber(False, t1130, t1135)
         assert sw._charge_start_firm_price(cfg, state, 0.0528, t1130, False, wall=at16)
         assert cfg["_charge_start_wait_firm"] is False
+        # Mark's review (purcell-lab nimbus#43): never wait on a stuck feed.
+        # Still an estimate 120 s in: no wait, the guard's price is used.
+        mp.setitem(sw._LAST_FIRM_IMPORT, "value", 0.09)
+        mp.setitem(sw._LAST_FIRM_IMPORT, "at", t1130)
+        state = amber(True, t1130, t1135)
+        at120 = t1130 + timedelta(seconds=120)
+        got = sw._charge_start_firm_price(cfg, state, 0.0782, t1130, False, wall=at120)
+        assert got == 0.09 and cfg["_charge_start_wait_firm"] is False
+        # A firm state whose interval ended 10 minutes ago: no wait.
+        old = amber(False, t1130 - timedelta(minutes=15), t1130 - timedelta(minutes=10))
+        sw._charge_start_firm_price(cfg, old, 0.0528, t1130, False, wall=at5)
+        assert cfg["_charge_start_wait_firm"] is False
 
 
 # --- generic price forecasts --------------------------------------------------

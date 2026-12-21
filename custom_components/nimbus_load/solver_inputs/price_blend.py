@@ -184,6 +184,36 @@ def price_now(entity_id: str, fallback: float = 0.0, *, quiet: bool = False) -> 
 _PROVISIONAL_QUALITIES = frozenset({"fcst", "forecast", "estimate"})
 
 
+def price_state_intervals_old(state: dict | None, block_start: datetime) -> int:
+    """How many whole intervals before `block_start` the price state's own
+    interval ended (0 when current or unknown): Amber's `end_time`, or a
+    LocalVolts first row's `intervalEnd`. purcell-lab nimbus#43: a state more
+    than one interval old is a stuck feed."""
+    attrs = (state or {}).get("attributes") if isinstance(state, dict) else None
+    if not isinstance(attrs, dict):
+        return 0
+    end_text = attrs.get("end_time")
+    minutes = 5.0
+    if end_text is None:
+        rows = attrs.get("detailedForecast")
+        row = rows[0] if isinstance(rows, list) and rows else None
+        if not isinstance(row, dict):
+            return 0
+        end_text = row.get("intervalEnd")
+        try:
+            minutes = float(row.get("intervalDuration") or 5)
+        except (TypeError, ValueError):
+            minutes = 5.0
+    try:
+        end = datetime.fromisoformat(str(end_text))
+        behind = (block_start - end).total_seconds()
+    except (TypeError, ValueError):
+        return 0
+    if behind <= 0 or minutes <= 0:
+        return 0
+    return int(behind // (minutes * 60)) + 1
+
+
 def _estimate_firmness(attrs: dict | None, now: datetime) -> bool | None:
     """Purcell-lab nimbus-issues#37 (Mark's recorder, 21 Dec 2026): Amber
     Express marks a provisional price with a boolean `estimate` on the state,
