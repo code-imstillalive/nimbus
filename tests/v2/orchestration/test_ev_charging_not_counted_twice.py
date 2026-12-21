@@ -123,6 +123,10 @@ CAR = {
         (("10.5", "kW"), ("11.0", "kW"), CAR, 0.0),
         # ... but not further than that.
         (("9.0", "kW"), ("11.0", "kW"), CAR, 9.0),
+        # Automatic's known limit (Mark Purcell's review, 21 Dec 2026): a
+        # small DC charge that fits under the meter is still taken off;
+        # Outside is the setting for such a site.
+        (("2.0", "kW"), ("1.4", "kW"), CAR, 0.6),
         # Two cars on Automatic: one inside the meter (7 kW of a 9 kW
         # reading), one that cannot be (the second car's 20 kW): only the
         # first is taken off. CAR above has no saved setting, as a
