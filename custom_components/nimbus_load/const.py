@@ -497,6 +497,20 @@ PARTICIPANT_ASSET_KIND_AUTO: Final = "auto"
 PARTICIPANT_ASSET_KIND_VEHICLE: Final = "vehicle"
 PARTICIPANT_ASSET_KIND_STATIONARY: Final = "stationary"
 
+# nimbus-issues #38 (Mark's site, 21 Dec 2026): whether this participant's
+# charging is inside the live whole-house meter, so period 0's house load
+# takes it off (the 22 Nov 2026 tester fix) or not. `auto` (the default)
+# takes it off only while the meter reads at least that much: a car charging
+# at 20 kW on a DC charger on the inverter's DC side cannot be inside a meter
+# that reads 1.7 kW. `inside` always takes it off (the 22 Nov behaviour);
+# `outside` never does, for a charger the meter never sees.
+CONF_BATTERY_PARTICIPANT_CHARGER_METERING: Final = (
+    "battery_participant_charger_metering"
+)
+PARTICIPANT_CHARGER_METERING_AUTO: Final = "auto"
+PARTICIPANT_CHARGER_METERING_INSIDE: Final = "inside"
+PARTICIPANT_CHARGER_METERING_OUTSIDE: Final = "outside"
+
 # #563 item 3 (2026-09-08): the shared-charger power constraint, the
 # other half deferred out of #566. An optional free-text group name --
 # two or more Battery Participant subentries sharing the SAME non-empty
