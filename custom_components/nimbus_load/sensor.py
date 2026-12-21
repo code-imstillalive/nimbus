@@ -58,6 +58,7 @@ from . import (
     known_sources,
     load_run_state,
     nem_region,
+    participant_live,
     sensor_battery_soc,
     sensor_discovery,
     sensor_flattened,
@@ -84,15 +85,12 @@ from .const import (
     ATTR_VALIDATION_MASE,
     ATTR_VALIDATION_RECURSIVE_MAE,
     ATTR_VALIDATION_RECURSIVE_MAE_BY_HORIZON,
-    CONF_BATTERY_PARTICIPANT_ASSET_KIND,
     CONF_BATTERY_PARTICIPANT_CAPACITY_KWH,
-    CONF_BATTERY_PARTICIPANT_DEPARTURE_HOUR,
     CONF_BATTERY_PARTICIPANT_NAME,
     CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE,
     CONF_BATTERY_PARTICIPANT_POWER_SENSOR,
     CONF_BATTERY_PARTICIPANT_SHARED_CHARGER_GROUP,
     CONF_BATTERY_PARTICIPANT_SOC_SENSOR,
-    CONF_BATTERY_PARTICIPANT_TRIP_CALENDAR_ENTITY,
     CONF_BATTERY_SENSOR,
     CONF_BATTERY_TOWER_POWER_SOURCE,
     CONF_BATTERY_TOWER_SOC_SENSOR,
@@ -256,9 +254,6 @@ from .const import (
     CONF_SWITCHBOARD_SOLAR_ENERGY_DAILY_SENSOR,
     DEFAULT_SOLVER_GRID_METER_POSITIVE_IS_IMPORT,
     DOMAIN,
-    PARTICIPANT_ASSET_KIND_AUTO,
-    PARTICIPANT_ASSET_KIND_STATIONARY,
-    PARTICIPANT_ASSET_KIND_VEHICLE,
     SIGNAL_ROLE_HUMIDITY,
     SIGNAL_ROLE_OTHER,
     SIGNAL_ROLE_TEMPERATURE,
@@ -278,15 +273,9 @@ from .power_units import power_to_kw
 def _is_vehicle(data: dict) -> bool:
     """#2140 (Mark Purcell: "do both"): a participant's explicit "Report as"
     wins either way; on `auto` it is a vehicle when a departure hour or a
-    trip calendar is set."""
-    kind = data.get(CONF_BATTERY_PARTICIPANT_ASSET_KIND) or PARTICIPANT_ASSET_KIND_AUTO
-    if kind == PARTICIPANT_ASSET_KIND_VEHICLE:
-        return True
-    if kind == PARTICIPANT_ASSET_KIND_STATIONARY:
-        return False
-    return data.get(CONF_BATTERY_PARTICIPANT_DEPARTURE_HOUR) is not None or bool(
-        data.get(CONF_BATTERY_PARTICIPANT_TRIP_CALENDAR_ENTITY)
-    )
+    trip calendar is set (purcell-lab nimbus-issues#36: or a plug-in,
+    session or charger-car entity). One rule, participant_live.is_car()."""
+    return participant_live.is_car(data)
 
 
 # All real fields a topology-metadata subentry can carry, keyed by its

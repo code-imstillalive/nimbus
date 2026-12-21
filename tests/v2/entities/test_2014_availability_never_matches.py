@@ -185,6 +185,14 @@ def test_which_entities_are_checked():
     assert pl.is_car({"battery_participant_asset_kind": "vehicle"})
     assert not pl.is_car({"battery_participant_asset_kind": "stationary"})
     assert pl.is_car({pl.DEPARTURE_KEY: 7.0}) and not pl.is_car({})
+    # purcell-lab nimbus-issues#36: on Automatic a plug-in, session or
+    # charger-car entity makes it a car; Report as Stationary still wins.
+    plugged = {"battery_participant_available_entity": "binary_sensor.plugged"}
+    assert pl.is_car(plugged)
+    assert pl.is_car({"battery_participant_session_entity": "switch.charge"})
+    assert pl.is_car({"battery_participant_charger_car_entity": "binary_sensor.me"})
+    assert not pl.is_car({**plugged, "battery_participant_asset_kind": "stationary"})
+    assert not pl.is_car({"battery_participant_soc_sensor": "sensor.soc"})
 
 
 # --- the Repair ---------------------------------------------------------------

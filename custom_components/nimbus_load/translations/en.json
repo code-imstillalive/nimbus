@@ -756,7 +756,7 @@
             "battery_participant_trip_calendar_entity": "A calendar whose events describe this vehicle's trips. Put the distance in the event title or description (e.g. \"Trip to Brisbane 120 km\" or \"30 mi\") and Nimbus will make sure the pack holds that much energy before the event starts. An event with no distance is ignored. Leave blank to use the fixed Departure hour above instead.",
             "battery_participant_kwh_per_100km": "How much this vehicle uses per 100 km, for turning a trip's distance into kWh. The default suits most passenger EVs; only change it if you know your own figure.",
             "battery_participant_odometer_entity": "Optional. If a trip is already under way, this lets Nimbus require only the charge for the distance still to go. Without it the full trip is required, which errs towards a fuller pack.",
-            "battery_participant_asset_kind": "What Nimbus's flex telemetry reports this battery as. Automatic: a vehicle when a Departure hour or a Trip calendar is set, otherwise a stationary battery. Choose Vehicle or Stationary battery to override that.",
+            "battery_participant_asset_kind": "Whether this battery is a car. A car gets the charger start cost and charger minimum, and flex telemetry reports it as a vehicle. Automatic: a car when a Departure hour, a Trip calendar, a plug-in (availability) entity, a charger session entity or a charger-car entity is set, otherwise a stationary battery. Choose Vehicle or Stationary battery to override that.",
             "battery_participant_away_hours": "While this participant is not available (not plugged in, or plugged in with its session off), the plan leaves it alone for this long, then counts on it again. The time is measured from each solve, so it keeps moving out until the car is really back. Leave blank for 1 hour.",
             "battery_participant_return_by_entity": "An input_datetime helper or timestamp sensor holding when the car is expected back. While it is not plugged in, the plan counts on it from this time if that is later than the away hours. A time in the past, an empty value, or the car being plugged in means it has no effect.",
             "battery_participant_charge_power_forecast_entity": "An entity whose forecast attribute says how much this battery can charge in each period, in kW or W (for example a template that reads 25 while the car is on a DC charger, 11.52 on an AC one and 0 on neither, with a forecast of the hours ahead). Each period's charge limit comes from it, under Max charge power above. With no forecast, its reading now holds for every period. A sensor, input_number or number.",
@@ -799,7 +799,7 @@
     },
     "battery_participant_asset_kind": {
       "options": {
-        "auto": "Automatic (from departure settings)",
+        "auto": "Automatic (from departure, plug-in and charger settings)",
         "vehicle": "Vehicle",
         "stationary": "Stationary battery"
       }
