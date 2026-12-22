@@ -973,6 +973,12 @@ class BatteryConfig:
     # car a few minutes from full can still be topped up (see
     # network._add_charge_start_cost). 0: any amount above a trickle.
     charge_min_kw: float = 0.0
+    # What a car draws at the wall while it is awake to charge (kW), on top
+    # of the charge itself (purcell-lab nimbus-issues #42): load in the
+    # power balance while charging, so a slow charge costs what it really
+    # does. 0 (the default, and anything not a car) adds nothing; leave it
+    # at 0 when the charging efficiency was measured from wall to battery.
+    charge_awake_kw: float = 0.0
     shared_charger_group: str | None = None
     shared_charger_max_kw: float | None = None
 

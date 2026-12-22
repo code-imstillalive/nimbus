@@ -40,6 +40,13 @@ MIN_CHARGE_SUFFIX = "charger_minimum_kw"
 #: A car charger's least charge: 6 A on one phase. A three-phase charger's
 #: is about 4.1 kW, which is why each car has its own setting.
 DEFAULT_CAR_MIN_CHARGE_KW = 1.4
+AWAKE_KEY = "battery_participant_charge_awake_kw"
+AWAKE_SUFFIX = "car_awake_draw_kw"
+#: What a car draws at the wall while it is awake to charge, on top of the
+#: charge (purcell-lab nimbus-issues #42). 0 (off) until the household sets
+#: it: a car whose charging efficiency was measured wall to battery already
+#: counts it.
+DEFAULT_CAR_AWAKE_KW = 0.0
 
 #: Before anything is set: 07:00, and no deadline.
 DEFAULT_DEPARTURE_HOURS = 7.0
@@ -131,6 +138,18 @@ def min_charge_kw(data: dict, title: str | None, states: Any, is_car: bool) -> f
     if not title:
         return DEFAULT_CAR_MIN_CHARGE_KW
     return _live_number(states, min_charge_entity_id(title), DEFAULT_CAR_MIN_CHARGE_KW)
+
+
+def awake_entity_id(title: str) -> str:
+    return f"number.nimbus_{slug(title)}_{AWAKE_SUFFIX}"
+
+
+def awake_kw(data: dict, title: str | None, states: Any, is_car: bool) -> float:
+    """What a car draws while awake to charge (kW, nimbus-issues #42): its
+    live entity when readable, else 0. 0 for anything not a car."""
+    if not is_car or not title:
+        return 0.0
+    return _live_number(states, awake_entity_id(title), DEFAULT_CAR_AWAKE_KW)
 
 
 def state_hours(state: Any) -> float | None:

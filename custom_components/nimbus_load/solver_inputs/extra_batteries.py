@@ -951,6 +951,14 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
                     ),
                     max_charge_kw,
                 ),
+                charge_awake_kw=participant_live.awake_kw(
+                    data,
+                    getattr(subentry, "title", None),
+                    solver_shared.NATIVE.hass.states
+                    if solver_shared.NATIVE.hass
+                    else None,
+                    participant_live.is_car(data),
+                ),
             )
         )
     solver_shared._LOGGER.debug(

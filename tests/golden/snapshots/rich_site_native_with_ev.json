@@ -21183,6 +21183,11 @@
     },
     {
      "method": "NATIVE_GET",
+     "path": "/api/states/number.nimbus_car_car_awake_draw_kw",
+     "query": ""
+    },
+    {
+     "method": "NATIVE_GET",
      "path": "/api/states/time.nimbus_garage_battery_departure",
      "query": ""
     },
@@ -42073,6 +42078,11 @@
     {
      "method": "NATIVE_GET",
      "path": "/api/states/number.nimbus_car_charger_minimum_kw",
+     "query": ""
+    },
+    {
+     "method": "NATIVE_GET",
+     "path": "/api/states/number.nimbus_car_car_awake_draw_kw",
      "query": ""
     },
     {

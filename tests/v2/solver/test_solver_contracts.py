@@ -491,6 +491,65 @@ def test_a_proved_outcome_keeps_its_own_name():
             q, "car", only, cost, hours=hours[:4], min_kw=1.4, charging_before=True
         )
         assert list(q._var_index) == only
+    # A car awake while it charges (purcell-lab nimbus-issues #42): with no
+    # start cost the binaries are still built, and its draw is load: on[t]
+    # inside 6 hours, per kWh at the full rate past them.
+    q = LPProblem()
+    car = [q.add_variable(f"c{t}", ub=7.0) for t in range(len(hours))]
+    awake = network._add_charge_start_cost(
+        q,
+        "car",
+        car,
+        0.0,
+        hours=hours,
+        charging_before=False,
+        awake_kw=0.5,
+        max_kw=11.0,
+    )
+    assert awake[0] == {"charge_on_car_0": 0.5}
+    assert awake[counted] == {f"c{counted}": pytest.approx(0.5 / 11.0)}
+    assert not any(v.startswith("charge_start_") for v in q._var_index)
+
+    # ... so with one price either side of the 6-hour line, the plan pays the
+    # draw wherever it puts a full-rate charge: its kWh drawn / 11 x 0.5 kWh
+    # more. With no draw past 6 hours it charged there for free.
+    def awake_plan(awake_kw):
+        plan = network.build_plan(
+            periods=PeriodGrid(plan_h),
+            grid=GridConfig(
+                import_price=np.full(m, 0.30),
+                export_price=np.full(m, 0.0),
+                import_limit_kw=40.0,
+                export_limit_kw=40.0,
+            ),
+            batteries=[
+                _battery(max_charge_kw=0.0, max_discharge_kw=0.0),
+                _battery(
+                    name="car",
+                    capacity_kwh=60.0,
+                    initial_soc_kwh=20.0,
+                    min_soc_kwh=0.0,
+                    max_soc_kwh=60.0,
+                    max_charge_kw=11.0,
+                    max_discharge_kw=0.0,
+                    salvage_value=0.0,
+                    must_have_soc_by_period_index=int(np.searchsorted(start_h, 18.0)),
+                    must_have_soc_kwh=42.0,
+                    charge_start_cost=0.10,
+                    charge_min_kw=4.1,
+                    charge_awake_kw=awake_kw,
+                ),
+            ],
+            solar=SolarConfig(forecast_kw=np.zeros(m)),
+            loads=[LoadConfig(name="load", forecast_kw=np.full(m, 1.0))],
+        )
+        car = next(b for b in plan.batteries if b.name == "car")
+        drawn = float((plan_h * np.asarray(car.charge_kw, dtype=float)).sum())
+        bought = float((plan_h * np.asarray(plan.grid_import_kw, dtype=float)).sum())
+        return bought, drawn
+
+    (bought, drawn), (bought_off, _drawn) = awake_plan(0.5), awake_plan(0.0)
+    assert bought == pytest.approx(bought_off + 0.5 * drawn / 11.0, abs=0.05)
 
 
 # --- #1360: an Unknown status gets one interior-point retry --------------------
