@@ -19,11 +19,9 @@ from _ha_stubs import install_ha_stubs
 install_ha_stubs()
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
+import pytest
+
 from custom_components.nimbus_load import site_limit
-
-
-def test_a_small_rise_keeps_the_last_value():
-    assert site_limit.stepped_allowed_kw(12.0, 12.04) == 12.0
 
 
 def test_any_fall_is_published_at_once():
@@ -31,7 +29,8 @@ def test_any_fall_is_published_at_once():
     assert site_limit.stepped_allowed_kw(12.0, 11.996) == 12.0  # rounds to the same
 
 
-def test_a_move_of_a_step_or_more_takes_the_new_value():
+def test_a_rise_waits_for_a_step_and_then_takes_the_new_value():
+    assert site_limit.stepped_allowed_kw(12.0, 12.04) == 12.0  # a small rise
     assert site_limit.stepped_allowed_kw(12.0, 12.1) == 12.1
     assert site_limit.stepped_allowed_kw(12.0, 9.456) == 9.46  # a kettle on
 
@@ -39,3 +38,58 @@ def test_a_move_of_a_step_or_more_takes_the_new_value():
 def test_no_previous_value_or_no_reading():
     assert site_limit.stepped_allowed_kw(None, 7.123) == 7.12
     assert site_limit.stepped_allowed_kw(12.0, None) is None
+
+
+def test_a_stale_battery_reading_beside_a_fresh_meter_cuts_nothing():
+    """nimbus-issues #41: 21 Dec 11:31:40 on the reference household's site,
+    limit 44 kW, charging about 38. The grid meter read 42.6 kW while the
+    battery reading was still -14.8 kW (charging 14.8), so the old sum gave
+    1.4 kW and a dispatch following it cut the charge. Mark Purcell's design:
+    the measured house load where there is one, the grid meter as the
+    backstop, and without a house meter only a settled pair of readings."""
+
+    def allowance(**kw):
+        args = {
+            "limit_kw": 44.0,
+            "importing_kw": 42.6,
+            "charging_kw": 14.8,
+            "house_kw": 5.9,
+            "outside_kw": 0.0,
+            "previous": 39.3,
+            "pair_gap_s": 8.0,
+            "unsettled_for_s": 8.0,
+        }
+        args.update(kw)
+        return site_limit.allowance_kw(**args)
+
+    # The old sum: the false low this replaces.
+    assert site_limit.allowed_charge_kw(
+        44.0, 42.6, 14.8, battery_positive_is_charge=True
+    ) == pytest.approx(16.2)
+    # House meter: 44 - 5.9, so no cut; a fall below the last value is
+    # published at once, as before.
+    value, source = allowance()
+    assert (value, source) == (38.1, "house meter")
+    # A car charging outside the house meter takes its share.
+    assert allowance(outside_kw=10.0)[0] == pytest.approx(28.1)
+    # Backstop: import over the limit cuts at once by the excess, whatever
+    # the house sum says (charging 38, import 46.5: 2.5 over).
+    assert allowance(importing_kw=46.5, charging_kw=38.0) == (
+        35.5,
+        "grid meter over the limit",
+    )
+    # No house meter: an unpaired grid/battery pair holds the last value ...
+    held = allowance(house_kw=None)
+    assert held[0] == 39.3 and held[1].startswith("grid and battery (held")
+    # ... a settled pair is published ...
+    assert allowance(house_kw=None, pair_gap_s=0.1, charging_kw=37.7)[0] == (
+        pytest.approx(39.1)
+    )
+    # ... after 30 s without a pair the sum is published anyway ...
+    assert allowance(house_kw=None, unsettled_for_s=30.0)[0] == pytest.approx(16.2)
+    # ... and over the limit it cuts at once, paired or not.
+    assert allowance(house_kw=None, importing_kw=46.5, charging_kw=38.0)[0] == 35.5
+    # Off and missing readings: no number, never a guessed 0.
+    assert allowance(limit_kw=0.0)[0] is None
+    assert allowance(importing_kw=None)[0] is None
+    assert allowance(house_kw=None, charging_kw=None)[0] is None

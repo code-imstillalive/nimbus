@@ -86,6 +86,7 @@ from .const import (
     ATTR_VALIDATION_RECURSIVE_MAE,
     ATTR_VALIDATION_RECURSIVE_MAE_BY_HORIZON,
     CONF_BATTERY_PARTICIPANT_CAPACITY_KWH,
+    CONF_BATTERY_PARTICIPANT_CHARGER_METERING,
     CONF_BATTERY_PARTICIPANT_NAME,
     CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE,
     CONF_BATTERY_PARTICIPANT_POWER_SENSOR,
@@ -254,6 +255,7 @@ from .const import (
     CONF_SWITCHBOARD_SOLAR_ENERGY_DAILY_SENSOR,
     DEFAULT_SOLVER_GRID_METER_POSITIVE_IS_IMPORT,
     DOMAIN,
+    PARTICIPANT_CHARGER_METERING_INSIDE,
     SIGNAL_ROLE_HUMIDITY,
     SIGNAL_ROLE_OTHER,
     SIGNAL_ROLE_TEMPERATURE,
@@ -4900,6 +4902,9 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
         )
         self._attr_available = False
         self._unsub: Callable[[], None] | None = None
+        # nimbus-issues #41: since when (monotonic) the grid and battery
+        # readings have gone without a settled pair; None while paired.
+        self._unsettled_since: float | None = None
 
     def _own(self, domain: str, key: str) -> str:
         # The registry's id for this hub's own number/switch (#343).
@@ -4917,6 +4922,63 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
             self._own("switch", CONF_SOLVER_GRID_METER_POSITIVE_IS_IMPORT),
         )
 
+    def _house_sensor(self) -> str | None:
+        """nimbus-issues #41: the whole-house load meter, when it is a measured
+        reading. Not used when it is the grid or battery sensor itself, or a
+        template helper worked out from either (that brings the stale battery
+        reading back). A YAML template can't be read from here; the setting's
+        help says the meter must be measured."""
+        house = self._entry.options.get(CONF_SOLVER_WHOLE_HOUSE_CROSS_CHECK_SENSOR)
+        if not isinstance(house, str) or not house:
+            return None
+        grid_id, battery_id, _limit, _sign = self._sources()
+        derived_from = [e for e in (grid_id, battery_id) if e]
+        if house in derived_from:
+            return None
+        reg = er.async_get(self.hass).async_get(house)
+        if reg is not None and reg.platform == "template" and reg.config_entry_id:
+            helper = self.hass.config_entries.async_get_entry(reg.config_entry_id)
+            text = str(dict(helper.options)) if helper is not None else ""
+            if any(e in text for e in derived_from):
+                return None
+        return house
+
+    def _outside_participants(self) -> list[tuple[str, bool]]:
+        """nimbus-issues #41: the battery participants (cars) not marked as
+        charging inside the whole-house meter, as (power sensor, positive is
+        charge). Automatic counts as outside here: a wrong guess costs charge
+        speed, not a trip (Mark Purcell)."""
+        out = []
+        for sub in self._entry.subentries.values():
+            if sub.subentry_type != SUBENTRY_TYPE_BATTERY_PARTICIPANT:
+                continue
+            data = sub.data
+            if (
+                data.get(CONF_BATTERY_PARTICIPANT_CHARGER_METERING)
+                == PARTICIPANT_CHARGER_METERING_INSIDE
+            ):
+                continue
+            sensor = data.get(CONF_BATTERY_PARTICIPANT_POWER_SENSOR)
+            if isinstance(sensor, str) and sensor:
+                out.append(
+                    (
+                        sensor,
+                        bool(
+                            data.get(CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE)
+                        ),
+                    )
+                )
+        return out
+
+    def _reported(self, entity_id: str | None) -> float | None:
+        """When a reading was last reported, as a timestamp. `last_reported`
+        moves even when the value repeats; `last_updated` doesn't (#41)."""
+        state = self.hass.states.get(entity_id) if entity_id else None
+        if state is None:
+            return None
+        when = getattr(state, "last_reported", None) or state.last_updated
+        return when.timestamp() if when is not None else None
+
     def _reading(self, entity_id: str | None, *, power: bool) -> float | None:
         state = self.hass.states.get(entity_id) if entity_id else None
         if state is None or state.state in ("", "unknown", "unavailable"):
@@ -4931,6 +4993,10 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
 
     async def async_added_to_hass(self) -> None:
         watched = [e for e in self._sources() if e]
+        house = self._house_sensor()
+        if house:
+            watched.append(house)
+        watched.extend(sensor for sensor, _pos in self._outside_participants())
         self._unsub = async_track_state_change_event(
             self.hass, watched, self._on_change
         )
@@ -4960,17 +5026,44 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
         positive_is_charge = bool(
             self._entry.options.get(CONF_SOLVER_BATTERY_POWER_POSITIVE_IS_CHARGE)
         )
-        allowed = site_limit.allowed_charge_kw(
-            limit,
-            grid,
-            battery,
-            battery_positive_is_charge=positive_is_charge,
-            grid_positive_is_import=grid_positive_is_import,
-        )
         charging = (
             None
             if battery is None
             else max(0.0, battery if positive_is_charge else -battery)
+        )
+        importing = (
+            None if grid is None else (grid if grid_positive_is_import else -grid)
+        )
+        # nimbus-issues #41: the house meter, and the cars charging outside it.
+        house_id = self._house_sensor()
+        house = self._reading(house_id, power=True)
+        outside = 0.0
+        for sensor_id, car_positive_is_charge in self._outside_participants():
+            car = self._reading(sensor_id, power=True)
+            if car is not None:
+                outside += max(0.0, car if car_positive_is_charge else -car)
+        grid_at = self._reported(grid_id)
+        battery_at = self._reported(battery_id)
+        pair_gap = (
+            None if grid_at is None or battery_at is None else abs(grid_at - battery_at)
+        )
+        now = time.monotonic()
+        if pair_gap is not None and pair_gap <= site_limit.PAIR_SETTLED_S:
+            self._unsettled_since = None
+        elif self._unsettled_since is None:
+            self._unsettled_since = now
+        unsettled_for = (
+            0.0 if self._unsettled_since is None else now - self._unsettled_since
+        )
+        allowed, source = site_limit.allowance_kw(
+            limit_kw=limit,
+            importing_kw=importing,
+            charging_kw=charging,
+            house_kw=house,
+            outside_kw=outside,
+            previous=self._published,
+            pair_gap_s=pair_gap,
+            unsettled_for_s=unsettled_for,
         )
         # Mark Purcell, Forgejo #26: a limit set to 0 is a feature switched
         # off, not a fault, so it reads `unknown` with a reason rather than
@@ -4981,10 +5074,9 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
         off = state == "off"
         self._attr_available = state != "no reading"
         # Attributes stay live every tick (the site import guard reads them);
-        # the value moves only by a step (site_limit.stepped_allowed_kw).
-        self._published = (
-            None if off else site_limit.stepped_allowed_kw(self._published, allowed)
-        )
+        # the value moves only by a step, and is held while the grid and
+        # battery readings aren't paired (site_limit.allowance_kw, #41).
+        self._published = None if off else allowed
         self._attr_native_value = self._published
         self._attr_extra_state_attributes = {
             "status": {
@@ -5000,6 +5092,14 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
             "charging_kw": None if charging is None else round(charging, 2),
             "grid_sensor": grid_id,
             "battery_power_sensor": battery_id,
+            # nimbus-issues #41: how the allowance was worked out.
+            "worked_out_from": None if off else source,
+            "house_sensor": house_id,
+            "house_kw": None if house is None else round(house, 2),
+            "cars_outside_house_meter_kw": round(outside, 2),
+            "readings_paired_within_s": (
+                None if pair_gap is None else round(pair_gap, 1)
+            ),
         }
 
 

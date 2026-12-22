@@ -53,6 +53,75 @@ def allowed_charge_kw(
     return max(0.0, charging + limit_kw - importing)
 
 
+#: nimbus-issues #41: a grid reading and a battery reading count as a pair
+#: when they were reported this close together, in seconds.
+PAIR_SETTLED_S = 2.0
+#: ... and with no house meter, a figure is published anyway once the readings
+#: have gone this long without a settled pair (Mark Purcell, #41).
+UNSETTLED_PUBLISH_S = 30.0
+
+
+def allowance_kw(
+    *,
+    limit_kw: float | None,
+    importing_kw: float | None,
+    charging_kw: float | None,
+    house_kw: float | None,
+    outside_kw: float,
+    previous: float | None,
+    pair_gap_s: float | None,
+    unsettled_for_s: float,
+) -> tuple[float | None, str]:
+    """nimbus-issues #41: the allowance to publish (kW), and which way it was
+    worked out.
+
+    The grid meter and the battery's power sensor update at different moments
+    (on the reference household's site the grid every 1 to 10 s, the battery
+    every 10 to 20 s, while the Logger hands the charge between inverters), so
+    `charging + limit - importing` from a fresh grid reading and a stale
+    battery reading can read near 0 for a moment (21 Dec 11:31:40: grid 42.6
+    kW, battery still at -14.8, so 1.4 kW, then 16.2 and 39.1). A dispatch
+    that follows the allowance within seconds then cuts the charge for
+    nothing, and chases the meter. Mark Purcell's design (#41, 22 Dec 2026):
+
+    - **With a measured house load** (`house_kw`): `limit - house load - cars
+      charging outside that meter (outside_kw)`. One meter the battery doesn't
+      move. Solar is left out: a stale solar reading could only overstate the
+      room. Cars on Automatic count as outside here: a wrong guess costs
+      charge speed, not a trip.
+    - **The live grid meter stays the backstop:** while import is over the
+      limit, cut at once by the excess (`charging - excess`), whatever the
+      house sum says.
+    - **Without a house meter:** the grid-and-battery sum, but while import is
+      at or under the limit it is published only from a settled pair of
+      readings (reported within `PAIR_SETTLED_S`); otherwise the last value
+      holds, until `UNSETTLED_PUBLISH_S` has gone by without a settled pair.
+
+    Falls are published at once and rises in steps, as before
+    (`stepped_allowed_kw`). None when the limit is off or a reading needed is
+    missing; never a guessed 0."""
+    if limit_kw is None or limit_kw <= 0 or importing_kw is None:
+        return None, "no reading"
+    over_kw = importing_kw - limit_kw
+    if house_kw is not None:
+        value = max(0.0, limit_kw - house_kw - max(0.0, outside_kw))
+        source = "house meter"
+        if over_kw > 0 and charging_kw is not None:
+            backstop = max(0.0, charging_kw - over_kw)
+            if backstop < value:
+                value, source = backstop, "grid meter over the limit"
+        return stepped_allowed_kw(previous, value), source
+    if charging_kw is None:
+        return None, "no reading"
+    value = max(0.0, charging_kw + limit_kw - importing_kw)
+    if over_kw > 0:
+        return round(value, 2), "grid meter over the limit"
+    settled = pair_gap_s is not None and pair_gap_s <= PAIR_SETTLED_S
+    if previous is None or settled or unsettled_for_s >= UNSETTLED_PUBLISH_S:
+        return stepped_allowed_kw(previous, value), "grid and battery"
+    return previous, "grid and battery (held: readings not yet paired)"
+
+
 # A tester, 26 Nov 2026: the value changed on almost every meter tick and the
 # dispatch woke on each change. A rise is published once it reaches this much
 # (the dispatch acts only on a 0.5 kW move anyway); a fall is published at once,
