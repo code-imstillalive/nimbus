@@ -1150,6 +1150,7 @@ async def async_setup_entry(
                     NimbusParticipantChargerMinimum(
                         entry, subentry, sw_version, live_store
                     ),
+                    NimbusParticipantAwakeDraw(entry, subentry, sw_version, live_store),
                 ],
                 config_subentry_id=subentry.subentry_id,
             )
@@ -1710,6 +1711,47 @@ class NimbusParticipantChargerMinimum(NumberEntity):
         self.entity_id = participant_live.min_charge_entity_id(subentry.title)
         self._attr_device_info = _participant_device(subentry, sw_version)
         self._attr_native_value = participant_live.DEFAULT_CAR_MIN_CHARGE_KW
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        saved = (await self._store.async_load()) or {}
+        stored = saved.get(self._key) or {}
+        if "value" in stored:
+            self._attr_native_value = float(stored["value"])
+
+    async def async_set_native_value(self, value: float) -> None:
+        self._attr_native_value = value
+        self.async_write_ha_state()
+        saved = (await self._store.async_load()) or {}
+        saved[self._key] = {"value": value}
+        await self._store.async_save(saved)
+
+
+class NimbusParticipantAwakeDraw(NumberEntity):
+    """What this car draws at the wall while it is awake to charge, on top of
+    the charge (kW, purcell-lab nimbus-issues #42): a car that charges slowly
+    is awake for longer. 0: off. Leave it at 0 when the car's charging
+    efficiency was measured from wall to battery, or it is counted twice."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "participant_car_awake_draw_kw"
+    _attr_native_min_value = 0.0
+    _attr_native_max_value = 5.0
+    _attr_native_step = 0.01
+    _attr_native_unit_of_measurement = "kW"
+    _attr_device_class = NumberDeviceClass.POWER
+    _attr_mode = NumberMode.BOX
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(
+        self, entry: Any, subentry: Any, sw_version: str | None, store: Any
+    ) -> None:
+        self._store = store
+        self._key = f"{subentry.subentry_id}_{participant_live.AWAKE_KEY}"
+        self._attr_unique_id = self._key
+        self.entity_id = participant_live.awake_entity_id(subentry.title)
+        self._attr_device_info = _participant_device(subentry, sw_version)
+        self._attr_native_value = participant_live.DEFAULT_CAR_AWAKE_KW
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()

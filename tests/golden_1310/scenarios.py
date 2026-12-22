@@ -429,6 +429,9 @@ _ADDED_AFTER_REFERENCE = {
     # reference.
     "charge_start_cost": lambda v: v in (0.0, 0.10),
     "charge_min_kw": lambda v: 0.0 <= v <= 1.4,
+    # A car's draw while awake to charge (purcell-lab nimbus-issues #42): 0
+    # unless its live number is set, which builds as at the reference.
+    "charge_awake_kw": 0.0,
 }
 
 

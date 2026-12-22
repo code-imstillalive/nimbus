@@ -1286,6 +1286,9 @@
       "deferrable_target_kwh": {
         "name": "Target"
       },
+      "participant_car_awake_draw_kw": {
+        "name": "Car awake draw while charging"
+      },
       "participant_charger_minimum_kw": {
         "name": "Charger minimum"
       },

@@ -1641,6 +1641,12 @@ _CHARGING_KW = 0.05
 CHARGE_START_HORIZON_H = 6.0
 
 
+# $ per kWh of awake draw that a period "on" at no charge costs, with no
+# start cost set: above the deepest negative price the NEM allows (-$1/kWh),
+# so being paid to stay awake is never worth it.
+_AWAKE_SHORTFALL_PER_KWH = 2.0
+
+
 def _add_charge_start_cost(
     p: LPProblem,
     name: str,
@@ -1651,7 +1657,9 @@ def _add_charge_start_cost(
     min_kw: float = 0.0,
     charging_before: bool,
     horizon_h: float = CHARGE_START_HORIZON_H,
-) -> None:
+    awake_kw: float = 0.0,
+    max_kw: float = 0.0,
+) -> dict[int, dict[str, float]]:
     """Each start of this battery's charging costs `start_cost` $ (13 Dec
     2026, a tester's car charger on/off 9 times in two hours).
 
@@ -1679,12 +1687,28 @@ def _add_charge_start_cost(
     stopping, and any charge the bounds allow stays possible: the model is
     feasible exactly when it was without this cost.
 
-    Adds nothing when the cost is 0 or the battery can never charge."""
-    if start_cost <= 0.0:
-        return
+    A car awake while it charges (purcell-lab nimbus-issues #42, Mark
+    Purcell, 22 Dec 2026): `awake_kw` is drawn at the wall for as long as it
+    charges, whatever the rate, so slow charging costs more than its kWh
+    show. Inside `horizon_h` it is load in the power balance while `on[t]`,
+    so the plan itself works out whether it comes from the grid, spare solar
+    or the battery. Past it there are no per-period binaries, so each kWh
+    charged carries `awake_kw / max_kw` kWh of load, the draw as if the car
+    charged at its full rate: linear, the least the draw can cost, and it
+    stops charge moved past the horizon looking cheaper. The returned
+    coefficients are what the power balance adds as demand, by period.
+    With only the awake draw set, the charger-minimum floor still holds,
+    its shortfall costed above any negative price, so "on" with no charge
+    is never chosen just to be paid for the draw.
+
+    Adds nothing when both the start cost and the awake draw are 0, or the
+    battery can never charge."""
+    awake_load: dict[int, dict[str, float]] = {}
+    if start_cost <= 0.0 and awake_kw <= 0.0:
+        return awake_load
     bounds = [(v, p.upper_bound(v)) for v in charge_names]
     if not any(ub > 0.0 for _v, ub in bounds):
-        return
+        return awake_load
     previous: str | None = None
     elapsed_h = 0.0
     late: list[tuple[str, float]] = []
@@ -1695,24 +1719,39 @@ def _add_charge_start_cost(
         if not counted:
             if ub > 0.0:
                 late.append((v, ub))
+                if awake_kw > 0.0 and max_kw > 0.0:
+                    awake_load[t] = {v: awake_kw / max_kw}
             continue
         on = p.add_variable(f"charge_on_{name}_{t}", binary=True)
         if ub > 0.0:
             # on <=> charging: at most its bound when on.
             p.add_ub_constraint({v: 1.0, on: -ub}, 0.0)
+            if awake_kw > 0.0:
+                awake_load[t] = {on: awake_kw}
             # At least the floor when on, less a costed shortfall. (A bound
             # that is itself under a trickle has no floor to hold.)
             floor = min(max(min_kw, 2 * _CHARGING_KW), ub)
-            if floor >= 2 * _CHARGING_KW:
+            if (start_cost > 0.0 or awake_kw > 0.0) and floor >= 2 * _CHARGING_KW:
+                # A whole period under the floor costs a start, or, with
+                # only the awake draw set, more than the most a negative
+                # price could pay for that draw (Mark Purcell, nimbus-issues
+                # #42: otherwise a full car stays "on" at nothing to be paid
+                # for the extra load).
+                shortfall = max(
+                    start_cost, awake_kw * float(hours[t]) * _AWAKE_SHORTFALL_PER_KWH
+                )
                 under = p.add_variable(
                     f"charge_under_{name}_{t}",
                     lb=0.0,
                     ub=floor,
-                    cost=start_cost / floor,
+                    cost=shortfall / floor,
                 )
                 p.add_ub_constraint({v: -1.0, under: -1.0, on: floor}, 0.0)
         else:
             p.add_ub_constraint({on: 1.0}, 0.0)
+        if start_cost <= 0.0:
+            previous = on
+            continue
         start = p.add_variable(f"charge_start_{name}_{t}", lb=0.0, cost=start_cost)
         if previous is None:
             # start >= on - before
@@ -1721,11 +1760,12 @@ def _add_charge_start_cost(
             # start >= on[t] - on[t-1]
             p.add_ub_constraint({on: 1.0, previous: -1.0, start: -1.0}, 0.0)
         previous = on
-    if not late:
-        return
+    if not late or start_cost <= 0.0:
+        return awake_load
     on_late = p.add_variable(f"charge_on_{name}_late", binary=True, cost=start_cost)
     for v, ub in late:
         p.add_ub_constraint({v: 1.0, on_late: -ub}, 0.0)
+    return awake_load
 
 
 def _add_group_direction_binary(
@@ -3953,23 +3993,29 @@ def _build_plan_once(
         if previous_plan is not None
         else {}
     )
+    # A car's draw while it is awake to charge (nimbus-issues #42): demand
+    # in the power balance, by period, from _add_charge_start_cost.
+    awake_load: dict[int, dict[str, float]] = {}
     for b in batteries:
         prev_bp = prev_batteries_by_name.get(b.name)
         prev_charge_b = prev_bp.charge_kw if prev_bp is not None else None
         prev_discharge_b = prev_bp.discharge_kw if prev_bp is not None else None
-        _add_charge_start_cost(
+        for t, extra in _add_charge_start_cost(
             p,
             b.name,
             charge_vars[b.name],
             b.charge_start_cost,
             hours=hours,
             min_kw=b.charge_min_kw,
+            awake_kw=b.charge_awake_kw,
+            max_kw=b.max_charge_kw,
             charging_before=bool(
                 prev_charge_b is not None
                 and len(prev_charge_b) > 0
                 and float(prev_charge_b[0]) > _CHARGING_KW
             ),
-        )
+        ).items():
+            awake_load.setdefault(t, {}).update(extra)
         for var_names, family, prev_values in (
             (charge_vars[b.name], f"charge_{b.name}", prev_charge_b),
             (discharge_vars[b.name], f"discharge_{b.name}", prev_discharge_b),
@@ -4494,6 +4540,9 @@ def _build_plan_once(
                 terms.get(discharge_vars[b.name][t], 0.0) + 1.0
             )
             terms[charge_vars[b.name][t]] = terms.get(charge_vars[b.name][t], 0.0) - 1.0
+        # A car awake while charging draws at the wall too (nimbus-issues #42).
+        for var, coef in awake_load.get(t, {}).items():
+            terms[var] = terms.get(var, 0.0) - coef
         rhs = plain_load_total[t]
         for sl in sheddable_loads:
             # served = forecast - shed, moved to the LHS as -shed (a
