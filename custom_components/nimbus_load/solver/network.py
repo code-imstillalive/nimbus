@@ -1641,6 +1641,12 @@ _CHARGING_KW = 0.05
 CHARGE_START_HORIZON_H = 6.0
 
 
+# $ per kWh of awake draw that a period "on" at no charge costs, with no
+# start cost set: above the deepest negative price the NEM allows (-$1/kWh),
+# so being paid to stay awake is never worth it.
+_AWAKE_SHORTFALL_PER_KWH = 2.0
+
+
 def _add_charge_start_cost(
     p: LPProblem,
     name: str,
@@ -1691,6 +1697,9 @@ def _add_charge_start_cost(
     charged at its full rate: linear, the least the draw can cost, and it
     stops charge moved past the horizon looking cheaper. The returned
     coefficients are what the power balance adds as demand, by period.
+    With only the awake draw set, the charger-minimum floor still holds,
+    its shortfall costed above any negative price, so "on" with no charge
+    is never chosen just to be paid for the draw.
 
     Adds nothing when both the start cost and the awake draw are 0, or the
     battery can never charge."""
@@ -1722,12 +1731,20 @@ def _add_charge_start_cost(
             # At least the floor when on, less a costed shortfall. (A bound
             # that is itself under a trickle has no floor to hold.)
             floor = min(max(min_kw, 2 * _CHARGING_KW), ub)
-            if start_cost > 0.0 and floor >= 2 * _CHARGING_KW:
+            if (start_cost > 0.0 or awake_kw > 0.0) and floor >= 2 * _CHARGING_KW:
+                # A whole period under the floor costs a start, or, with
+                # only the awake draw set, more than the most a negative
+                # price could pay for that draw (Mark Purcell, nimbus-issues
+                # #42: otherwise a full car stays "on" at nothing to be paid
+                # for the extra load).
+                shortfall = max(
+                    start_cost, awake_kw * float(hours[t]) * _AWAKE_SHORTFALL_PER_KWH
+                )
                 under = p.add_variable(
                     f"charge_under_{name}_{t}",
                     lb=0.0,
                     ub=floor,
-                    cost=start_cost / floor,
+                    cost=shortfall / floor,
                 )
                 p.add_ub_constraint({v: -1.0, under: -1.0, on: floor}, 0.0)
         else:

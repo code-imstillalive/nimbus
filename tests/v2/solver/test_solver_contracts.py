@@ -551,6 +551,41 @@ def test_a_proved_outcome_keeps_its_own_name():
     (bought, drawn), (bought_off, _drawn) = awake_plan(0.5), awake_plan(0.0)
     assert bought == pytest.approx(bought_off + 0.5 * drawn / 11.0, abs=0.05)
 
+    # A full car, a negative import price, no start cost and an awake draw:
+    # the plan is never paid to keep it "on" at nothing (Mark Purcell,
+    # nimbus-issues #42), so the draw is not in the plan.
+    def full_car(awake_kw):
+        plan = network.build_plan(
+            periods=PeriodGrid(plan_h),
+            grid=GridConfig(
+                import_price=np.full(m, -0.50),
+                export_price=np.full(m, 0.0),
+                import_limit_kw=40.0,
+                export_limit_kw=40.0,
+            ),
+            batteries=[
+                _battery(max_charge_kw=0.0, max_discharge_kw=0.0),
+                _battery(
+                    name="car",
+                    capacity_kwh=60.0,
+                    initial_soc_kwh=60.0,
+                    min_soc_kwh=0.0,
+                    max_soc_kwh=60.0,
+                    max_charge_kw=11.0,
+                    max_discharge_kw=0.0,
+                    salvage_value=0.0,
+                    charge_start_cost=0.0,
+                    charge_min_kw=4.1,
+                    charge_awake_kw=awake_kw,
+                ),
+            ],
+            solar=SolarConfig(forecast_kw=np.zeros(m)),
+            loads=[LoadConfig(name="load", forecast_kw=np.full(m, 1.0))],
+        )
+        return float((plan_h * np.asarray(plan.grid_import_kw, dtype=float)).sum())
+
+    assert full_car(0.5) == pytest.approx(full_car(0.0), abs=1e-6)
+
 
 # --- #1360: an Unknown status gets one interior-point retry --------------------
 
