@@ -1659,13 +1659,15 @@ def _add_charge_start_cost(
     charge by its own upper bound, and `start[t]` is at least
     `on[t] - on[t-1]`; period 0 is compared with whether it was charging in
     the previous plan, so continuing costs nothing and each new start costs.
-    Past `horizon_h` no period has a binary. Later charging as a whole costs
-    up to one start, in proportion to its highest rate against the period's
-    bound (a plain variable, so it adds nothing to the search), so putting
-    the charge off to tomorrow is not a free way round the cost. It is an
-    approximation, never more than one `start_cost` in total, and a charge
-    that runs across the boundary pays it too; the boundary moves on with
-    every solve, so neither reaches the periods that are dispatched.
+    Past `horizon_h` no period has its own binary: any later charging at all
+    costs one start, through one binary for the whole stretch, so putting
+    the charge off to tomorrow is not a free way round the cost. Its rate
+    is free: a cost in proportion to the highest late rate (a plain variable,
+    #2828) pushed tomorrow's charge into a thin, even trickle from sun-up
+    instead of full speed from spare solar (a tester, 21 Dec 2026). It is
+    an approximation, one `start_cost` in total, and a charge that runs
+    across the boundary pays it too; the boundary moves on with every
+    solve, so neither reaches the periods that are dispatched.
 
     While on, the charge is at least the charger's minimum, `min_kw` (never
     more than the period's own bound: a period that can only charge slowly
@@ -1721,7 +1723,7 @@ def _add_charge_start_cost(
         previous = on
     if not late:
         return
-    on_late = p.add_variable(f"charge_on_{name}_late", lb=0.0, ub=1.0, cost=start_cost)
+    on_late = p.add_variable(f"charge_on_{name}_late", binary=True, cost=start_cost)
     for v, ub in late:
         p.add_ub_constraint({v: 1.0, on_late: -ub}, 0.0)
 
