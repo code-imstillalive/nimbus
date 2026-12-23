@@ -8,6 +8,11 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **The house load forecast no longer learns the car's charging.** A car charging inside the house is in the whole-house meter, and it is also planned on its own as a Battery Participant. Since 0.109.0 its charging was taken off the plan's current minute, but the forecast still learned from the meter with the car in it, so the morning after a few charges showed 13 kW of house load at the hour the car usually charges, with the car's own plan on top (a tester, 23 Dec 2026). The forecast on the Whole-house cross-check sensor now learns from the meter less what the participants charged, by the same rule and the same *Charging is in the whole-house meter* setting as the current minute. It takes full effect after the next nightly retrain.
+- Install shapes (#2394): installs with a Battery Participant and a forecast on their Whole-house cross-check sensor (the tester's). The reference household has no car participant: unchanged. Mark Purcell's cars on a DC charger outside the meter: left in by the same rule. Unseen live.
+- Internal: tests 1020 -> 1020 (a named part in the existing retrain test: 11.4 kW at the car's hour without the change, under 1 kW with it).
+- Consumer check: no entity id, name or setting changes. The whole-house forecast and what reads it are lower at the hours a car usually charges.
+
 - **Tomorrow's car charge is planned at full speed from spare solar again, not as a thin trickle from sun-up.** Since the charger start cost (0.143.0), charging more than 6 hours ahead cost more the higher its rate, so the plan spread it thin and even (a tester saw 2.3 kW all morning against a 4.1 kW charger minimum). Later charging now costs one start whatever its rate. The next 6 hours were already costed per start and are unchanged. Behaviour change: waits for Mark's review.
 - Install shapes (#2394): any install with a car participant whose Charger start cost is above 0 (a tester's install; Mark Purcell's cars are on Vehicle with the default cost). Not exercised on devhub yet (its test car's plan beyond 6 hours).
 - Internal: tests 1020 -> 1020 (a named part in the existing start-cost test; fails on the old code).
