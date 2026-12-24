@@ -225,6 +225,32 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.145.0",
+        "25 Dec 2026",
+        (
+            (
+                "With a site import limit set, the allowed charge now comes from "
+                "the house meter, so a late battery reading no longer cuts a "
+                "charge for a moment."
+            ),
+            (
+                "Cars: a charge planned for tomorrow runs at full speed from "
+                "spare solar instead of a thin trickle, a car on Report as: "
+                "Automatic is recognised from its charger settings, and a car on "
+                "a charger outside the house meter no longer hides the house's "
+                "own load."
+            ),
+            (
+                "New for each car: Car awake draw while charging (off at 0) "
+                "counts what the car uses just by being awake to charge."
+            ),
+            (
+                "On Amber Express, Charge Start Wait For Firm Price ends as soon "
+                "as Amber's price is firm."
+            ),
+        ),
+    ),
+    (
         "0.144.0",
         "21 Dec 2026",
         (
