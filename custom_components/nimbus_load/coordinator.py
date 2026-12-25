@@ -282,7 +282,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._pattern_tails: dict[str, tuple[datetime, float] | None] = {}
         self._pattern_state = "empty"  # empty / filling / ready
         self._pattern_cache: tuple[datetime, list[float], dict] | None = None
-        # When the adjustment in use was made, while an earlier one is held
+        # When the forecast in use was made, while an earlier one is held
         # (pattern_hold.py); None when it is this quarter's own.
         self._pattern_held_from: datetime | None = None
         # Alert-fatigue guardrail for the anomaly layer's residual-drift
@@ -2208,7 +2208,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         Recomputed once per quarter hour; between, the last adjustment is
         reused by position. While the history is still being read after a
         start, or when this quarter's calculation failed, the last good
-        adjustment is held (pattern_hold.py). Never raises: with nothing to
+        forecast is held (pattern_hold.py). Never raises: with nothing to
         hold, the model's own forecast is returned."""
         preds = list(result.values)
         if self._pattern_state != "ready":
@@ -2261,7 +2261,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         self._load_sensor,
                         now_utc,
                         stamps[1],
-                        deltas[1:],
+                        adjusted[1:],
                     )
             except Exception:
                 _LOGGER.debug(
@@ -2281,7 +2281,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         result: PredictionResult,
         now_utc: datetime,
     ) -> PredictionResult:
-        """The forecast with the last good adjustment, or as it is."""
+        """The learner's last good forecast, or this one as it is."""
         held = await pattern_hold.async_held(
             self.hass,
             self.subentry.subentry_id,
@@ -2292,8 +2292,10 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if held is None:
             self._pattern_held_from = None
             return result
-        deltas, self._pattern_held_from = held
-        return self._pattern_shift(result, deltas)
+        values, self._pattern_held_from = held
+        return self._pattern_shift(
+            result, [v - p for v, p in zip(values, result.values, strict=True)]
+        )
 
     def _pattern_attr(self) -> dict[str, Any] | None:
         """What the pattern learner did, for the forecast's attributes."""

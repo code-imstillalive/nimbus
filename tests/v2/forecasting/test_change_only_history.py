@@ -309,9 +309,9 @@ def test_training_fetch_marks_unavailable_and_unknown_as_gaps(caplog):
         def _stepped(base, stamps, series, profile, **_kw):
             return [b + k for k, b in enumerate(base)], {"pattern": "on"}
 
-        def _adjust(c, at, first):
+        def _adjust(c, at, first, model=res):
             grid = [at] + [first + timedelta(minutes=15 * k) for k in range(3)]
-            return asyncio.run(c._async_pattern_adjust(grid, res, at))
+            return asyncio.run(c._async_pattern_adjust(grid, model, at))
 
         real_store = pattern_hold._store
         pattern_hold._store = lambda _hass, _data: _Disk()
@@ -324,9 +324,9 @@ def test_training_fetch_marks_unavailable_and_unknown_as_gaps(caplog):
             coordinator_module.load_pattern.adapt_forecast = _stepped
             quarter = timedelta(minutes=15)
             made = q + timedelta(minutes=3)
-            # Changes: +1 at q+15, +2 at q+30, +3 at q+45 (and now takes +1).
+            # 2 kW at q+15, 3 at q+30, 4 at q+45 (and now takes q+15's change).
             assert _adjust(before, made, q + quarter).values == [2.0, 2.0, 3.0, 4.0]
-            assert _Disk.saved["01ABC"]["deltas"] == [1.0, 2.0, 3.0]
+            assert _Disk.saved["01ABC"]["values"] == [2.0, 3.0, 4.0]
 
             # Restarted 15 minutes later: held by the clock, not by position.
             after = _start()
@@ -335,6 +335,12 @@ def test_training_fetch_marks_unavailable_and_unknown_as_gaps(caplog):
             assert held.model_lower == [1.5, 2.5, 3.5, 3.5]
             assert after._pattern_state == "filling"
             assert after._pattern_held_from == made
+            # Right after a start the model's own forecast can be well off too.
+            # It is the learner's forecast that is held, not its change.
+            wild = PredictionResult([9.0] * 4, [8.5] * 4, [9.5] * 4)
+            held = _adjust(_start(), made + quarter, q + 2 * quarter, wild)
+            assert held.values == [2.0, 3.0, 4.0, 4.0]
+            assert held.model_upper == [2.5, 3.5, 4.5, 4.5]
             # A calculation that fails holds it too, from memory.
             before._pattern_grid_end = q + quarter
             coordinator_module.load_pattern.adapt_forecast = _boom
@@ -351,7 +357,7 @@ def test_training_fetch_marks_unavailable_and_unknown_as_gaps(caplog):
             for broken in (
                 None,
                 {"01ABC": {"sensor": "sensor.x"}},
-                {"01ABC": {**good["01ABC"], "deltas": [1.0, float("nan")]}},
+                {"01ABC": {**good["01ABC"], "values": [1.0, float("nan")]}},
             ):
                 _Disk.saved = broken
                 c = _start()
