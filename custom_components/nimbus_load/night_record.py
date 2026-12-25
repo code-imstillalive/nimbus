@@ -126,7 +126,10 @@ async def async_after_solve(hass: HomeAssistant, entry: Any) -> None:
         if not isinstance(rows, list) or not rows:
             return
         captured = ledger.capture(
-            rows, now, _number(plan.attributes.get("soc_pct")) if plan else None
+            rows,
+            now,
+            _number(plan.attributes.get("soc_pct")) if plan else None,
+            plan.attributes.get("batteries") if plan else None,
         )
         if captured is None:
             return
