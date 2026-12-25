@@ -51,11 +51,22 @@ def end_position(level: Any, bought: Any, kwh_per_point: float) -> float | None:
     return lv - kwh / kwh_per_point
 
 
+def with_a_car(
+    planned: Mapping[str, Any], real: Mapping[str, Any] | None = None
+) -> bool:
+    """Whether a car charged, or was planned to. What is bought for it can't be
+    told from what the house had to buy, so such a night says nothing here."""
+    cars = (planned.get("cars"), (real or {}).get("cars_outside"))
+    return any(abs(number(c) or 0.0) >= 0.5 for c in cars)
+
+
 def _misses(nights: Sequence[Mapping[str, Any]], k: float) -> list[float]:
     """Real end less planned end, newest first, points."""
     out = []
     for n in reversed(nights):
         plan, real = n.get("plan") or {}, n.get("real") or {}
+        if with_a_car(plan, real):
+            continue
         a = end_position(plan.get("level_end"), plan.get("grid_in"), k)
         b = end_position(real.get("level_end"), real.get("grid_in"), k)
         if a is not None and b is not None:
@@ -86,6 +97,8 @@ def _bounds(values: Sequence[float]) -> tuple[float, float]:
 def was_short(night: Mapping[str, Any], k: float) -> bool | None:
     """Whether a recorded night had to buy, by the reserve it had then."""
     real = night.get("real") or {}
+    if with_a_car(night.get("plan") or {}, real):
+        return None
     end = end_position(real.get("level_end"), real.get("grid_in"), k)
     floor = number((night.get("range") or {}).get("reserve"))
     return None if end is None or floor is None else end < floor - SHORT
@@ -101,6 +114,8 @@ def tonight(
     """What to expect of the night `planned` (energy_ledger.capture), from the
     nights recorded, oldest first."""
     out: dict[str, Any] = {"reserve": round(reserve, 1)}
+    if with_a_car(planned):
+        return {**out, "car": True}
     middle = end_position(
         planned.get("level_end"), planned.get("grid_in"), kwh_per_point
     )
@@ -142,6 +157,8 @@ def judge(
 ) -> dict[str, Any]:
     """The range as it was given, and whether the night kept to it."""
     out = dict(expected)
+    if with_a_car({}, real):
+        return out
     low, high = number(out.get("position_low")), number(out.get("position_high"))
     end = end_position(real.get("level_end"), real.get("grid_in"), kwh_per_point)
     if low is None or high is None or end is None:
@@ -161,6 +178,11 @@ def track(nights: Sequence[Mapping[str, Any]]) -> dict[str, int] | None:
 
 def sentence(t: Mapping[str, Any]) -> str:
     """Tonight in words, for the card."""
+    if t.get("car"):
+        return (
+            "No range tonight: the plan also charges a car, and what is bought for "
+            "it can't be told from what the house needs."
+        )
     if "needs" in t:
         return (
             f"No range yet: it needs {t['needs']} recorded nights, and has "

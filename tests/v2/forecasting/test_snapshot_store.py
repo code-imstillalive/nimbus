@@ -311,6 +311,17 @@ def _the_range_is_honest():
         narrow["position_high"] - narrow["position_low"]
     )
 
+    # A car's night teaches nothing, is not judged, and gets no range itself.
+    odd = _a_night(-40.0)
+    odd["real"]["cars_outside"] = 20.0
+    calm = [_a_night(0.0) for _ in range(20)]
+    quiet = {"level_end": 20.0, "grid_in": 0.0}
+    said = nr.tonight(quiet, calm, reserve=5.0, kwh_per_point=K)
+    assert nr.tonight(quiet, [*calm, odd], reserve=5.0, kwh_per_point=K) == said
+    assert nr.was_short(odd, K) is None
+    assert "held" not in nr.judge(said, odd["real"], K)
+    none = nr.tonight({**quiet, "cars": 9.0}, calm, reserve=5.0, kwh_per_point=K)
+    assert "level_low" not in none and "charges a car" in nr.sentence(none)
     # Nights that keep ending lower take the range down with them.
     low = ask([_a_night(m) for m in (-4.0, -6.0) * 10])
     assert low["position_high"] < 20 and low["buying"] == "unlikely"
