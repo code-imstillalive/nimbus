@@ -2009,6 +2009,11 @@ CONF_SWITCHBOARD_BATTERY_DISCHARGE_DAILY_SENSOR: Final = (
 )
 
 
+# Whether Nimbus learns what 1 % of the battery really gives and shows it
+# (battery_learner.py). No plan reads it, on or off.
+CONF_BATTERY_LEARNING_ENABLED: Final = "battery_learning_enabled"
+DEFAULT_BATTERY_LEARNING_ENABLED: Final = True
+
 # nimbus issue #485 (Mark Purcell, Loads spec 9/10): household modes.
 #
 # "Specific modes of operation for the electric household." Away for a
@@ -2072,12 +2077,6 @@ SOLVER_LOAD_FORECAST_SOURCE_POLICIES: Final = (
     "blend",
     "persistence",
 )
-
-
-# Whether Nimbus learns what 1 % of the battery really gives and shows it
-# (battery_learner.py). No plan reads it, on or off.
-CONF_BATTERY_LEARNING_ENABLED: Final = "battery_learning_enabled"
-DEFAULT_BATTERY_LEARNING_ENABLED: Final = True
 
 
 # --- Nimbus's own solar forecaster (solar_forecaster/, solar_forecaster_ha.py) ------------------
