@@ -1793,6 +1793,11 @@ def _night_card() -> dict[str, Any]:
     content = (
         f"{{% set s = states.{night} %}}"
         "{% set a = s.attributes if s else {} %}"
+        "{% set t = a.get('tonight') %}"
+        "{% if t and t.get('text') %}**Tonight**\n\n{{ t.text }}"
+        "{% if t.get('track_record') %} This range has held on "
+        "{{ t.track_record.held }} of the last {{ t.track_record.of }} nights."
+        "{% endif %}\n\n{% endif %}"
         "**Last night: what the plan said, and what happened**\n\n"
         "{% if a.get('plan') %}"
         "{% set p, r = a.plan, a.real %}"
