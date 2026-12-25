@@ -394,13 +394,13 @@ def test_blending_is_a_weighted_mean_and_the_spread_is_the_range():
     load, temp = _weather_home(cooling=0.3)
     n = 60 * 96
     kwh = []
-    for extra in (0.0, 14.0, 30.0):
+    for extra in (0.0, 30.0, 60.0):
         hot = temp.copy()
         hot[n:] += extra
         got, why = weather_load.split(load[:n], hot, 0)
         assert why == "on" and (got.ahead >= 0).all()
         kwh.append(got.ahead.sum())
-    assert kwh[0] < kwh[1] <= kwh[2] == pytest.approx(kwh[1], rel=0.25)
+    assert kwh[0] < kwh[1] == pytest.approx(kwh[2])
 
     # Too few temperatures, or none: no weather part, never an error.
     assert weather_load.split(load[:n], np.full(len(load), np.nan), 0) == (
