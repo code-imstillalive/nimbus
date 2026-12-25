@@ -183,6 +183,16 @@ def test_the_sliders_are_sliders():
         ["Stochastic"],
     ]
 
+    # test_every_settings_card_fits_its_box (household, 26 Dec 2026: two rows
+    # added to Features left scrollbars). The estimate reads up to 9 % under
+    # what their Chrome measured, so a card needs that much room.
+    for section in solver_tab.template():
+        for card in section["cards"]:
+            rows = (card.get("grid_options") or {}).get("rows")
+            if card["type"] == "entities" and rows:
+                needs = 1.1 * (_height(card) + 64)
+                assert needs <= rows * 64 - 8, (card["title"], round(needs), rows)
+
     # test_the_design_is_the_same_on_every_install
     spec = next(s for s in dash.STANDARD_VIEWS if s["key"] == "solver")
     assert dash.design_of(spec) == dash.design_of(spec)
