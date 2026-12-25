@@ -262,6 +262,80 @@ def _the_ledger_accounts_for_every_kwh():
     assert odd[1]["status"] == "alert" and "a meter is more likely" in odd[1]["text"]
 
 
+def _a_night(miss, planned=20.0, reserve=5.0, ranged=True):
+    """A recorded night that ended `miss` points from its plan; what is below the
+    reserve was bought."""
+    end = planned + miss
+    bought = max(0.0, reserve - end)
+    return {
+        "plan": {"level_end": planned, "grid_in": 0.0},
+        "real": {"level_end": max(end, reserve), "grid_in": bought * K},
+        **({"range": {"reserve": reserve}} if ranged else {}),
+    }
+
+
+def _the_range_is_honest():
+    nr = importlib.import_module("custom_components.nimbus_load.night_range")
+    plan = {"level_end": 20.0, "grid_in": 0.0}
+
+    def ask(nights, planned=plan, reserve=5.0):
+        return nr.tonight(planned, nights, reserve=reserve, kwh_per_point=K)
+
+    # Nothing to say yet, and it says so.
+    early = ask([_a_night(1.0)] * 13)
+    assert "level_low" not in early and "needs 14" in nr.sentence(early)
+
+    # 8 in 10 means 8 in 10, on nights it has not seen, rough spell included.
+    rng = np.random.default_rng(5)
+    nights, held = [], []
+    for i in range(400):
+        spread = 9.0 if 200 <= i < 240 else 3.0
+        said = ask(nights[-90:])
+        night = _a_night(float(rng.normal(-1.0, spread)))
+        night["range"] = nr.judge(said, night["real"], K)
+        nights.append(night)
+        held.append(night["range"].get("held"))
+    assert held[13] is None and held[14] is not None
+    assert 0.77 <= np.mean(held[14:]) <= 0.9
+    assert np.mean(held[205:240]) >= 0.7  # five rough nights in, it has widened
+    assert nr.track(nights) == {"held": sum(held[-30:]), "of": 30}
+
+    # The same misses, the rough ones last or long ago: rough nights come
+    # together, so the first is wider.
+    calm, rough = (
+        [_a_night(m) for m in (-3.0, 3.0) * 12],
+        [_a_night(m) for m in (-9.0, 9.0, -9.0, 9.0, -9.0)],
+    )
+    wide, narrow = ask(calm + rough), ask(rough + calm)
+    assert wide["position_high"] - wide["position_low"] > 1.8 * (
+        narrow["position_high"] - narrow["position_low"]
+    )
+
+    # A car's night teaches nothing, is not judged, and gets no range itself.
+    odd = _a_night(-40.0)
+    odd["real"]["cars_outside"] = 20.0
+    calm = [_a_night(0.0) for _ in range(20)]
+    quiet = {"level_end": 20.0, "grid_in": 0.0}
+    said = nr.tonight(quiet, calm, reserve=5.0, kwh_per_point=K)
+    assert nr.tonight(quiet, [*calm, odd], reserve=5.0, kwh_per_point=K) == said
+    assert nr.was_short(odd, K) is None
+    assert "held" not in nr.judge(said, odd["real"], K)
+    none = nr.tonight({**quiet, "cars": 9.0}, calm, reserve=5.0, kwh_per_point=K)
+    assert "level_low" not in none and "charges a car" in nr.sentence(none)
+    # Nights that keep ending lower take the range down with them.
+    low = ask([_a_night(m) for m in (-4.0, -6.0) * 10])
+    assert low["position_high"] < 20 and low["buying"] == "unlikely"
+    # The level never shows below the reserve: what is missing is bought.
+    bad = ask([_a_night(m) for m in (-22.0, -18.0) * 10])
+    assert bad["level_low"] == bad["level_high"] == 5.0
+    assert bad["may_buy_kwh"] == 7.0 and bad["buying"] == "more likely than not"
+    assert "at its reserve, 5 %" in nr.sentence(bad)
+    assert "7 kWh or more" in nr.sentence(bad)
+    # A night is short by the reserve it had, not by tonight's.
+    assert nr.was_short(_a_night(-16.0), K) and not nr.was_short(_a_night(-15.0), K)
+    assert nr.was_short(_a_night(-16.0, ranged=False), K) is None
+
+
 def _the_nightly_record_from_plan_to_store():
     """Frozen when the night starts, settled when it is over, kept on disk."""
     nr = importlib.import_module("custom_components.nimbus_load.night_record")
@@ -289,6 +363,11 @@ def _the_nightly_record_from_plan_to_store():
         "solver_efficiency_percent": 100.0,
         "solver_battery_power_positive_is_charge": False,
         "solver_grid_meter_positive_is_import": True,
+        "solver_battery_min_soc_percent": 5.0,
+        "solver_battery_reserve_percent": 10.0,
+        "solver_battery_reserve_release_price": 0.3,
+        "solver_battery_reserve_start_hour": 0.0,
+        "solver_battery_reserve_end_hour": 6.0,
     }
     states = {
         nr._PLAN: lambda: SimpleNamespace(
@@ -353,7 +432,11 @@ def _the_nightly_record_from_plan_to_store():
         patch.setattr(nr, "_async_energy_prefs", prefs)
         patch.setattr(nr, "_announce", lambda _h, e: sent.append(e))
         patch.setattr(
-            nr, "dt_util", SimpleNamespace(now=lambda: clock["now"], as_utc=lambda t: t)
+            nr,
+            "dt_util",
+            SimpleNamespace(
+                now=lambda: clock["now"], as_utc=lambda t: t, as_local=lambda t: t
+            ),
         )
         nr.reset_night_record()
 
@@ -381,7 +464,18 @@ def _the_nightly_record_from_plan_to_store():
         assert night["balance"]["remainder_kwh"] == 0
         assert abs(night["battery"]["kwh_per_point"] - 1.0) < 0.003
         assert night["second_opinion"]["grid_out"]["percent"] == 12.0
-        assert sent == ["E1"]
+        # Said before the night, and judged after it.
+        assert sent == ["E1"] * 2 and night["range"]["needs"] == 14
+        assert nr.tonight("E1") == {}
+        # The night ends at 08:00: the reserve until 06:00 still decides, one
+        # until 05:00 doesn't, nor one that is never released.
+        assert nr._reserve(hass, end) == 10.0
+        config["solver_battery_reserve_end_hour"] = 5.0
+        assert nr._reserve(hass, end) == 5.0
+        config["solver_battery_reserve_end_hour"] = 0.0  # all day
+        assert nr._reserve(hass, end) == 10.0
+        config["solver_battery_reserve_release_price"] = 0.0
+        assert nr._reserve(hass, end) == 5.0
         assert night["summary"] and night["watch"]["status"] == "learning"
 
         # A car that doesn't say which side of the house meter it is on is
@@ -415,6 +509,9 @@ def _the_nightly_record_from_plan_to_store():
         disk.clear()
         nr.reset_night_record()
         solve(start - timedelta(minutes=2))
+        soon = nr.tonight("E1")
+        assert soon["nights"] == 0 and "No range yet" in soon["text"]
+        assert soon["reserve"] == 5.0 and soon["track_record"] is None
         power.pop("sensor.grid")
         assert solve(end + timedelta(minutes=11))["pending"] is not None
         late = solve(end + timedelta(hours=3, minutes=1))["nights"][-1]
@@ -617,6 +714,7 @@ def _the_battery_is_learned_from_its_own_nights():
 
 
 def test_todays_plan_is_captured_once_and_survives_a_restart(store):
+    _the_range_is_honest()
     hass = _hass(_rows(store["now"]))
     assert _run(fss.async_capture_todays_snapshot(hass, "E1")) is True
     assert _run(fss.async_capture_todays_snapshot(hass, "E1")) is False  # once a day
