@@ -5205,7 +5205,8 @@ class NimbusNightRecordSensor(SensorEntity):
     """The last night, planned against measured (night_record.py): the state is
     how far the plan missed, in kWh (below zero: worse than planned); the
     attributes are the causes, the energy balance with what no reading accounts
-    for, and the same for the nights before."""
+    for, and the same for the nights before. `tonight`: how the coming night may
+    really end (night_range.py)."""
 
     _attr_has_entity_name = True
     _attr_translation_key = "night_record"
@@ -5253,11 +5254,15 @@ class NimbusNightRecordSensor(SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
+        from . import night_record
+
         nights = self._nights()
+        tonight = night_record.tonight(self._entry.entry_id)
         if not nights:
-            return {}
+            return {"tonight": tonight} if tonight else {}
         return {
             **nights[-1],
+            "tonight": tonight or None,
             "nights": [
                 {
                     "night": n["night"],

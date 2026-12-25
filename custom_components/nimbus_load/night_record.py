@@ -25,13 +25,19 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import energy_ledger as ledger
+from . import night_range
 from .const import (
     CONF_BATTERY_PARTICIPANT_CHARGER_METERING,
     CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE,
     CONF_BATTERY_PARTICIPANT_POWER_SENSOR,
     CONF_GRID_SENSOR,
+    CONF_SOLVER_BATTERY_MIN_SOC_PERCENT,
     CONF_SOLVER_BATTERY_POWER_POSITIVE_IS_CHARGE,
     CONF_SOLVER_BATTERY_POWER_SENSOR,
+    CONF_SOLVER_BATTERY_RESERVE_END_HOUR,
+    CONF_SOLVER_BATTERY_RESERVE_PERCENT,
+    CONF_SOLVER_BATTERY_RESERVE_RELEASE_PRICE,
+    CONF_SOLVER_BATTERY_RESERVE_START_HOUR,
     CONF_SOLVER_BATTERY_SOC_SENSOR,
     CONF_SOLVER_GRID_METER_POSITIVE_IS_IMPORT,
     CONF_SOLVER_SOLAR_POWER_SENSOR,
@@ -100,6 +106,23 @@ def nights(entry_id: str) -> list[dict[str, Any]]:
     return list((_CACHE.get(entry_id) or {}).get("nights") or [])
 
 
+def tonight(entry_id: str) -> dict[str, Any]:
+    """What to expect of the coming (or running) night, {} when none is near."""
+    state = _CACHE.get(entry_id) or {}
+    pending = state.get("pending") or {}
+    expected = pending.get("range")
+    if not expected:
+        return {}
+    return {
+        "start": pending["start"],
+        "end": pending["end"],
+        "planned_level": pending["level_end"],
+        **expected,
+        "text": night_range.sentence(expected),
+        "track_record": night_range.track(state.get("nights") or []),
+    }
+
+
 def reset_night_record() -> None:
     """Unload/test hook: module state must not leak between entries."""
     _STORES.clear()
@@ -132,7 +155,18 @@ async def async_after_solve(hass: HomeAssistant, entry: Any) -> None:
             return
         if datetime.fromisoformat(captured["start"]) - now > _CAPTURE_AHEAD:
             return
+        captured["range"] = night_range.tonight(
+            captured,
+            state["nights"],
+            reserve=_reserve(hass, datetime.fromisoformat(captured["end"])),
+            kwh_per_point=_planned_kwh_per_point(hass),
+        )
+        changed = night_range.sentence(captured["range"]) != night_range.sentence(
+            (pending or {}).get("range") or {}
+        )
         state["pending"] = captured
+        if changed:
+            _announce(hass, entry.entry_id)
         _store_for(hass, entry.entry_id).async_delay_save(
             lambda: state, _SAVE_DELAY_SECONDS
         )
@@ -165,6 +199,10 @@ async def _async_settle(
     )
     if record["missing"] and now < end + _GIVE_UP_AFTER:
         return
+    if pending.get("range"):
+        record["range"] = night_range.judge(
+            pending["range"], record["real"], _planned_kwh_per_point(hass)
+        )
     if derived:
         # The house is what balances the rest, so nothing can be left over.
         record["house_worked_out"] = True
@@ -213,6 +251,29 @@ def _planned_kwh_per_point(hass: HomeAssistant) -> float:
     round_trip = _number(attrs.get("solver_efficiency_percent")) or 95.0
     one_way = min(round_trip / 100.0, 0.999) ** 0.5
     return capacity * health / 100.0 * one_way / 100.0
+
+
+def _reserve(hass: HomeAssistant, end: datetime) -> float:
+    """The level a night ending then stops at: the overnight reserve where it is
+    on and lasts until about then, else the battery's minimum."""
+    config = hass.states.get(_CONFIG)
+    attrs = config.attributes if config is not None else {}
+
+    def of(key: str) -> float:
+        return _number(attrs.get(key)) or 0.0
+
+    lowest = of(CONF_SOLVER_BATTERY_MIN_SOC_PERCENT)
+    reserve = of(CONF_SOLVER_BATTERY_RESERVE_PERCENT)
+    if reserve <= lowest or of(CONF_SOLVER_BATTERY_RESERVE_RELEASE_PRICE) <= 0:
+        return lowest
+    first = of(CONF_SOLVER_BATTERY_RESERVE_START_HOUR)
+    last = of(CONF_SOLVER_BATTERY_RESERVE_END_HOUR)
+    if first == last:  # all day
+        return reserve
+    # Two hours' grace: it still decides where a night ending soon after it ends.
+    local = dt_util.as_local(end)
+    into = (local.hour + local.minute / 60 - first) % 24
+    return reserve if into <= (last - first) % 24 + 2 else lowest
 
 
 def _participants(entry: Any) -> tuple[list, list]:

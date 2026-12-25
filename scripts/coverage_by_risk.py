@@ -173,6 +173,7 @@ RISK_TIERS: list[tuple[str, str, int]] = [
     ("night_record.py", "quality and reports", 4),
     ("battery_curve.py", "quality and reports", 4),
     ("battery_learner.py", "quality and reports", 4),
+    ("night_range.py", "quality and reports", 4),
     ("decision_inputs.py", "quality and reports", 4),
     ("decision_inputs_store.py", "quality and reports", 4),
 ]
