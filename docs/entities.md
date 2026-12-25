@@ -28,10 +28,10 @@ It reads the Solver's battery level, battery power, solar power and whole-house 
 
 ## Battery learned
 
-`sensor.nimbus_battery_learned` is what 1 % of the battery really gives, learned from its own nights, beside what your capacity, health and efficiency settings say. The Solver tab shows it under **Performance**. It is being tested: no plan uses it.
+`sensor.nimbus_battery_learned` is what 1 % of the battery really gives, learned from its own nights, beside what your capacity, health and efficiency settings say. The Solver tab shows it under **Performance**. It is being tested: no plan uses it. **Battery learning** (`switch.nimbus_battery_learning_enabled`, on by default) switches it off and hides the card.
 
 - **State:** kWh the house and grid get out of 1 %, over the last nights. `kwh_per_point_low`, `_middle` and `_high` are the same below 20 %, from 20 to 50 % and above 50 %, because 1 % isn't worth the same everywhere. `kwh_per_point_planned` is your settings' figure.
-- **`status`:** `shape` (three parts, from 14 nights), `one_number` (3 to 13 nights), `learning` (fewer), `no_history` (Home Assistant keeps no statistics for the sensors: they need a state class) or `not_set_up`.
+- **`status`:** `shape` (three parts, from 14 nights), `one_number` (3 to 13 nights), `learning` (fewer), `no_history` (Home Assistant keeps no statistics for the sensors: they need a state class), `not_set_up` or `off`.
 - **`test`:** the last nights, each predicted only from the nights before it, with the energy that really left the battery. `learned_error` and `settings_error` are how far each was off through the night, in points of battery level; `learned_closer` is on how many nights the learned one won. The settings are today's, also for nights before you changed them. `nine_in_ten_within` is how far the end of the night was off on nine nights in ten.
 - **`battery_changed`:** the day the battery's size changed (a module added, or one failed). Only the nights since are used.
 - **`arriving_share`:** of what leaves the battery, the share the house and grid receive. Without a whole-house or grid sensor it is unknown and taken as 1.

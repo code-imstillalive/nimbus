@@ -591,6 +591,18 @@ def _the_battery_is_learned_from_its_own_nights():
         kept["sensor.level"] = gone
         clock["now"] += timedelta(minutes=61)
         assert after_solve()["status"] == "shape"
+        # Switched off it says so once and reads nothing; on, it learns at once.
+        read, before = len(asked), hass.states.get
+        hass.states.get = lambda e: (
+            SimpleNamespace(state="off")
+            if e == "switch.nimbus_battery_learning_enabled"
+            else before(e)
+        )
+        sent.clear()
+        assert after_solve() == after_solve() == {"status": "off"}
+        assert (len(asked), len(sent)) == (read, 1)
+        hass.states.get = before
+        assert after_solve()["status"] == "shape"
         # Nothing set up, or a read that fails, costs no solve.
         del entry.options[learner.CONF_SOLVER_BATTERY_SOC_SENSOR]
         learner.reset_battery_learner()

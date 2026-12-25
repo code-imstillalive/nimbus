@@ -2074,6 +2074,12 @@ SOLVER_LOAD_FORECAST_SOURCE_POLICIES: Final = (
 )
 
 
+# Whether Nimbus learns what 1 % of the battery really gives and shows it
+# (battery_learner.py). No plan reads it, on or off.
+CONF_BATTERY_LEARNING_ENABLED: Final = "battery_learning_enabled"
+DEFAULT_BATTERY_LEARNING_ENABLED: Final = True
+
+
 # --- Nimbus's own solar forecaster (solar_forecaster/, solar_forecaster_ha.py) ------------------
 # Off by default: it downloads weather (~230 MB a day, ~35 MB per history day once) and trains a
 # model, so the household turns it on. `use` decides what the Solver does with it:

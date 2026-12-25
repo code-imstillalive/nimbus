@@ -266,6 +266,7 @@ _FEATURES: _Card = (
         ("solver_auto_include_known_solar", "Auto-include solar"),
         ("solver_calibrated_objective_enabled", "Calibrated objective"),
         ("solver_nowcast_measurement_enabled", "Nowcast measurement"),
+        ("battery_learning_enabled", "Battery learning"),
         ("solver_offer_curve_enabled", "Offer curve"),
         ("solver_flex_signals_enabled", "Flex signals (slower)"),
         ("solver_score_controllable_loads_enabled", "Score controllable loads"),
@@ -275,6 +276,10 @@ _FEATURES: _Card = (
         ("section", "Auto-include solar: finds solar forecast integrations."),
         ("section", "Calibrated objective: equal plans go to the steadier one."),
         ("section", "Nowcast: records how forecasts track reality."),
+        (
+            "section",
+            "Battery learning: shows what 1 % of the battery really gives; the plan doesn't use it.",
+        ),
         ("section", "Offer curve: publishes how the plan responds to price."),
         (
             "section",
@@ -1830,6 +1835,7 @@ def _battery_card() -> dict[str, Any]:
         f"{{% set s = states.{learned} %}}"
         "{% set a = s.attributes if s else {} %}"
         "{% macro n(v) %}{{ '%.2f' | format(v) if v is number else '—' }}{% endmacro %}"
+        "{% if a.get('status') != 'off' %}"
         "**What your battery really gives**\n\n"
         "{% if a.get('kwh_per_point') %}"
         "| 1 % is worth, kWh | Below 20 % | 20 to 50 % | Above 50 % | Overall |\n"
@@ -1856,9 +1862,10 @@ def _battery_card() -> dict[str, Any]:
         "from.\n\n"
         "{% else %}Worked out a few minutes after a restart.\n\n{% endif %}"
         "Each night is predicted only from the nights before it. Being tested: the "
-        "plan still uses your settings."
+        "plan still uses your settings.{% endif %}"
     )
-    return {"type": "markdown", "content": content}
+    # Switched off, there is no text, and Home Assistant shows no card.
+    return {"type": "markdown", "content": content, "show_empty": False}
 
 
 # The household's own cards, copied from their Forecaster tab as they are

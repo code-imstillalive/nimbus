@@ -7,6 +7,7 @@ tests it against the plan's own settings. **In shadow: no plan reads it.**
 * **Tested honestly:** each of the last nights is predicted from the nights
   before it only, once by what was learned and once by today's settings, both
   given the energy that really left the battery.
+* **Can be switched off** (`switch.nimbus_battery_learning_enabled`).
 * **Never raises**, and works in the background: a solve never waits for it.
 """
 
@@ -22,6 +23,7 @@ from homeassistant.util import dt as dt_util
 
 from . import battery_curve as curve
 from .const import (
+    CONF_BATTERY_LEARNING_ENABLED,
     CONF_GRID_SENSOR,
     CONF_SOLVER_BATTERY_POWER_POSITIVE_IS_CHARGE,
     CONF_SOLVER_BATTERY_POWER_SENSOR,
@@ -44,6 +46,8 @@ _HISTORY_DAYS = 110
 #: A failed or empty reading is tried again this much later.
 _RETRY = timedelta(hours=1)
 
+_OFF = {"status": "off"}
+
 _RESULT: dict[str, dict[str, Any]] = {}
 _NEXT: dict[str, datetime] = {}
 
@@ -63,6 +67,14 @@ def schedule(hass: HomeAssistant, entry: Any) -> None:
     """Called after every solve: learns after each noon, in the background.
     Never raises."""
     try:
+        switch = hass.states.get(f"switch.nimbus_{CONF_BATTERY_LEARNING_ENABLED}")
+        if switch is not None and switch.state == "off":
+            # Forgotten, so switching it on again learns after the next solve.
+            _NEXT.pop(entry.entry_id, None)
+            if _RESULT.get(entry.entry_id) != _OFF:
+                _RESULT[entry.entry_id] = dict(_OFF)
+                _announce(hass, entry.entry_id)
+            return
         now = dt_util.now()
         if now < _NEXT.get(entry.entry_id, now):
             return
