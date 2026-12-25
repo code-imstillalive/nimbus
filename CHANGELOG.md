@@ -16,6 +16,11 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - Install shapes (#2394): every install with the standard Solver tab. No plan, setting or entity changes.
 - Internal: a named part in the Solver tab test checks that every settings card fits its box (count unchanged).
 
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at 095bc33b** (`release/0.146.1`; installed untagged from the release PR's branch, whose `custom_components/` is identical, and restarted at 08:43 AEST, 26 Dec; read through 08:54).
+  - 127 of the 131 Nimbus entities carrying a version read 0.146.1; the other four are the daily reports. Plan `optimal`, all 148 settings unchanged, no Nimbus ERROR line and no Nimbus repair.
+  - **Card heights:** all 18 fixed-height cards of the Solver tab fit. Their content was measured in a browser with cards 457 px wide; their boxes were read from the tab devhub returns on 0.146.1. The tightest are Features (1,373 px in 1,400) and Battery, now (474 in 504). The new tab itself was not drawn on a screen, and narrower cards wrap onto more lines and can still scroll.
+- Consumer check: nothing but the height of three rows of cards on the Solver tab. An existing tab gets it from the Help tab: *Check for updates*, then *Add updated tabs beside mine*.
+
 ## [0.146.0] - 2026-12-26
 
 **Nimbus shows how each night really went, and a restart no longer drops what it has learned.**
