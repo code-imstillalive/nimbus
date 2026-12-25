@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from nimbus_load.ml import blend
+from nimbus_load.ml import blend, pattern, weather_load
 from nimbus_load.ml import occupancy as occ
 from nimbus_load.ml.features import build_features
 
@@ -324,6 +324,90 @@ def test_blending_is_a_weighted_mean_and_the_spread_is_the_range():
     ]:
         with pytest.raises(ValueError):
             call()
+
+
+def _weather_home(cooling=0.0, heating=0.0, mean=24.0, days=61):
+    """A made-up home: a steady daily shape, plus so many kW per degree the
+    day's top stands over 26 C, or the hour falls under 15 C. Its days swing
+    12 degrees in spells of three days, and day 60 breaks a hot (cold) spell.
+    """
+    i = np.arange(days * 96)
+    hour, day = (i % 96) / 4, i // 96
+    swing = np.array([0.0, 6.0, -5.0, 3.0, -6.0, 5.0])[(day // 3) % 6]
+    swing = np.where((day >= 57) & (day < 60), 7.0 if cooling else -7.0, swing)
+    swing = np.where(day == 60, -6.0 if cooling else 6.0, swing)
+    temp = mean + swing + 4 * np.sin((hour - 9) / 24 * 2 * np.pi)
+    top = np.array([temp[max(0, k - 63) : k + 1].max() for k in i])
+    load = 0.6 + 0.8 * ((hour >= 17) & (hour < 22)) + 0.05 * np.cos(i * 1.7)
+    load += cooling * np.maximum(top - 26, 0) * (hour >= 12)
+    load += heating * np.maximum(15 - temp, 0)
+    return load, temp
+
+
+def _day_ahead(load, temp, **kw):
+    """The learner's kWh for day 60 from the 60 days before it."""
+    t0, step = datetime(2026, 3, 1, tzinfo=UTC), timedelta(minutes=15)
+    e = 60 * 96
+    stamps = [t0 + step * k for k in range(e, e + 96)]
+    usual = load[:e].reshape(-1, 96)[-45:].mean(axis=0)
+    out, info = pattern.adapt_forecast(
+        [float(v) for v in usual],
+        stamps,
+        {t0 + step * k: float(load[k]) for k in range(e)},
+        lambda t: float(usual[t.hour * 4 + t.minute // 15]),
+        temps={t0 + step * k: float(v) for k, v in enumerate(temp)},
+        **kw,
+    )
+    return sum(out) / 4, load[e : e + 96].sum() / 4, info["weather"]
+
+
+def test_a_load_follows_the_weather_only_as_far_as_its_own_history_shows():
+    # A hot spell that breaks, in a home with air conditioning: without the
+    # weather the learner repeats the hot days.
+    load, temp = _weather_home(cooling=0.3)
+    said, used, _ = _day_ahead(load, temp, weather=False)
+    assert said > 1.15 * used
+    said, used, note = _day_ahead(load, temp)
+    assert said == pytest.approx(used, rel=0.08)
+    assert note["state"] == "on" and 22 <= note["cooling_from_c"] <= 28
+
+    # The same home in a cold climate, with electric heating.
+    load, temp = _weather_home(heating=0.2, mean=10.0)
+    before = abs(np.subtract(*_day_ahead(load, temp, weather=False)[:2]))
+    said, used, note = _day_ahead(load, temp)
+    assert abs(said - used) < 0.5 * before
+    assert note["state"] == "on" and max(note["heating_kw_per_c"]) > 0.1
+
+    # A home the weather does nothing to keeps the forecast it had.
+    load, temp = _weather_home()
+    plain, used, _ = _day_ahead(load, temp, weather=False)
+    said, used, note = _day_ahead(load, temp)
+    assert said == pytest.approx(plain, abs=0.1)
+
+    # An effect that has made the last weeks harder to forecast is not used:
+    # the air conditioning was sold 16 days ago.
+    load, temp = _weather_home(cooling=0.3)
+    gone = _weather_home()[0]
+    load[44 * 96 :] = gone[44 * 96 :]
+    assert _day_ahead(load, temp)[2] == {"state": "not_better"}
+
+    # Hotter than ever seen: a few degrees more, then no further.
+    load, temp = _weather_home(cooling=0.3)
+    n = 60 * 96
+    kwh = []
+    for extra in (0.0, 14.0, 30.0):
+        hot = temp.copy()
+        hot[n:] += extra
+        got, why = weather_load.split(load[:n], hot, 0)
+        assert why == "on" and (got.ahead >= 0).all()
+        kwh.append(got.ahead.sum())
+    assert kwh[0] < kwh[1] <= kwh[2] == pytest.approx(kwh[1], rel=0.25)
+
+    # Too few temperatures, or none: no weather part, never an error.
+    assert weather_load.split(load[:n], np.full(len(load), np.nan), 0) == (
+        None,
+        "too_little_temperature",
+    )
 
 
 # --- resampling recorded events ---------------------------------------------------------

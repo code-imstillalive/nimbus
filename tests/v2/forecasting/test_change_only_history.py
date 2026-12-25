@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import _ml_path  # noqa: F401
+import pytest
 from nimbus_load.ml import model as M
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -28,7 +29,9 @@ _ha_util.dt.utcnow = lambda: datetime.now(UTC)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from custom_components.nimbus_load import coordinator as coordinator_module
+from custom_components.nimbus_load import temperature_history
 from custom_components.nimbus_load.const import (
+    CONF_TEMPERATURE_SENSOR,
     STALE_MODEL_WARN_DAYS,
 )
 from custom_components.nimbus_load.coordinator import NimbusCoordinator
@@ -276,6 +279,51 @@ def test_training_fetch_marks_unavailable_and_unknown_as_gaps(caplog):
         out4 = asyncio.run(coord._async_pattern_adjust(stamps, res, nxt))
         assert out4 is res and coord._pattern_state == "filling"
         assert coord.entry.async_create_background_task.call_count == 1
+
+        # test_the_learner_is_given_the_temperature_so_far_and_ahead (26 Dec
+        # 2026: it had a place for it that nothing filled). Read once for
+        # every load, joined to the forecast, moved to the sensor's own level.
+        given = []
+
+        def _keep(base, stamps, series, profile, **kw):
+            given.append(kw["temps"])
+            return list(base), {"pattern": "on", "weather": {"state": "on"}}
+
+        coordinator_module.load_pattern.adapt_forecast = _keep
+        coord.entry.options = {CONF_TEMPERATURE_SENSOR: "sensor.t"}
+        coord.hass.data = {}
+        coord.hass.states.is_state = MagicMock(return_value=False)
+        coord._pattern_state, coord._pattern_grid_end = "ready", nxt
+        history = temperature_history.history_for(coord.hass, "sensor.t")
+        said = [(q + timedelta(hours=h), 20.0) for h in range(30)]
+        coord._pattern_cache = None
+        asyncio.run(coord._async_pattern_adjust(stamps, res, nxt, said))
+        assert given == [None]  # its history is not read yet
+        coord._pattern_cache = None
+        history.end = q - timedelta(hours=1)
+        history.past = {q - timedelta(hours=1, minutes=15): 24.0}
+        coordinator_module.get_significant_states = MagicMock(
+            side_effect=lambda hass, lo, hi, ids, **kw: {
+                ids[0]: [_FakeState("24.0", q - timedelta(hours=1), "°C")]
+            }
+        )
+        asyncio.run(coord._async_pattern_adjust(stamps, res, nxt, said))
+        quarter = q + timedelta(minutes=15)
+        temps = given[1]
+        assert temps[quarter - timedelta(minutes=15)] == 24.0
+        assert temps[quarter] == pytest.approx(24.0)  # joins what was read
+        assert coord._pattern_cache[2]["weather"] == {"state": "on"}
+        # Hours later the difference has faded towards what is usual.
+        far = history.with_forecast(quarter, said, q + timedelta(days=2), 11)
+        assert 20.0 < far[q + timedelta(hours=20)] < 20.5
+        # Past the forecast's end an hour takes the same hour a day earlier.
+        late = q + timedelta(hours=40)
+        assert far[late] == pytest.approx(far[late - timedelta(days=1)], abs=0.3)
+        # Switched off: the learner goes without.
+        coord._pattern_cache = None
+        coord.hass.states.is_state = MagicMock(return_value=True)
+        asyncio.run(coord._async_pattern_adjust(stamps, res, nxt, said))
+        assert given[2] is None
     finally:
         coordinator_module.load_pattern.adapt_forecast = real_adapt
 

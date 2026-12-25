@@ -41,7 +41,12 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from . import device_observation, forecast_hold, temp_forecast_store
+from . import (
+    device_observation,
+    forecast_hold,
+    temp_forecast_store,
+    temperature_history,
+)
 from .anomaly import ResidualDriftStatus, detect_residual_drift, residual_drift_status
 from .const import (
     CONF_BATTERY_PARTICIPANT_CHARGER_METERING,
@@ -55,6 +60,7 @@ from .const import (
     CONF_HUMIDITY_SENSOR,
     CONF_HYBRID_RECENT_DAYS,
     CONF_LOAD_SENSOR,
+    CONF_LOAD_WEATHER_ENABLED,
     CONF_OCCUPANCY_DEPARTURE,
     CONF_OCCUPANCY_ENTITY,
     CONF_OCCUPANCY_ON_MEANS_AWAY,
@@ -2212,6 +2218,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         load_pattern.grid_means, events, start, end
                     )
                     tails[sensor] = _last_before(events, end)
+                await self._async_pattern_temperature(end)
                 self._pattern_grids = grids
                 self._pattern_tails = tails
                 self._pattern_grid_end = end
@@ -2291,11 +2298,50 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._pattern_tails[sensor] = tail
         self._pattern_grid_end = quarter
 
+    async def _async_pattern_temperature(self, quarter: datetime) -> None:
+        """Bring the temperature sensor's history, shared by every load, up to
+        `quarter`. Never raises: without it the learner goes without weather."""
+        sensor = self._temp_sensor
+        if sensor is None:
+            return
+        try:
+            await temperature_history.history_for(self.hass, sensor).async_extend(
+                quarter,
+                lambda start, end: self._async_fetch_change_only_history(
+                    sensor, start, end
+                ),
+                self.hass.async_add_executor_job,
+            )
+        except Exception:
+            _LOGGER.debug("Temperature history not read", exc_info=True)
+
+    async def _async_pattern_temps(
+        self,
+        quarter: datetime,
+        until: datetime,
+        forecast: list[tuple[datetime, float]],
+    ) -> dict[datetime, float] | None:
+        """The temperature so far and ahead for the pattern learner, or None
+        when there is no temperature sensor or the household switched it off."""
+        if self._temp_sensor is None or self.hass.states.is_state(
+            f"switch.nimbus_{CONF_LOAD_WEATHER_ENABLED}", "off"
+        ):
+            return None
+        history = temperature_history.history_for(self.hass, self._temp_sensor)
+        if history.end is None:
+            return None  # read in the background, with the learner's own history
+        await self._async_pattern_temperature(quarter)
+        ahead = [(dt_util.as_utc(t), v) for t, v in forecast]
+        return history.with_forecast(
+            quarter, ahead, until, dt_util.as_local(quarter).hour
+        )
+
     async def _async_pattern_adjust(
         self,
         timestamps: list[datetime],
         result: PredictionResult,
         now_utc: datetime,
+        temp_forecast: list[tuple[datetime, float]] | None = None,
     ) -> PredictionResult:
         """The forecast adjusted by the house's recent usage
         (ml/pattern.py), with the model's band moved by the same amount.
@@ -2327,10 +2373,18 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     for sensor in self._pattern_sub_meters
                 }
                 stamps = [dt_util.as_utc(t) for t in timestamps]
+                temps = await self._async_pattern_temps(
+                    quarter, stamps[-1] + timedelta(minutes=15), temp_forecast or []
+                )
 
                 def job() -> tuple[list[float], dict]:
                     return load_pattern.adapt_forecast(
-                        preds, stamps, series, profile, sub_meters=subs or None
+                        preds,
+                        stamps,
+                        series,
+                        profile,
+                        sub_meters=subs or None,
+                        temps=temps,
                     )
 
                 adjusted, info = await self.hass.async_add_executor_job(job)
@@ -2342,7 +2396,13 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 # pass the recorder's attribute limit).
                 summary = {
                     k: info[k]
-                    for k in ("pattern", "pattern_weights", "sub_meters", "temperature")
+                    for k in (
+                        "pattern",
+                        "pattern_weights",
+                        "sub_meters",
+                        "temperature",
+                        "weather",
+                    )
                     if k in info
                 }
                 self._pattern_cache = (quarter, deltas, summary)
@@ -2654,7 +2714,9 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         preds = result.values
         if self._pattern_eligible:
-            result = await self._async_pattern_adjust(timestamps, result, now_utc)
+            result = await self._async_pattern_adjust(
+                timestamps, result, now_utc, temp_forecast
+            )
             preds = result.values
         # nimbus #1847: away times take the away profile.
         preds, away = self._occupancy_adjust(timestamps, preds)

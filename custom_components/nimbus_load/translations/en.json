@@ -1986,6 +1986,9 @@
       "battery_learning_enabled": {
         "name": "Battery Learning"
       },
+      "load_weather_enabled": {
+        "name": "Load Forecast Follows Weather"
+      },
       "solve_on_price_change": {
         "name": "Solve on Price Change"
       },
