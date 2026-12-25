@@ -275,98 +275,111 @@ def test_training_fetch_marks_unavailable_and_unknown_as_gaps(caplog):
         out4 = asyncio.run(coord._async_pattern_adjust(stamps, res, nxt))
         assert out4 is res and coord._pattern_state == "filling"
         assert coord.entry.async_create_background_task.call_count == 1
-
-        # test_the_learners_adjustment_outlives_a_restart (25 Dec 2026): the
-        # history takes minutes to read after a start, and the model's own
-        # forecast was planned on meanwhile. The last adjustment is held.
-        from custom_components.nimbus_load import pattern_hold
-
-        class _Disk:
-            saved = None
-
-            def async_delay_save(self, data_func, _delay):
-                _Disk.saved = data_func()
-
-            async def async_load(self):
-                return _Disk.saved
-
-        def _start(sensor="sensor.x"):
-            c = _bare()
-            c.__class__ = type("_C", (_Coord,), {"_load_sensor": sensor})
-            c.hass.async_add_executor_job = AsyncMock(side_effect=_job)
-            c.hass.data = {}  # a new start: nothing in memory
-            c._trained = coord._trained
-            c.entry.subentries = {}
-            c.entry.async_create_background_task = (
-                coord.entry.async_create_background_task
-            )
-            c.subentry.subentry_id = "01ABC"
-            c._pattern_state = "empty"
-            c._pattern_cache = None
-            c._pattern_held_from = None
-            return c
-
-        def _stepped(base, stamps, series, profile, **_kw):
-            return [b + k for k, b in enumerate(base)], {"pattern": "on"}
-
-        def _adjust(c, at, first, model=res):
-            grid = [at] + [first + timedelta(minutes=15 * k) for k in range(3)]
-            return asyncio.run(c._async_pattern_adjust(grid, model, at))
-
-        real_store = pattern_hold._store
-        pattern_hold._store = lambda _hass, _data: _Disk()
-        try:
-            before = _start()
-            before._pattern_state = "ready"
-            before._pattern_grids = {"sensor.x": {q - timedelta(minutes=15): 2.0}}
-            before._pattern_grid_end = q
-            before._pattern_tails = {"sensor.x": (q - timedelta(minutes=5), 2.0)}
-            coordinator_module.load_pattern.adapt_forecast = _stepped
-            quarter = timedelta(minutes=15)
-            made = q + timedelta(minutes=3)
-            # 2 kW at q+15, 3 at q+30, 4 at q+45 (and now takes q+15's change).
-            assert _adjust(before, made, q + quarter).values == [2.0, 2.0, 3.0, 4.0]
-            assert _Disk.saved["01ABC"]["values"] == [2.0, 3.0, 4.0]
-
-            # Restarted 15 minutes later: held by the clock, not by position.
-            after = _start()
-            held = _adjust(after, made + quarter, q + 2 * quarter)
-            assert held.values == [2.0, 3.0, 4.0, 4.0]
-            assert held.model_lower == [1.5, 2.5, 3.5, 3.5]
-            assert after._pattern_state == "filling"
-            assert after._pattern_held_from == made
-            # Right after a start the model's own forecast can be well off too.
-            # It is the learner's forecast that is held, not its change.
-            wild = PredictionResult([9.0] * 4, [8.5] * 4, [9.5] * 4)
-            held = _adjust(_start(), made + quarter, q + 2 * quarter, wild)
-            assert held.values == [2.0, 3.0, 4.0, 4.0]
-            assert held.model_upper == [2.5, 3.5, 4.5, 4.5]
-            # A calculation that fails holds it too, from memory.
-            before._pattern_grid_end = q + quarter
-            coordinator_module.load_pattern.adapt_forecast = _boom
-            assert (
-                _adjust(before, made + quarter, q + 2 * quarter).values == held.values
-            )
-            assert before._pattern_held_from == made
-
-            # Nothing usable: the model's own forecast, exactly as before.
-            late = made + pattern_hold.MAX_AGE + quarter
-            assert _adjust(_start(), late, late) is res  # too old
-            assert _adjust(_start("sensor.y"), made + quarter, q + 2 * quarter) is res
-            good = _Disk.saved
-            for broken in (
-                None,
-                {"01ABC": {"sensor": "sensor.x"}},
-                {"01ABC": {**good["01ABC"], "values": [1.0, float("nan")]}},
-            ):
-                _Disk.saved = broken
-                c = _start()
-                assert _adjust(c, made + quarter, q + 2 * quarter) is res
-                assert c._pattern_held_from is None
-        finally:
-            pattern_hold._store = real_store
     finally:
         coordinator_module.load_pattern.adapt_forecast = real_adapt
+
+    # test_what_was_learned_outlives_a_restart (25 Dec 2026): the learner's
+    # history and the away profile are both read in the background after a
+    # start, and the model's bare forecast was planned on meanwhile. The last
+    # finished forecast is held instead, whichever of the two is missing.
+    from custom_components.nimbus_load import forecast_hold
+
+    class _Disk:
+        saved = None
+
+        def async_delay_save(self, data_func, _delay):
+            _Disk.saved = data_func()
+
+        async def async_load(self):
+            return _Disk.saved
+
+    def _start(sensor="sensor.x", *, learner=True, away=None):
+        """A coordinator just after a start: nothing in memory, neither built.
+        `away` is the home/away entity, for a load that has one."""
+        c = _bare()
+        c.__class__ = type(
+            "_C",
+            (_Coord,),
+            {
+                "_load_sensor": sensor,
+                "_pattern_eligible": learner,
+                "_occupancy_entity": away,
+            },
+        )
+        c.hass.data = {}
+        c.subentry.subentry_id = "01ABC"
+        c._pattern_state, c._pattern_cache = "empty", None
+        c._occupancy = c._hold_quarter = c._held_from = None
+        return c
+
+    def _finish(c, at, first, model, preds):
+        grid = [at] + [first + timedelta(minutes=15 * k) for k in range(3)]
+        return asyncio.run(c._async_hold_forecast(grid, model, preds, at))
+
+    quarter = timedelta(minutes=15)
+    made = q + timedelta(minutes=3)
+    bare = PredictionResult([9.0] * 4, [8.5] * 4, [9.5] * 4)  # the model alone
+    learned = [2.0, 2.0, 3.0, 4.0]  # now, then q+15, q+30, q+45
+    real_store = forecast_hold._store
+    forecast_hold._store = lambda _hass, _data: _Disk()
+    try:
+        before = _start(away="person.x")
+        # The learner is there, the away profile isn't yet: not kept.
+        before._pattern_state = "ready"
+        before._pattern_cache = (q, [1.0], {"pattern": "on"})
+        assert _finish(before, made, q + quarter, bare, learned) == (bare, learned)
+        assert _Disk.saved is None
+        before._occupancy = {"kept": True}
+        assert _finish(before, made, q + quarter, bare, learned) == (bare, learned)
+        assert _Disk.saved["01ABC"]["values"] == [2.0, 3.0, 4.0]
+        assert before._pattern_attr() == {"pattern": "on"}
+
+        # Restarted 15 minutes later: held by the clock, not by position. The
+        # step past its end takes the last value (there is no day before).
+        for after in (_start(), _start(learner=False, away="person.x")):
+            result, preds = _finish(after, made + quarter, q + 2 * quarter, bare, [9.0])
+            assert preds == result.values == [2.0, 3.0, 4.0, 4.0]
+            assert result.model_lower == [1.5, 2.5, 3.5, 3.5]
+            assert after._pattern_attr()["held_from"] == made.isoformat()
+        # A calculation that failed for this quarter holds it too, from memory.
+        before._pattern_cache = (q, [], {"pattern": "error"})
+        _result, preds = _finish(before, made + quarter, q + 2 * quarter, bare, [9.0])
+        assert preds == [2.0, 3.0, 4.0, 4.0]
+        # So does a learner that is reading its history again (a sub-meter was
+        # added), whatever it worked out before.
+        before._pattern_state = "filling"
+        before._pattern_cache = (q, [1.0], {"pattern": "on"})
+        _result, preds = _finish(before, made + quarter, q + 2 * quarter, bare, [9.0])
+        assert preds == [2.0, 3.0, 4.0, 4.0]
+        # Past its end, the same time a day earlier.
+        day = {**_Disk.saved["01ABC"], "values": [float(k) for k in range(96)]}
+        c = _start()
+        c.hass.data = {"nimbus_load": {"forecast_hold": {"01ABC": day}}}
+        far = q + quarter + timedelta(hours=24, minutes=30)
+        got = asyncio.run(
+            forecast_hold.async_held(c.hass, "01ABC", "sensor.x", [far], made)
+        )
+        assert got == ([2.0], made)
+
+        # Nothing usable: the model's own forecast, exactly as before.
+        def _bare_forecast(c, at):
+            out = _finish(c, at, at, bare, bare.values)
+            return out == (bare, bare.values) and c._held_from is None
+
+        assert _bare_forecast(_start(), made + forecast_hold.MAX_AGE + quarter)
+        assert _bare_forecast(_start("sensor.y"), made + quarter)
+        # A load nothing adjusts is left alone, and never kept.
+        assert _bare_forecast(_start(learner=False), made + quarter)
+        good = _Disk.saved["01ABC"]
+        for broken in (
+            None,
+            {"01ABC": {"sensor": "sensor.x"}},
+            {"01ABC": {**good, "values": [1.0, float("nan")]}},
+        ):
+            _Disk.saved = broken
+            assert _bare_forecast(_start(), made + quarter)
+    finally:
+        forecast_hold._store = real_store
 
     # test_the_learner_follows_a_new_usage_pattern (13 Dec 2026). Synthetic:
     # 20 days at 1.3 kW overnight, then three nights at 2.7 kW (guests, heat,
