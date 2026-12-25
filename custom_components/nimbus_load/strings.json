@@ -1543,6 +1543,9 @@
       "night_record": {
         "name": "Night Record"
       },
+      "battery_learned": {
+        "name": "Battery Learned"
+      },
       "best_candidate_cost": {
         "name": "Backtest Best Candidate Cost"
       },
@@ -1980,6 +1983,9 @@
       }
     },
     "switch": {
+      "battery_learning_enabled": {
+        "name": "Battery Learning"
+      },
       "solve_on_price_change": {
         "name": "Solve on Price Change"
       },
