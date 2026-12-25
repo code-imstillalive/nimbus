@@ -313,11 +313,10 @@ def _the_nightly_record_from_plan_to_store():
     async def prefs(_hass):
         return {"energy_sources": [{"type": "grid", "stat_energy_to": "sensor.sold"}]}
 
-    dch = importlib.import_module("custom_components.nimbus_load.device_contract_ha")
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(nr, "Store", _Store)
         patch.setattr(nr, "_async_statistics", statistics)
-        patch.setattr(dch, "_async_energy_prefs", prefs)
+        patch.setattr(nr, "_async_energy_prefs", prefs)
         patch.setattr(nr, "_announce", lambda _h, e: sent.append(e))
         patch.setattr(
             nr, "dt_util", SimpleNamespace(now=lambda: clock["now"], as_utc=lambda t: t)
