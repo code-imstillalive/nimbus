@@ -1,16 +1,16 @@
-"""The pattern learner's last forecast per load, kept so a restart, a reload
-or one failed calculation doesn't drop it.
+"""The last finished forecast per load, kept so a restart, a reload or one
+failed calculation doesn't drop what Nimbus has learned.
 
-The learner (`ml/pattern.py`) needs its 60 days of history before it can adjust
-a forecast, and reads them in the background after every start. For those few
-minutes the model's own forecast was planned on instead, so after a restart the
-night's house forecast could fall by 40 % and come back minutes later.
+A load's forecast is the model's, adjusted twice: by the pattern learner
+(`ml/pattern.py`) and by the away profile (`ml/occupancy.py`). Both are built
+from weeks of history, read in the background after every start. For those few
+minutes the model's bare forecast was planned on, so a restart could take 40 %
+off a busy house's night, or forget a trip, and put it back minutes later.
 
-So the last adjusted forecast is held until the learner is ready again:
+So the last finished forecast is held until both are there again:
 
-* **The forecast itself, not the change it made.** Right after a start the
-  model's own forecast can be well off too (seen on a test box: 78 kWh for the
-  day, 55 two minutes later), so the same change on top of it is just as wrong.
+* **The finished forecast, not the changes made to it,** so it covers every
+  step after the model with one mechanism.
 * **By clock time, not by position.** Each value belongs to a quarter hour of
   the day, and time has moved on since it was worked out. A step past its end
   takes the value a day earlier.
@@ -40,12 +40,12 @@ _DAY = 96  # steps
 MAX_AGE = timedelta(hours=6)
 
 _STORE_VERSION = 1
-_STORE_KEY = f"{DOMAIN}_pattern_hold"
+_STORE_KEY = f"{DOMAIN}_forecast_hold"
 # Seconds a write waits, so every load's forecast lands in the same save.
 _SAVE_DELAY_SECONDS = 60
-_HELD = "pattern_hold"
-_LOADED = "pattern_hold_loaded"
-_STORE = "pattern_hold_store"
+_HELD = "forecast_hold"
+_LOADED = "forecast_hold_loaded"
+_STORE = "forecast_hold_store"
 
 
 def _domain_data(hass: HomeAssistant) -> dict[str, Any] | None:
@@ -73,7 +73,7 @@ def keep(
     first: datetime,
     values: list[float],
 ) -> None:
-    """Remember an adjusted forecast: made at `made`, `values[i]` (kW) for the
+    """Remember a finished forecast: made at `made`, `values[i]` (kW) for the
     quarter hour `first + i * 15 min`."""
     try:
         domain_data = _domain_data(hass)
@@ -90,7 +90,7 @@ def keep(
             lambda: dict(held), _SAVE_DELAY_SECONDS
         )
     except Exception:  # a record-keeper must not cost a forecast
-        _LOGGER.debug("Nimbus: learner forecast not kept", exc_info=True)
+        _LOGGER.debug("Nimbus: forecast not kept", exc_info=True)
 
 
 async def async_held(
@@ -136,5 +136,5 @@ async def async_held(
 
         return [at(t) for t in timestamps], made
     except Exception:  # a record-keeper must not cost a forecast
-        _LOGGER.debug("Nimbus: held learner forecast not usable", exc_info=True)
+        _LOGGER.debug("Nimbus: held forecast not usable", exc_info=True)
         return None
