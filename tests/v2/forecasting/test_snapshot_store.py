@@ -523,6 +523,7 @@ def _the_nightly_record_from_plan_to_store():
 
 
 def test_todays_plan_is_captured_once_and_survives_a_restart(store):
+    _the_range_is_honest()
     hass = _hass(_rows(store["now"]))
     assert _run(fss.async_capture_todays_snapshot(hass, "E1")) is True
     assert _run(fss.async_capture_todays_snapshot(hass, "E1")) is False  # once a day
@@ -535,7 +536,6 @@ def test_todays_plan_is_captured_once_and_survives_a_restart(store):
     assert _run(fss.async_load_snapshot(hass, "E1", key)) == snap
     assert _run(fss.async_load_snapshot(hass, "E1", "1999-01-01")) is None
     _the_ledger_accounts_for_every_kwh()
-    _the_range_is_honest()
 
 
 @pytest.mark.parametrize(
