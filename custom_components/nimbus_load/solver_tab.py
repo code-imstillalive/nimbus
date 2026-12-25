@@ -266,6 +266,7 @@ _FEATURES: _Card = (
         ("solver_auto_include_known_solar", "Auto-include solar"),
         ("solver_calibrated_objective_enabled", "Calibrated objective"),
         ("solver_nowcast_measurement_enabled", "Nowcast measurement"),
+        ("battery_learning_enabled", "Battery learning"),
         ("solver_offer_curve_enabled", "Offer curve"),
         ("solver_flex_signals_enabled", "Flex signals (slower)"),
         ("solver_score_controllable_loads_enabled", "Score controllable loads"),
@@ -275,6 +276,10 @@ _FEATURES: _Card = (
         ("section", "Auto-include solar: finds solar forecast integrations."),
         ("section", "Calibrated objective: equal plans go to the steadier one."),
         ("section", "Nowcast: records how forecasts track reality."),
+        (
+            "section",
+            "Battery learning: shows what 1 % of the battery really gives; the plan doesn't use it.",
+        ),
         ("section", "Offer curve: publishes how the plan responds to price."),
         (
             "section",
@@ -1823,6 +1828,46 @@ def _night_card() -> dict[str, Any]:
     return {"type": "markdown", "content": content}
 
 
+def _battery_card() -> dict[str, Any]:
+    """What 1 % of the battery really gives (battery_learner.py)."""
+    learned = "${@battery_learned}"
+    content = (
+        f"{{% set s = states.{learned} %}}"
+        "{% set a = s.attributes if s else {} %}"
+        "{% macro n(v) %}{{ '%.2f' | format(v) if v is number else '—' }}{% endmacro %}"
+        "**What your battery really gives**\n\n"
+        "{% if a.get('status') == 'off' %}Off. Switch on **Battery learning** under "
+        "Features to start it again.{% else %}"
+        "{% if a.get('kwh_per_point') %}"
+        "| 1 % is worth, kWh | Below 20 % | 20 to 50 % | Above 50 % | Overall |\n"
+        "|:---|---:|---:|---:|---:|\n"
+        "| Learned, {{ a.nights }} nights | {{ n(a.kwh_per_point_low) }} "
+        "| {{ n(a.kwh_per_point_middle) }} | {{ n(a.kwh_per_point_high) }} "
+        "| **{{ n(a.kwh_per_point) }}** |\n"
+        "| Your settings | {{ n(a.get('kwh_per_point_planned')) }} "
+        "| {{ n(a.get('kwh_per_point_planned')) }} "
+        "| {{ n(a.get('kwh_per_point_planned')) }} "
+        "| **{{ n(a.get('kwh_per_point_planned')) }}** |\n\n"
+        "{% if a.get('test') %}{% set t = a.test %}"
+        "On the last {{ t.nights }} nights, what was learned was off by "
+        "**{{ n(t.learned_error) }}** points of battery level on average through the "
+        "night, your settings by **{{ n(t.settings_error) }}**. It was closer on "
+        "{{ t.learned_closer }} of them.\n\n{% endif %}"
+        "{% if a.get('battery_changed') %}Your battery changed around "
+        "{{ as_datetime(a.battery_changed ~ 'T00:00:00').strftime('%d %b') }}; "
+        "only the nights since are used.\n\n{% endif %}"
+        "{% elif a.get('status') == 'learning' %}Learning: {{ a.nights }} of 3 nights "
+        "so far.\n\n"
+        "{% elif a.get('status') == 'no_history' %}Home Assistant keeps no statistics "
+        "for the battery power or level sensor, so there is nothing to learn "
+        "from.\n\n"
+        "{% else %}Worked out a few minutes after a restart.\n\n{% endif %}"
+        "Each night is predicted only from the nights before it. Being tested: the "
+        "plan still uses your settings.{% endif %}"
+    )
+    return {"type": "markdown", "content": content}
+
+
 # The household's own cards, copied from their Forecaster tab as they are
 # (household, 12 Oct 2026: "move things as they are"), entity ids resolved
 # per install. Edits: the EPR card's `{% if %}` no longer leaves a
@@ -2095,7 +2140,7 @@ def template() -> list[dict[str, Any]]:
         _section([_styled(_energy_pie(), _FILL)], 2, half),
         banners["Performance"],
         _section([_cost_chart()], 4, {"rows": 6}),
-        _section([_night_card()], 4),
+        _section([_night_card(), _battery_card()], 4),
         _section([_styled(_HOUSEHOLD_QUALITY, _QUALITY_STYLE)], 1, row),
         _section([_styled(_glance_chart(), _CHART_FIGURES_BELOW)], 1, row),
         _section([_styled(_score_chart(), _CHART_FIGURES_BELOW)], 1, row),

@@ -26,6 +26,18 @@ Each sub-device is a HA device parented to the hub via `via_device`. The parent 
 
 It reads the Solver's battery level, battery power, solar power and whole-house sensors and the grid meter. Without a whole-house sensor the house is worked out from the others (`house_worked_out`), so there is no remainder to watch. 90 nights are kept; the last 14 are in `nights`.
 
+## Battery learned
+
+`sensor.nimbus_battery_learned` is what 1 % of the battery really gives, learned from its own nights, beside what your capacity, health and efficiency settings say. The Solver tab shows it under **Performance**. It is being tested: no plan uses it. **Battery learning** (`switch.nimbus_battery_learning_enabled`, on by default) switches it off; its card then says so.
+
+- **State:** kWh the house and grid get out of 1 %, over the last nights. `kwh_per_point_low`, `_middle` and `_high` are the same below 20 %, from 20 to 50 % and above 50 %, because 1 % isn't worth the same everywhere. `kwh_per_point_planned` is your settings' figure.
+- **`status`:** `shape` (three parts, from 14 nights), `one_number` (3 to 13 nights), `learning` (fewer), `no_history` (Home Assistant keeps no statistics for the sensors: they need a state class), `not_set_up` or `off`.
+- **`test`:** the last nights, each predicted only from the nights before it, with the energy that really left the battery. `learned_error` and `settings_error` are how far each was off through the night, in points of battery level; `learned_closer` is on how many nights the learned one won. The settings are today's, also for nights before you changed them. `nine_in_ten_within` is how far the end of the night was off on nine nights in ten.
+- **`battery_changed`:** the day the battery's size changed (a module added, or one failed). Only the nights since are used.
+- **`arriving_share`:** of what leaves the battery, the share the house and grid receive. Without a whole-house or grid sensor it is unknown and taken as 1.
+
+It reads Home Assistant's hourly long-term statistics, once a day after noon, so it can learn from nights before Nimbus was installed. Nights with readings that can't be true are left out.
+
 ## Nimbus Quality
 
 Publishes the Efficiency Performance Ratio (EPR) and the cost decomposition behind it. Recomputed every solve tick.
