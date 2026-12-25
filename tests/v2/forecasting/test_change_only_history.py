@@ -275,6 +275,96 @@ def test_training_fetch_marks_unavailable_and_unknown_as_gaps(caplog):
         out4 = asyncio.run(coord._async_pattern_adjust(stamps, res, nxt))
         assert out4 is res and coord._pattern_state == "filling"
         assert coord.entry.async_create_background_task.call_count == 1
+
+        # test_the_learners_adjustment_outlives_a_restart (25 Dec 2026): the
+        # history takes minutes to read after a start, and the model's own
+        # forecast was planned on meanwhile. The last adjustment is held.
+        from custom_components.nimbus_load import pattern_hold
+
+        class _Disk:
+            saved = None
+
+            def async_delay_save(self, data_func, _delay):
+                _Disk.saved = data_func()
+
+            async def async_load(self):
+                return _Disk.saved
+
+        def _start(sensor="sensor.x"):
+            c = _bare()
+            c.__class__ = type("_C", (_Coord,), {"_load_sensor": sensor})
+            c.hass.async_add_executor_job = AsyncMock(side_effect=_job)
+            c.hass.data = {}  # a new start: nothing in memory
+            c._trained = coord._trained
+            c.entry.subentries = {}
+            c.entry.async_create_background_task = (
+                coord.entry.async_create_background_task
+            )
+            c.subentry.subentry_id = "01ABC"
+            c._pattern_state = "empty"
+            c._pattern_cache = None
+            c._pattern_held_from = None
+            return c
+
+        def _stepped(base, stamps, series, profile, **_kw):
+            return [b + k for k, b in enumerate(base)], {"pattern": "on"}
+
+        def _adjust(c, at, first, model=res):
+            grid = [at] + [first + timedelta(minutes=15 * k) for k in range(3)]
+            return asyncio.run(c._async_pattern_adjust(grid, model, at))
+
+        real_store = pattern_hold._store
+        pattern_hold._store = lambda _hass, _data: _Disk()
+        try:
+            before = _start()
+            before._pattern_state = "ready"
+            before._pattern_grids = {"sensor.x": {q - timedelta(minutes=15): 2.0}}
+            before._pattern_grid_end = q
+            before._pattern_tails = {"sensor.x": (q - timedelta(minutes=5), 2.0)}
+            coordinator_module.load_pattern.adapt_forecast = _stepped
+            quarter = timedelta(minutes=15)
+            made = q + timedelta(minutes=3)
+            # 2 kW at q+15, 3 at q+30, 4 at q+45 (and now takes q+15's change).
+            assert _adjust(before, made, q + quarter).values == [2.0, 2.0, 3.0, 4.0]
+            assert _Disk.saved["01ABC"]["values"] == [2.0, 3.0, 4.0]
+
+            # Restarted 15 minutes later: held by the clock, not by position.
+            after = _start()
+            held = _adjust(after, made + quarter, q + 2 * quarter)
+            assert held.values == [2.0, 3.0, 4.0, 4.0]
+            assert held.model_lower == [1.5, 2.5, 3.5, 3.5]
+            assert after._pattern_state == "filling"
+            assert after._pattern_held_from == made
+            # Right after a start the model's own forecast can be well off too.
+            # It is the learner's forecast that is held, not its change.
+            wild = PredictionResult([9.0] * 4, [8.5] * 4, [9.5] * 4)
+            held = _adjust(_start(), made + quarter, q + 2 * quarter, wild)
+            assert held.values == [2.0, 3.0, 4.0, 4.0]
+            assert held.model_upper == [2.5, 3.5, 4.5, 4.5]
+            # A calculation that fails holds it too, from memory.
+            before._pattern_grid_end = q + quarter
+            coordinator_module.load_pattern.adapt_forecast = _boom
+            assert (
+                _adjust(before, made + quarter, q + 2 * quarter).values == held.values
+            )
+            assert before._pattern_held_from == made
+
+            # Nothing usable: the model's own forecast, exactly as before.
+            late = made + pattern_hold.MAX_AGE + quarter
+            assert _adjust(_start(), late, late) is res  # too old
+            assert _adjust(_start("sensor.y"), made + quarter, q + 2 * quarter) is res
+            good = _Disk.saved
+            for broken in (
+                None,
+                {"01ABC": {"sensor": "sensor.x"}},
+                {"01ABC": {**good["01ABC"], "values": [1.0, float("nan")]}},
+            ):
+                _Disk.saved = broken
+                c = _start()
+                assert _adjust(c, made + quarter, q + 2 * quarter) is res
+                assert c._pattern_held_from is None
+        finally:
+            pattern_hold._store = real_store
     finally:
         coordinator_module.load_pattern.adapt_forecast = real_adapt
 
