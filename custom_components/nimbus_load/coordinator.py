@@ -23,7 +23,7 @@ import logging
 import math
 import pickle
 from bisect import bisect_right
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
@@ -44,6 +44,9 @@ from homeassistant.util import dt as dt_util
 from . import device_observation, temp_forecast_store
 from .anomaly import ResidualDriftStatus, detect_residual_drift, residual_drift_status
 from .const import (
+    CONF_BATTERY_PARTICIPANT_CHARGER_METERING,
+    CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE,
+    CONF_BATTERY_PARTICIPANT_POWER_SENSOR,
     CONF_BATTERY_SENSOR,
     CONF_CURTAILMENT_SENSOR,
     CONF_EXPECTED_LOAD_KW,
@@ -87,17 +90,20 @@ from .const import (
     LAG_LONG_STEPS,
     MIN_FORECAST_HORIZON_HOURS,
     MIN_TRAINING_POINTS,
+    PARTICIPANT_CHARGER_METERING_OUTSIDE,
     RESAMPLE_MINUTES,
     SIGNAL_ROLE_HUMIDITY,
     SIGNAL_ROLE_OTHER,
     SIGNAL_ROLE_TEMPERATURE,
     STALE_MODEL_WARN_DAYS,
+    SUBENTRY_TYPE_BATTERY_PARTICIPANT,
     SUBENTRY_TYPE_SIGNAL,
     TRAINING_SOURCE_HYBRID,
     TRAINING_SOURCE_LTS,
     TRAINING_SOURCE_RECORDER,
     UPDATE_INTERVAL_MINUTES,
 )
+from .house_meter import without_charging
 from .ml import occupancy as occupancy_model
 from .ml import pattern as load_pattern
 from .ml.features import FEATURE_NAMES
@@ -585,12 +591,71 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         nimbus #1994 removed the last one. Blank means no load is treated
         as the Whole House.
         """
-        whole_house_sensor = self.entry.options.get(
-            CONF_SOLVER_WHOLE_HOUSE_CROSS_CHECK_SENSOR
+        return (
+            self.subentry.subentry_type == SUBENTRY_TYPE_SIGNAL or self._is_whole_house
         )
-        return self.subentry.subentry_type == SUBENTRY_TYPE_SIGNAL or bool(
-            whole_house_sensor and self._load_sensor == whole_house_sensor
-        )
+
+    @property
+    def _is_whole_house(self) -> bool:
+        """Whether this forecasts the wizard's whole-house meter."""
+        sensor = self.entry.options.get(CONF_SOLVER_WHOLE_HOUSE_CROSS_CHECK_SENSOR)
+        return bool(sensor and self._load_sensor == sensor)
+
+    def _charging_in_meter(self) -> list[tuple[str, bool, str | None]]:
+        """The Battery Participants whose charging is taken off this load's
+        history (house_meter.py): (power sensor, positive is charge, metering
+        setting). Only for the whole-house meter; they are planned on their
+        own, so the forecast must not carry them too."""
+        if not self._is_whole_house:
+            return []
+        out = []
+        for sub in (getattr(self.entry, "subentries", None) or {}).values():
+            if sub.subentry_type != SUBENTRY_TYPE_BATTERY_PARTICIPANT:
+                continue
+            sensor = sub.data.get(CONF_BATTERY_PARTICIPANT_POWER_SENSOR)
+            metering = sub.data.get(CONF_BATTERY_PARTICIPANT_CHARGER_METERING)
+            if (
+                not sensor
+                or sensor == self._load_sensor
+                or metering == PARTICIPANT_CHARGER_METERING_OUTSIDE
+            ):
+                continue
+            unit = energy_unit_of(self.hass, sensor)
+            if unit is not None:
+                warn_ignored_once(sensor, unit, "battery participant power")
+                continue
+            positive = bool(
+                sub.data.get(CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE)
+            )
+            out.append((sensor, positive, metering))
+        return out
+
+    async def _async_without_charging(
+        self,
+        events: list[tuple[datetime, float]],
+        fetch: Callable[[str], Awaitable[list[tuple[datetime, float]]]],
+    ) -> list[tuple[datetime, float]]:
+        """This load's history with the charging inside its meter taken off.
+        `fetch` reads one participant's power (kW) over the same time, the same
+        way. One that cannot be read is left in, with a warning."""
+        cars = []
+        for sensor, positive, metering in self._charging_in_meter():
+            try:
+                power = await fetch(sensor)
+            except Exception:
+                _LOGGER.warning(
+                    "%s: %s could not be read, so its charging stays in this "
+                    "load's history",
+                    self.subentry.title,
+                    sensor,
+                    exc_info=True,
+                )
+                continue
+            sign = 1.0 if positive else -1.0
+            cars.append(([(t, sign * v) for t, v in power], metering))
+        if not cars:
+            return events
+        return await self.hass.async_add_executor_job(without_charging, events, cars)
 
     @property
     def _mode(self) -> str:
@@ -760,12 +825,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 start, end
             )
 
-            load_events = await self._async_fetch_training_history(
-                self._load_sensor,
-                start,
-                end,
-                convert_power=self._convert_power_for_target,
-            )
+            load_events = await self._async_fetch_load_history(start, end)
             # nimbus #1847: with occupancy, the away periods are left out of
             # training (so the home pattern isn't flattened by them) when
             # this load keeps the away profile.
@@ -983,12 +1043,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             end = dt_util.utcnow()
             start = end - timedelta(days=self._train_days)
-            load_events = await self._async_fetch_training_history(
-                self._load_sensor,
-                start,
-                end,
-                convert_power=self._convert_power_for_target,
-            )
+            load_events = await self._async_fetch_load_history(start, end)
             await self._async_refresh_occupancy(load_events, start, end)
         except Exception:
             _LOGGER.warning(
@@ -1064,6 +1119,23 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         }
 
     # -- data access ----------------------------------------------------------
+
+    async def _async_fetch_load_history(
+        self, start: datetime, end: datetime
+    ) -> list[tuple[datetime, float]]:
+        """This load's own training history, less the charging inside its meter."""
+        events = await self._async_fetch_training_history(
+            self._load_sensor,
+            start,
+            end,
+            convert_power=self._convert_power_for_target,
+        )
+        return await self._async_without_charging(
+            events,
+            lambda sensor: self._async_fetch_training_history(
+                sensor, start, end, convert_power=True
+            ),
+        )
 
     async def _async_fetch_training_history(
         self,
@@ -2085,12 +2157,15 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         such as a car charger inside a whole-house total. The learner takes
         them out of the total and forecasts them as their own part."""
         own = self.subentry.subentry_id
+        # Already taken off the total's own history (_async_without_charging).
+        gone = {sensor for sensor, _positive, _metering in self._charging_in_meter()}
         subs = getattr(self.entry, "subentries", None) or {}
         out = []
         for sub in subs.values():
             data = getattr(sub, "data", None) or {}
-            if data.get(CONF_PART_OF) == own and data.get(CONF_LOAD_SENSOR):
-                out.append(data[CONF_LOAD_SENSOR])
+            sensor = data.get(CONF_LOAD_SENSOR)
+            if data.get(CONF_PART_OF) == own and sensor and sensor not in gone:
+                out.append(sensor)
         return sorted(out)
 
     def _pattern_sensors(self) -> list[str]:
@@ -2122,6 +2197,13 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         end,
                         convert_power=self._convert_power_for_target,
                     )
+                    if sensor == self._load_sensor:
+                        events = await self._async_without_charging(
+                            events,
+                            lambda car: self._async_fetch_change_only_history(
+                                car, start, end, convert_power=True
+                            ),
+                        )
                     grids[sensor] = await self.hass.async_add_executor_job(
                         load_pattern.grid_means, events, start, end
                     )
@@ -2174,6 +2256,17 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 convert_power=self._convert_power_for_target,
                 gap_markers=True,
             )
+            if sensor == self._load_sensor:
+                new = await self._async_without_charging(
+                    new,
+                    lambda car: self._async_fetch_recorder_history(
+                        car,
+                        end0 - timedelta(minutes=2),
+                        quarter,
+                        convert_power=True,
+                        gap_markers=True,
+                    ),
+                )
             events = sorted({e[0]: e for e in new if e[0] >= end0}.values())
             tail = self._pattern_tails.get(sensor)
             if tail is not None:
@@ -2395,6 +2488,16 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             now_utc - lag_lookback,
             now_utc,
             convert_power=self._convert_power_for_target,
+        )
+        recent_load_values = await self._async_without_charging(
+            recent_load_values,
+            lambda sensor: self._async_fetch_recorder_history(
+                sensor,
+                now_utc - lag_lookback,
+                now_utc,
+                convert_power=True,
+                gap_markers=True,
+            ),
         )
 
         # Resolve the LAST cycle's near-term prediction against what

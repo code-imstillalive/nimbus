@@ -135,9 +135,102 @@ def _coordinator(hass, **data):
     return coord
 
 
+def _the_cars_charging_is_not_learned_as_house_load(tmp_path, monkeypatch):
+    """A tester, 23 Dec 2026: his whole-house meter carries the car, and the
+    forecast for tomorrow morning showed 13 kW of house at the hour the car
+    usually charges, with the car planned on top of it."""
+    hm = importlib.import_module("custom_components.nimbus_load.house_meter")
+    car = "sensor.car_power"
+
+    def car_kw(t):
+        return 11.0 if 8 <= t.astimezone(BNE).hour < 10 else 0.0
+
+    def significant(hass, start, end, ids, **kw):
+        fn = {car: car_kw, LOAD: lambda t: _house_kw(t) + car_kw(t)}[ids[0]]
+        return {ids[0]: _history(ids[0], start, end, unit="W", fn=fn)}
+
+    monkeypatch.setattr(cm, "get_significant_states", significant)
+
+    def morning(name, whole_house=LOAD, **car_data):
+        tmp = tmp_path / name
+        tmp.mkdir()
+        hass = FakeHass(tmp)
+        hass._states[car] = _State(
+            state="0", attributes={"unit_of_measurement": car_data.pop("unit", "W")}
+        )
+        coord = _coordinator(hass)
+        coord.entry.options[const.CONF_SOLVER_WHOLE_HOUSE_CROSS_CHECK_SENSOR] = (
+            whole_house
+        )
+        coord.entry.subentries = {
+            "car": SimpleNamespace(
+                subentry_id="car",
+                subentry_type=const.SUBENTRY_TYPE_BATTERY_PARTICIPANT,
+                data={
+                    const.CONF_BATTERY_PARTICIPANT_POWER_SENSOR: car,
+                    const.CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE: True,
+                    **car_data,
+                },
+            ),
+            # The same charger marked "part of" the house: not taken off twice.
+            "charger": SimpleNamespace(
+                subentry_id="charger",
+                subentry_type=const.SUBENTRY_TYPE_LOAD,
+                data={const.CONF_LOAD_SENSOR: car, const.CONF_PART_OF: "house"},
+            ),
+        }
+        asyncio.run(coord._async_retrain())
+        assert coord._last_retrain_error is None
+        rows = [
+            p["value"]
+            for p in coord.data["forecast"]
+            if 8 <= datetime.fromisoformat(p["time"]).hour < 10
+        ]
+        return sum(rows) / len(rows), coord
+
+    kw, coord = morning("inside")
+    assert kw < 1.0, kw
+    assert coord._pattern_sub_meters == []
+    # Said to be outside the meter, not the whole-house meter, or a charger
+    # that reports energy instead of power: the history is used as it is.
+    metering = const.CONF_BATTERY_PARTICIPANT_CHARGER_METERING
+    kw, coord = morning("outside", **{metering: "outside"})
+    assert kw > 9.0 and coord._pattern_sub_meters == [car]
+    assert morning("a_circuit", whole_house="sensor.other")[0] > 9.0
+    assert morning("energy", unit="kWh")[0] > 9.0
+
+    # The rule on its own: one point wherever either sensor changed.
+    t = [NOW + timedelta(minutes=m) for m in range(8)]
+    nan = float("nan")
+    house = [(t[1], 2.0), (t[3], 13.0), (t[5], nan), (t[7], 13.0)]
+    got = hm.without_charging(
+        house, [([(t[0], 0.0), (t[3], 11.0), (t[4], 0.0), (t[6], 11.0)], None)]
+    )
+    assert [a for a, _ in got] == [t[1], t[3], t[4], t[5], t[7]]
+    np.testing.assert_allclose([v for _, v in got], [2.0, 2.0, 13.0, nan, 2.0])
+    # A gap in the car's reading: the meter as it is. No car: untouched.
+    assert hm.without_charging(house[:2], [([(t[0], nan)], None)]) == house[:2]
+    assert hm.without_charging(house, []) is house
+    # The same room for the two sensors as the plan's current minute.
+    live = importlib.import_module(
+        "custom_components.nimbus_load.solver_inputs.extra_batteries"
+    )
+    assert (hm.METER_SLACK_KW, hm.METER_SLACK_SHARE) == (
+        live._METER_SLACK_KW,
+        live._METER_SLACK_SHARE,
+    )
+    assert hm.take_off(1.7, [(20.9, None)]) == 1.7
+    assert hm.take_off(10.5, [(11.0, "auto")]) == 0.0
+    assert hm.take_off(9.0, [(7.0, None), (20.0, None)]) == 2.0
+    assert hm.take_off(5.0, [(11.0, "inside")]) == 0.0
+
+
 def test_a_retrain_then_refresh_publishes_the_learned_forecast(
     tmp_path, recorder, site, monkeypatch, caplog
 ):
+    # The cars' charging inside the whole-house meter (23 Dec 2026).
+    with monkeypatch.context() as m:
+        _the_cars_charging_is_not_learned_as_house_load(tmp_path, m)
     # test_a_retrain_then_refresh_publishes_the_learned_forecast
     tmp_0 = tmp_path / "test_a_retrain_then_refresh_publishes_the_learned_forecast"
     tmp_0.mkdir()
