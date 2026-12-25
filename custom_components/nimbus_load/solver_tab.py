@@ -1787,6 +1787,42 @@ def _per_day_money() -> dict[str, Any]:
     return {"type": "markdown", "content": content}
 
 
+def _night_card() -> dict[str, Any]:
+    """Last night, planned against measured (night_record.py)."""
+    night = "${@night_record}"
+    content = (
+        f"{{% set s = states.{night} %}}"
+        "{% set a = s.attributes if s else {} %}"
+        "**Last night: what the plan said, and what happened**\n\n"
+        "{% if a.get('plan') %}"
+        "{% set p, r = a.plan, a.real %}"
+        "{% macro n(v) %}{{ '%.1f' | format(v) if v is number else '—' }}{% endmacro %}"
+        "{{ a.summary }}\n\n"
+        "| kWh | House | Exported | Bought | Solar | Battery at the end |\n"
+        "|:---|---:|---:|---:|---:|---:|\n"
+        "| Planned | {{ n(p.house) }} | {{ n(p.grid_out) }} | {{ n(p.grid_in) }} "
+        "| {{ n(p.solar) }} | {{ n(p.level_end) }} % |\n"
+        "| Measured | {{ n(r.house) }} | {{ n(r.grid_out) }} | {{ n(r.grid_in) }} "
+        "| {{ n(r.solar) }} | {{ n(r.level_end) }} % |\n\n"
+        "{% if a.get('nights') | default([], true) | length > 1 %}"
+        "| Night | Miss | House | Export | Solar | Battery, losses | In no reading "
+        "| 1 % gave |\n|:---|---:|---:|---:|---:|---:|---:|---:|\n"
+        "{% for x in (a.nights | reverse | list)[:7] %}"
+        "| {{ as_datetime(x.night ~ 'T00:00:00').strftime('%a %d %b') }} "
+        "| **{{ n(x.miss_kwh) }}** | {{ n(x.get('house')) }} | {{ n(x.get('export')) }} "
+        "| {{ n(x.get('solar')) }} | {{ n(x.get('battery_and_losses')) }} "
+        "| {{ n(x.remainder_kwh) }} | {{ '%.3f' | format(x.kwh_per_point) "
+        "if x.kwh_per_point is number else '—' }} |\n"
+        "{% endfor %}\n{% endif %}"
+        "{% else %}The first night is recorded the morning after updating.\n\n"
+        "{% endif %}"
+        "Miss: below zero, the night ended worse than planned. The causes add up to "
+        "it. In no reading: conversion losses, or a load no meter sees. This record "
+        "changes nothing in the plan."
+    )
+    return {"type": "markdown", "content": content}
+
+
 # The household's own cards, copied from their Forecaster tab as they are
 # (household, 12 Oct 2026: "move things as they are"), entity ids resolved
 # per install. Edits: the EPR card's `{% if %}` no longer leaves a
@@ -2059,6 +2095,7 @@ def template() -> list[dict[str, Any]]:
         _section([_styled(_energy_pie(), _FILL)], 2, half),
         banners["Performance"],
         _section([_cost_chart()], 4, {"rows": 6}),
+        _section([_night_card()], 4),
         _section([_styled(_HOUSEHOLD_QUALITY, _QUALITY_STYLE)], 1, row),
         _section([_styled(_glance_chart(), _CHART_FIGURES_BELOW)], 1, row),
         _section([_styled(_score_chart(), _CHART_FIGURES_BELOW)], 1, row),

@@ -1530,6 +1530,9 @@
       "battery_allowed_charge": {
         "name": "Battery Allowed Charge"
       },
+      "night_record": {
+        "name": "Night Record"
+      },
       "best_candidate_cost": {
         "name": "Backtest Best Candidate Cost"
       },

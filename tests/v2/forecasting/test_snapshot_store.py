@@ -93,6 +93,337 @@ def _run(coro):
     return asyncio.run(coro)
 
 
+# --- The nightly record (energy_ledger.py, night_record.py) -----------------
+# Called from the tests below: the suite's size is capped, so these are parts.
+
+K = 1.0  # kWh the plan takes 1 % of this 100 kWh battery to deliver
+
+
+def _night_plan(now, house=2.0, end_at=8):
+    """17:00 to midnight sells 5 kW, then the battery covers the house until
+    the sun does at `end_at`; charged from noon the next day."""
+    rows, level = [], 90.0
+    for i in range(34 * 2):
+        t = now.replace(minute=0) + timedelta(minutes=30 * i)
+        evening = t.hour >= 17
+        dark = evening or t.hour < end_at
+        sold = 5.0 if evening and i < 24 else 0.0
+        battery = house + sold if dark else (-10.0 if 12 <= t.hour < 15 else 0.0)
+        level = min(100.0, max(0.0, level - battery * 0.5 / K))
+        rows.append(
+            {
+                "time": t.isoformat(),
+                "hours": 0.5,
+                "load_kw": house,
+                "solar_kw": 0.0 if dark else 6.0,
+                "grid_import_kw": 0.0,
+                "grid_export_kw": sold,
+                "battery_kw": battery,
+                "soc_pct": level,
+            }
+        )
+    return rows
+
+
+def _hours(sold, house=2.0, unseen=0.0, loss=0.02):
+    """15 measured hours; `unseen` kW feeds something no meter reads."""
+    out = []
+    for i in range(15):
+        s = sold if i < 7 else 0.0
+        out.append(
+            {
+                "house": house,
+                "solar": 0.0,
+                "grid_in": 0.0,
+                "grid_out": s,
+                "battery_out": (house + s) * (1 + loss) + unseen,
+                "battery_in": 0.0,
+                "cars_outside": 0.0,
+            }
+        )
+    return out
+
+
+def _the_ledger_accounts_for_every_kwh():
+    ledger = importlib.import_module("custom_components.nimbus_load.energy_ledger")
+    now = datetime(2026, 9, 20, 16, 30, tzinfo=BNE)
+    plan = ledger.capture(_night_plan(now), now, 90.0)
+    assert plan["start"][11:16] == "17:00" and plan["end"][8:16] == "21T08:00"
+    assert (plan["house"], plan["grid_out"], plan["grid_in"]) == (30.0, 35.0, 0.0)
+    # The start is the plan's own level at 17:00, the end its level at 08:00.
+    assert plan["level_start"] == 90.0 and plan["level_end"] == 25.0
+    # A battery that charges ends the night, sun or not.
+    early = [
+        {**r, "battery_kw": -5.0} if "T03" <= r["time"][10:13] < "T08" else r
+        for r in _night_plan(now)
+    ]
+    assert ledger.capture(early, now, 90.0)["end"][8:16] == "21T03:00"
+    # No night: the horizon ends inside it, or the sun covers everything.
+    assert ledger.capture(_night_plan(now)[:20], now, 90.0) is None
+    sunny = [{**r, "solar_kw": 9.0, "battery_kw": 0.0} for r in _night_plan(now)]
+    assert ledger.capture(sunny, now, 90.0) is None
+
+    # A car in the plan: the published level mixes it with the home battery, and
+    # the plan buys 14 kWh for it. The night is still the home battery's.
+    home, ev, mixed = [], [], []
+    for row in _night_plan(now):
+        kw = 7.0 if row["time"][11:13] in ("01", "02") else 0.0
+        at = {"time": row["time"]}
+        home.append({**at, "soc_pct": row["soc_pct"]})
+        ev.append({**at, "charge_kw": kw, "discharge_kw": 0.0, "soc_pct": 5.0})
+        mixed.append(
+            {
+                **row,
+                "soc_pct": 40.0,
+                "battery_kw": row["battery_kw"] - kw,
+                "grid_import_kw": kw,
+            }
+        )
+    both = [{"name": "home", "forecast": home}, {"name": "car", "forecast": ev}]
+    drive = ledger.capture(mixed, now, 40.0, both)
+    assert (drive["start"], drive["end"]) == (plan["start"], plan["end"])
+    assert (drive["level_start"], drive["level_end"]) == (90.0, 25.0)
+    assert (drive["cars"], drive["grid_in"], plan["cars"]) == (14.0, 14.0, 0.0)
+    # The car never came: nothing was bought, and that is all that changed.
+    r = ledger.settle(
+        drive, _hours(5.0), level_start=90.0, level_end=25.0, kwh_per_point=K
+    )
+    assert r["causes_kwh"]["house"] == 14.0 == r["miss_kwh"]
+    assert r["causes_kwh"]["battery_and_losses"] == 0
+    assert "the house and cars used less (+14.0)" in ledger.summary(r)
+    # A battery whose forecast is missing leaves a gap, never a mixture.
+    assert ledger.capture(mixed, now, 40.0, [both[0], {"name": "car"}]) is None
+
+    def settled(hours, start=90.0, end=25.0, **kw):
+        return ledger.settle(
+            plan, hours, level_start=start, level_end=end, kwh_per_point=K, **kw
+        )
+
+    # Exactly as planned, but for 2 % conversion: named, not folded away.
+    r = settled(_hours(5.0))
+    assert r["miss_kwh"] == 0 and r["missing"] == []
+    assert r["balance"]["remainder_kwh"] == 1.3  # 2 % of 65 kWh
+    assert r["battery"]["kwh_per_point"] == 1.0
+    assert "right to within half a kWh" in ledger.summary(r)
+
+    # The house used 0.5 kW more and 0.2 kW more was sold. Bought 3 kWh.
+    more = _hours(5.2, house=2.5)
+    more[-1]["grid_in"], more[-1]["battery_out"] = 3.0, 0.0
+    r = settled(more, end=19.1)
+    assert r["miss_kwh"] == -8.9
+    causes = r["causes_kwh"]
+    assert causes["house"] == -7.5 and causes["export"] == -1.4
+    # Whatever happened, the causes add up to the miss.
+    assert abs(sum(causes.values()) - r["miss_kwh"]) < 0.02
+    text = ledger.summary(r)
+    assert "8.9 kWh worse" in text and "the house used more (-7.5)" in text
+
+    # The Energy dashboard's counter reads 8 % more: said, never used.
+    r = settled(_hours(5.0), counters={"grid_out": 37.8, "house": 30.2, "solar": None})
+    assert r["real"]["grid_out"] == 35.0
+    assert r["second_opinion"] == {
+        "grid_out": {"meter_kwh": 35.0, "counter_kwh": 37.8, "percent": 8.0}
+    }
+    assert "export counter reads 8 % more" in ledger.summary(r)
+    assert "second_opinion" not in settled(_hours(5.0), counters={"grid_out": 90.0})
+
+    # A missing reading is named; nothing is worked out from a guess.
+    gap = _hours(5.0)
+    gap[3]["house"] = None
+    r = settled(gap, end=None)
+    assert r["missing"] == ["house", "battery_level"]
+    assert "miss_kwh" not in r and "balance" not in r
+    assert "missing: house, battery level" in ledger.summary(r)
+    assert ledger.watch(r, []) == {"status": "not_measured"}
+
+    # Energy no meter sees. Twenty ordinary nights with some noise first.
+    past = []
+
+    def night(**kw):
+        r = settled(_hours(5.0, **kw))
+        r["watch"] = ledger.watch(r, past)
+        past.append(r)
+        return r["watch"]
+
+    seen = [
+        night(unseen=0.01 * (i % 3), loss=0.02 + 0.001 * (i % 2)) for i in range(20)
+    ]
+    assert {w["status"] for w in seen} == {"learning", "normal"}
+    assert seen[6]["status"] == "learning" and seen[7]["status"] == "normal"
+    # A 0.1 kW load behind no meter: seen the first night, sure the second.
+    first, second = night(unseen=0.11), night(unseen=0.11)
+    assert (first["status"], first["kind"]) == ("check", "quiet_hours")
+    assert second["status"] == "alert" and "100 W" in second["text"]
+    # A meter that starts reading 2 % off moves the hours that export.
+    del past[-2:]
+    odd = [night(loss=0.045), night(loss=0.045)]
+    assert [w["kind"] for w in odd] == ["exporting_hours"] * 2
+    assert odd[1]["status"] == "alert" and "a meter is more likely" in odd[1]["text"]
+
+
+def _the_nightly_record_from_plan_to_store():
+    """Frozen when the night starts, settled when it is over, kept on disk."""
+    nr = importlib.import_module("custom_components.nimbus_load.night_record")
+    disk, sent = {}, []
+
+    class _Store:
+        def __init__(self, hass, version, key):
+            self.key = key
+
+        async def async_load(self):
+            return disk.get(self.key)
+
+        def async_delay_save(self, data_func, _delay):
+            disk[self.key] = data_func()
+
+        async def async_save(self, data):
+            disk[self.key] = data
+
+    clock = {"now": datetime(2026, 9, 20, 15, 30, tzinfo=BNE)}
+    evening = clock["now"].replace(hour=16)
+    plan = {"rows": _night_plan(evening)}
+    config = {
+        "solver_battery_capacity_kwh": 100.0,
+        "solver_battery_soh_percent": 100.0,
+        "solver_efficiency_percent": 100.0,
+        "solver_battery_power_positive_is_charge": False,
+        "solver_grid_meter_positive_is_import": True,
+    }
+    states = {
+        nr._PLAN: lambda: SimpleNamespace(
+            attributes={"forecast": plan["rows"], "batteries": plan.get("batteries")}
+        ),
+        nr._CONFIG: lambda: SimpleNamespace(attributes=config),
+    }
+    hass = SimpleNamespace(
+        states=SimpleNamespace(get=lambda e: states[e]() if e in states else None)
+    )
+    car = SimpleNamespace(
+        subentry_type=nr.SUBENTRY_TYPE_BATTERY_PARTICIPANT,
+        data={
+            nr.CONF_BATTERY_PARTICIPANT_POWER_SENSOR: "sensor.car",
+            nr.CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE: True,
+        },
+    )
+    entry = SimpleNamespace(
+        entry_id="E1",
+        subentries={},
+        options={
+            nr.CONF_SOLVER_WHOLE_HOUSE_CROSS_CHECK_SENSOR: "sensor.house",
+            nr.CONF_SOLVER_SOLAR_POWER_SENSOR: "sensor.solar",
+            nr.CONF_SOLVER_BATTERY_POWER_SENSOR: "sensor.battery",
+            nr.CONF_GRID_SENSOR: "sensor.grid",
+            nr.CONF_SOLVER_BATTERY_SOC_SENSOR: "sensor.level",
+        },
+    )
+    start = evening.replace(hour=17, minute=0)
+    power = {}
+
+    def meters(car_kw=0.0):
+        """5-minute means: the plan, plus a car charging 01:00 to 03:00."""
+        power.clear()
+        for i in range(-6, 15 * 12 + 1):
+            t = start + timedelta(minutes=5 * i)
+            sold = 5.0 if 0 <= i < 84 else 0.0
+            c = car_kw if 96 <= i < 120 else 0.0
+            m = max(i + 0.5, 0)  # the middle of the 5 minutes
+            level = 90.0 - (7.0 * min(m, 84) + 2.0 * max(m - 84, 0)) / 12
+            for name, v in (
+                ("house", 2.0),
+                ("solar", 0.0),
+                ("battery", 2.0 + sold + c),
+                ("grid", -sold),
+                ("level", level),
+                ("car", c),
+            ):
+                power.setdefault(f"sensor.{name}", {})[int(t.timestamp())] = v
+
+    async def statistics(_hass, ids, _a, _b, period, _kind):
+        if period == "hour":  # the Energy dashboard's counters
+            return {s: {i: 5.6 if i < 7 else 0.0 for i in range(15)} for s in ids}
+        return {s: power[s] for s in ids if s in power}
+
+    async def prefs(_hass):
+        return {"energy_sources": [{"type": "grid", "stat_energy_to": "sensor.sold"}]}
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(nr, "Store", _Store)
+        patch.setattr(nr, "_async_statistics", statistics)
+        patch.setattr(nr, "_async_energy_prefs", prefs)
+        patch.setattr(nr, "_announce", lambda _h, e: sent.append(e))
+        patch.setattr(
+            nr, "dt_util", SimpleNamespace(now=lambda: clock["now"], as_utc=lambda t: t)
+        )
+        nr.reset_night_record()
+
+        def solve(at):
+            clock["now"] = at
+            _run(nr.async_after_solve(hass, entry))
+            return disk.get("nimbus_load_E1_night_record")
+
+        meters()
+        assert solve(start - timedelta(minutes=80)) is None  # too early
+        assert solve(start - timedelta(minutes=20))["pending"]["house"] == 30.0
+        plan["rows"] = _night_plan(evening, house=2.2)
+        assert solve(start - timedelta(minutes=2))["pending"]["house"] == 33.0
+        # On: what later solves plan for the same night is not what was promised.
+        plan["rows"] = _night_plan(evening, house=9.0)
+        nr.reset_night_record()  # and a restart in the night loses nothing
+        assert solve(start + timedelta(hours=5))["pending"]["house"] == 33.0
+        end = start + timedelta(hours=15)
+        assert solve(end + timedelta(minutes=5))["pending"] is not None
+        kept = solve(end + timedelta(minutes=11))
+        assert kept["pending"] is None and len(kept["nights"]) == 1
+        night = nr.nights("E1")[-1]
+        assert night["real"]["house"] == 30.0 and night["real"]["grid_out"] == 35.0
+        assert night["causes_kwh"]["house"] == 3.0
+        assert night["balance"]["remainder_kwh"] == 0
+        assert abs(night["battery"]["kwh_per_point"] - 1.0) < 0.003
+        assert night["second_opinion"]["grid_out"]["percent"] == 12.0
+        assert sent == ["E1"]
+        assert night["summary"] and night["watch"]["status"] == "learning"
+
+        # A car that doesn't say which side of the house meter it is on is
+        # taken the way the night balances.
+        entry.subentries = {"c": car}
+        hours, _levels, derived = _run(nr._async_readings(hass, entry, start, end))
+        assert sum(h["cars_outside"] for h in hours) == 0 and not derived
+        meters(car_kw=7.0)
+        hours, _levels, _derived = _run(nr._async_readings(hass, entry, start, end))
+        assert round(sum(h["cars_outside"] for h in hours), 3) == 14.0
+        # Without a house meter, the house is what balances the rest.
+        meters()
+        del entry.options[nr.CONF_SOLVER_WHOLE_HOUSE_CROSS_CHECK_SENSOR]
+        hours, _levels, derived = _run(nr._async_readings(hass, entry, start, end))
+        assert derived and round(sum(h["house"] for h in hours), 3) == 30.0
+
+        # With a car in the plan, the home battery's own level is what is kept.
+        entry.subentries = {}
+        disk.clear()
+        nr.reset_night_record()
+        rows = plan["rows"] = _night_plan(evening)
+        idle = [{"time": r["time"], "soc_pct": 5.0} for r in rows]
+        plan["batteries"] = [{"forecast": rows}, {"forecast": idle}]
+        plan["rows"] = [{**r, "soc_pct": 40.0} for r in rows]
+        assert solve(start - timedelta(minutes=2))["pending"]["level_end"] == 25.0
+        plan["batteries"] = None
+
+        # Readings that never come: waited for, then recorded as missing.
+        plan["rows"] = _night_plan(evening)
+        entry.subentries = {}
+        disk.clear()
+        nr.reset_night_record()
+        solve(start - timedelta(minutes=2))
+        power.pop("sensor.grid")
+        assert solve(end + timedelta(minutes=11))["pending"] is not None
+        late = solve(end + timedelta(hours=3, minutes=1))["nights"][-1]
+        assert "grid_in" in late["missing"] and "miss_kwh" not in late
+        # And a broken read costs nothing.
+        patch.setattr(nr.ledger, "capture", None)
+        solve(start - timedelta(minutes=2))
+        nr.reset_night_record()
+
+
 def test_todays_plan_is_captured_once_and_survives_a_restart(store):
     hass = _hass(_rows(store["now"]))
     assert _run(fss.async_capture_todays_snapshot(hass, "E1")) is True
@@ -105,6 +436,7 @@ def test_todays_plan_is_captured_once_and_survives_a_restart(store):
     assert fss.get_cached_snapshot(key) is None
     assert _run(fss.async_load_snapshot(hass, "E1", key)) == snap
     assert _run(fss.async_load_snapshot(hass, "E1", "1999-01-01")) is None
+    _the_ledger_accounts_for_every_kwh()
 
 
 @pytest.mark.parametrize(
@@ -129,3 +461,4 @@ def test_a_failing_store_never_raises(store):
     assert _run(fss.async_capture_todays_snapshot(hass, "E1")) is False
     assert _run(fss.async_load_snapshot(hass, "E1", "x")) is None
     _run(fss.async_ensure_snapshots_loaded(hass, "E1"))
+    _the_nightly_record_from_plan_to_store()
