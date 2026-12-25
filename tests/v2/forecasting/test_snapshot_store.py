@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from typing import ClassVar
 from zoneinfo import ZoneInfo
 
+import numpy as np
 import pytest
 
 sys.path.append(str(Path(__file__).resolve().parents[3]))
@@ -380,6 +381,182 @@ def _the_nightly_record_from_plan_to_store():
         nr.reset_night_record()
 
 
+# --- What the battery really gives (battery_curve.py, battery_learner.py) ----
+
+
+def _battery_history(days, size=1.0, seed=3, grow_on=None, spoil=()):
+    """Hourly means of a battery worth 1.2 kWh per 1 % above half full, 1.1 down
+    to 20 % and 0.9 below, x `size`. A night sells, then runs the house."""
+    rng = np.random.default_rng(seed)
+    power, level = {}, {}
+    first = datetime(2026, 7, 1, 12, tzinfo=BNE)
+    for d in range(days):
+        s = size * (1.5 if grow_on is not None and d >= grow_on else 1.0)
+        soc, at = 100.0, first + timedelta(days=d)
+        sell = float(rng.uniform(13, 15)) * s
+        for h in range(24):
+            kw = 0.0 if h < 5 else sell if h < 12 else 1.2 * s if h < 18 else -20.0 * s
+            if d in spoil and h == 8:
+                kw = 0.0  # the power sensor drops out for an hour
+            real = sell if d in spoil and h == 8 else kw
+            fine = []
+            for _ in range(60):
+                worth = s * (1.2 if soc >= 50 else 1.1 if soc >= 20 else 0.9)
+                soc = min(100.0, max(1.0, soc - real / 60 / worth))
+                fine.append(soc)
+            hour = int((at + timedelta(hours=h)).timestamp())
+            power[hour], level[hour] = kw, float(np.mean(fine))
+    return power, level, first.date()
+
+
+def _the_battery_is_learned_from_its_own_nights():
+    bc = importlib.import_module("custom_components.nimbus_load.battery_curve")
+    learner = importlib.import_module("custom_components.nimbus_load.battery_learner")
+
+    def nights(days, **how):
+        power, level, first = _battery_history(days, **how)
+        return bc.find_nights(
+            power, level, first, first + timedelta(days=days - 1), BNE
+        )
+
+    # Too few to say anything, then one number, then the shape.
+    assert bc.learn(nights(2)) is None
+    few = bc.learn(nights(8))
+    assert not few.shaped and len(set(few.bands)) == 1
+    full = nights(40)
+    learned = bc.learn(full)
+    low, middle, high = (1 / b for b in learned.bands)
+    assert learned.shaped and learned.changed is None
+    assert low < middle < high and abs(high - 1.2) < 0.05
+    # It beats the best single number through the night, unseen nights only.
+    one = float(np.median([n.points_per_kwh for n in full]))
+    tested = bc.test_nights(full, one)
+    assert np.mean([t.path for t in tested[-20:]]) < 0.6 * np.mean(
+        [t.settings_path for t in tested[-20:]]
+    )
+    assert bc.half_width(tested) < 3 and bc.half_width(tested[:5]) is None
+
+    # A dropped-out sensor teaches it nothing wrong.
+    spoiled = nights(40, spoil=(22, 23, 24, 30, 35))
+    typical = 1 / 1.1
+    assert sum(bc.faulty(n, typical) for n in spoiled) == 5
+    assert not any(bc.faulty(n, typical) for n in full)
+    assert abs(1 / bc.learn(spoiled).bands[2] - high) < 0.03
+
+    # Half as big again from night 30: known three nights later, dated right.
+    grown = nights(36, grow_on=30)
+    assert bc.learn(grown[:32]).changed is None
+    after = bc.learn(grown[:33])
+    assert after.changed == full[30].day and after.nights == 3
+    assert abs(1 / after.bands[0] - 1.5 * 1.1) < 0.12
+
+    # The Home Assistant side: from statistics to the sensor, once a day.
+    power, level, _first = _battery_history(40)
+    noon = datetime(2026, 7, 1, 12, tzinfo=BNE)
+    clock = {"now": noon + timedelta(days=40, minutes=30)}
+    asked, sent, tasks = [], [], []
+    kept = {
+        "sensor.battery": {t: -v for t, v in power.items()},  # positive charges
+        "sensor.level": level,
+        # 2 % is lost on the way; the grid meter counts selling as positive.
+        "sensor.house": dict.fromkeys(power, 1.0),
+        "sensor.grid": {t: 0.98 * v - 1.0 for t, v in power.items()},
+    }
+
+    async def statistics(_hass, ids, _a, _b, period, kind):
+        asked.append((period, kind))
+        return {s: kept[s] for s in ids if s in kept}
+
+    async def job(func, *args):
+        return func(*args)
+
+    config = {
+        "solver_battery_capacity_kwh": 100.0,
+        "solver_battery_soh_percent": 100.0,
+        "solver_efficiency_percent": 99.0,
+        "solver_battery_power_positive_is_charge": True,
+        "solver_grid_meter_positive_is_import": False,
+    }
+    hass = SimpleNamespace(
+        states=SimpleNamespace(
+            get=lambda e: (
+                SimpleNamespace(attributes=config)
+                if e == "sensor.nimbus_solver_config"
+                else None
+            )
+        ),
+        async_add_executor_job=job,
+    )
+    entry = SimpleNamespace(
+        entry_id="E1",
+        options={
+            learner.CONF_SOLVER_BATTERY_POWER_SENSOR: "sensor.battery",
+            learner.CONF_SOLVER_BATTERY_SOC_SENSOR: "sensor.level",
+            learner.CONF_SOLVER_WHOLE_HOUSE_CROSS_CHECK_SENSOR: "sensor.house",
+            learner.CONF_GRID_SENSOR: "sensor.grid",
+        },
+        async_create_background_task=lambda _h, coro, _name: tasks.append(coro),
+    )
+
+    def after_solve():
+        learner.schedule(hass, entry)
+        while tasks:
+            _run(tasks.pop())
+        return learner.result("E1")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(learner, "_async_statistics", statistics)
+        patch.setattr(
+            learner,
+            "dt_util",
+            SimpleNamespace(
+                now=lambda: clock["now"], get_default_time_zone=lambda: BNE
+            ),
+        )
+        patch.setattr(learner, "_announce", lambda _h, e: sent.append(e))
+        learner.reset_battery_learner()
+        assert learner.result("E1") == {}
+        found = after_solve()
+        assert found["status"] == "shape" and found["nights"] == 40
+        assert found["arriving_share"] == 0.98
+        assert found["kwh_per_point_low"] < found["kwh_per_point_high"]
+        assert abs(found["kwh_per_point_planned"] - 0.995) < 0.001
+        assert found["test"]["nights"] == 30
+        assert found["test"]["learned_error"] < found["test"]["settings_error"]
+        assert found["test"]["learned_closer"] > 25
+        assert len(found["last_nights"]) == 14 and len(sent) == 1
+
+        # Not again until the next noon.
+        clock["now"] += timedelta(hours=20)
+        after_solve()
+        assert len(asked) == 1
+        clock["now"] += timedelta(hours=4)
+        after_solve()
+        assert len(asked) == 2 and asked[0] == ("hour", "mean")
+
+        # A meter that can't be right is no conversion loss.
+        house = kept["sensor.house"]
+        kept["sensor.house"] = dict.fromkeys(power, 9.0)
+        learner.reset_battery_learner()
+        assert after_solve()["arriving_share"] is None
+        kept["sensor.house"] = house
+        # No statistics is said, and asked for again an hour later.
+        gone = kept.pop("sensor.level")
+        learner.reset_battery_learner()
+        assert after_solve() == {"status": "no_history"}
+        kept["sensor.level"] = gone
+        clock["now"] += timedelta(minutes=61)
+        assert after_solve()["status"] == "shape"
+        # Nothing set up, or a read that fails, costs no solve.
+        del entry.options[learner.CONF_SOLVER_BATTERY_SOC_SENSOR]
+        learner.reset_battery_learner()
+        assert after_solve() == {"status": "not_set_up"}
+        patch.setattr(learner, "_async_learn", None)
+        learner.reset_battery_learner()
+        assert after_solve() == {}
+        learner.reset_battery_learner()
+
+
 def test_todays_plan_is_captured_once_and_survives_a_restart(store):
     hass = _hass(_rows(store["now"]))
     assert _run(fss.async_capture_todays_snapshot(hass, "E1")) is True
@@ -393,6 +570,7 @@ def test_todays_plan_is_captured_once_and_survives_a_restart(store):
     assert _run(fss.async_load_snapshot(hass, "E1", key)) == snap
     assert _run(fss.async_load_snapshot(hass, "E1", "1999-01-01")) is None
     _the_ledger_accounts_for_every_kwh()
+    _the_battery_is_learned_from_its_own_nights()
 
 
 @pytest.mark.parametrize(

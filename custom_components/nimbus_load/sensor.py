@@ -1141,7 +1141,12 @@ async def async_setup_entry(
     async_add_entities([NimbusBatteryAllowedChargeSensor(entry, sw_version)])
 
     # What the last night's plan said against what the meters say.
-    async_add_entities([NimbusNightRecordSensor(entry, sw_version)])
+    async_add_entities(
+        [
+            NimbusNightRecordSensor(entry, sw_version),
+            NimbusBatteryLearnedSensor(entry, sw_version),
+        ]
+    )
 
     # Price-response-latency sensor (issue #294) -- same "one per hub"
     # pattern as the two entities above. Registered with solver_runtime
@@ -5264,6 +5269,56 @@ class NimbusNightRecordSensor(SensorEntity):
                 for n in nights[-14:]
             ],
         }
+
+
+class NimbusBatteryLearnedSensor(SensorEntity):
+    """What 1 % of the battery really gives, learned from its own nights
+    (battery_learner.py), beside what the settings say and which came closer. In
+    shadow: no plan reads it."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "battery_learned"
+    _attr_should_poll = False
+    _attr_native_unit_of_measurement = "kWh"
+    _attr_suggested_display_precision = 3
+    _unrecorded_attributes = frozenset({"last_nights"})
+
+    def __init__(self, entry: NimbusConfigEntry, sw_version: str | None) -> None:
+        self._entry = entry
+        self._attr_unique_id = f"{entry.entry_id}_battery_learned"
+        self.entity_id = "sensor.nimbus_battery_learned"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
+            name="Nimbus",
+            manufacturer="Nimbus",
+            model="Hub",
+            sw_version=sw_version,
+        )
+
+    async def async_added_to_hass(self) -> None:
+        from homeassistant.helpers.dispatcher import async_dispatcher_connect
+
+        from . import battery_learner
+
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                battery_learner.SIGNAL_UPDATED.format(self._entry.entry_id),
+                self.async_write_ha_state,
+            )
+        )
+
+    @property
+    def native_value(self) -> float | None:
+        from . import battery_learner
+
+        return battery_learner.result(self._entry.entry_id).get("kwh_per_point")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        from . import battery_learner
+
+        return dict(battery_learner.result(self._entry.entry_id))
 
 
 class NimbusSolarForecastSensor(SensorEntity):

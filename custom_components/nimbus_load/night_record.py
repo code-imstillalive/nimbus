@@ -379,7 +379,7 @@ async def _async_energy_prefs(hass: HomeAssistant) -> dict[str, Any]:
         from homeassistant.components.energy.data import async_get_manager
 
         return dict((await async_get_manager(hass)).data or {})
-    except Exception:  # no Energy dashboard: no second opinion
+    except Exception:  # noqa: BLE001 -- no Energy dashboard: no second opinion
         return {}
 
 

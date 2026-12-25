@@ -437,6 +437,9 @@ def reset_module_state() -> None:
     from .night_record import reset_night_record
 
     reset_night_record()
+    from .battery_learner import reset_battery_learner
+
+    reset_battery_learner()
 
 
 def set_default_env_vars(hass: HomeAssistant) -> None:
@@ -1174,6 +1177,12 @@ async def async_run_solve(hass: HomeAssistant) -> bool:
             from .night_record import async_after_solve
 
             await async_after_solve(hass, entry)
+
+            # What 1 % of the battery really gives (battery_curve.py), learned
+            # once a day in the background. In shadow: no plan reads it.
+            from .battery_learner import schedule as schedule_battery_learner
+
+            schedule_battery_learner(hass, entry)
     return ok
 
 
