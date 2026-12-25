@@ -60,14 +60,18 @@ def result(entry_id: str) -> dict[str, Any]:
 
 
 def schedule(hass: HomeAssistant, entry: Any) -> None:
-    """Called after every solve: learns after each noon, in the background."""
-    now = dt_util.now()
-    if now < _NEXT.get(entry.entry_id, now):
-        return
-    _NEXT[entry.entry_id] = now + _RETRY
-    entry.async_create_background_task(
-        hass, async_learn(hass, entry), "nimbus battery learner"
-    )
+    """Called after every solve: learns after each noon, in the background.
+    Never raises."""
+    try:
+        now = dt_util.now()
+        if now < _NEXT.get(entry.entry_id, now):
+            return
+        _NEXT[entry.entry_id] = now + _RETRY
+        entry.async_create_background_task(
+            hass, async_learn(hass, entry), "nimbus battery learner"
+        )
+    except Exception:
+        _LOGGER.debug("Nimbus: battery learner not started", exc_info=True)
 
 
 async def async_learn(hass: HomeAssistant, entry: Any) -> None:
