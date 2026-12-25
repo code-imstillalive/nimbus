@@ -298,34 +298,6 @@ def test_blend_weights_sum_to_one_and_favour_the_more_accurate(maes):
         assert w == pytest.approx([1 / len(maes)] * len(maes))
 
 
-def test_blending_is_a_weighted_mean_and_the_spread_is_the_range():
-    # test_blending_is_a_weighted_mean_and_the_spread_is_the_range
-    assert blend.blend_point_estimate([1.0, 3.0]) == 2.0
-    assert blend.blend_point_estimate([1.0, 3.0], [0.75, 0.25]) == 1.5
-    a, b = np.array([1.0, 2.0]), np.array([3.0, 2.0])
-    np.testing.assert_allclose(
-        blend.blend_forecast_array([a, b], [0.25, 0.75]), [2.5, 2.0]
-    )
-    np.testing.assert_allclose(
-        blend.cross_source_spread([a, b, np.array([0.0, 2.5])]), [3.0, 0.5]
-    )
-    np.testing.assert_allclose(blend.cross_source_spread([a]), [0.0, 0.0])
-
-    # test_misaligned_or_empty_inputs_are_refused
-    for call in [
-        lambda: blend.weights_from_mae([]),
-        lambda: blend.blend_point_estimate([]),
-        lambda: blend.blend_point_estimate([1.0], [0.5, 0.5]),
-        lambda: blend.blend_forecast_array([]),
-        lambda: blend.blend_forecast_array([np.zeros(2), np.zeros(3)]),
-        lambda: blend.blend_forecast_array([np.zeros(2)], [0.5, 0.5]),
-        lambda: blend.cross_source_spread([]),
-        lambda: blend.cross_source_spread([np.zeros(2), np.zeros(3)]),
-    ]:
-        with pytest.raises(ValueError):
-            call()
-
-
 def _weather_home(cooling=0.0, heating=0.0, mean=24.0, days=61):
     """A made-up home: a steady daily shape, plus so many kW per degree the
     day's top stands over 26 C, or the hour falls under 15 C. Its days swing
@@ -361,7 +333,34 @@ def _day_ahead(load, temp, **kw):
     return sum(out) / 4, load[e : e + 96].sum() / 4, info["weather"]
 
 
-def test_a_load_follows_the_weather_only_as_far_as_its_own_history_shows():
+def test_blending_is_a_weighted_mean_and_the_spread_is_the_range():
+    # test_blending_is_a_weighted_mean_and_the_spread_is_the_range
+    assert blend.blend_point_estimate([1.0, 3.0]) == 2.0
+    assert blend.blend_point_estimate([1.0, 3.0], [0.75, 0.25]) == 1.5
+    a, b = np.array([1.0, 2.0]), np.array([3.0, 2.0])
+    np.testing.assert_allclose(
+        blend.blend_forecast_array([a, b], [0.25, 0.75]), [2.5, 2.0]
+    )
+    np.testing.assert_allclose(
+        blend.cross_source_spread([a, b, np.array([0.0, 2.5])]), [3.0, 0.5]
+    )
+    np.testing.assert_allclose(blend.cross_source_spread([a]), [0.0, 0.0])
+
+    # test_misaligned_or_empty_inputs_are_refused
+    for call in [
+        lambda: blend.weights_from_mae([]),
+        lambda: blend.blend_point_estimate([]),
+        lambda: blend.blend_point_estimate([1.0], [0.5, 0.5]),
+        lambda: blend.blend_forecast_array([]),
+        lambda: blend.blend_forecast_array([np.zeros(2), np.zeros(3)]),
+        lambda: blend.blend_forecast_array([np.zeros(2)], [0.5, 0.5]),
+        lambda: blend.cross_source_spread([]),
+        lambda: blend.cross_source_spread([np.zeros(2), np.zeros(3)]),
+    ]:
+        with pytest.raises(ValueError):
+            call()
+
+    # test_a_load_follows_the_weather_only_as_far_as_its_own_history_shows
     # A hot spell that breaks, in a home with air conditioning: without the
     # weather the learner repeats the hot days.
     load, temp = _weather_home(cooling=0.3)
