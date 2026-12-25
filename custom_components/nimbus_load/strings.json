@@ -1533,6 +1533,9 @@
       "night_record": {
         "name": "Night Record"
       },
+      "battery_learned": {
+        "name": "Battery Learned"
+      },
       "best_candidate_cost": {
         "name": "Backtest Best Candidate Cost"
       },
