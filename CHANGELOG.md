@@ -26,6 +26,15 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - Install shapes (#2394): installs with a battery level and a battery power sensor set on the Solver. Without them, or without Home Assistant statistics for them, the cards say what is missing.
 - Internal: tests 1020 -> 1020 (named parts in existing tests).
 
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at 0acf5abb** (`release/0.146.0`; the code was installed untagged through Home Assistant's marketplace from the release PR's branch, whose `custom_components/` is identical, and restarted at 08:00 AEST, 26 Dec; read through 08:10).
+  - 127 of the 131 Nimbus entities carrying a version read 0.146.0; the other four are the daily reports. Plan `optimal`. All 148 settings unchanged across the restart. No Nimbus ERROR line and no Nimbus repair. The WARNING lines are known ones (the test car's departure target, a drift note, the stochastic plan skipped on a slow box).
+  - Solve time: median 6.2 s over the first ten solves, as for 0.145.0.
+  - **Forecast Hold Time:** set to 10 minutes before the restart; it survived it. After the restart 26 forecasts read `held`, made about 14 minutes earlier, and by 08:10 none did: the learner was back.
+  - **Battery Learning:** switched off, the sensor read `off` after the next solve; switched on, it had learned again within a minute (60 nights).
+  - **Nightly record and the battery card:** both draw. The record's one night so far was captured by an earlier build whose fault with a car in the plan has since been fixed, so it says nothing about a plan.
+  - Not exercised on devhub: a car charging inside the house meter (none there), the home/away profile held through a restart, the coming night's range (it needs 14 recorded nights), and a night recorded from start to end by this version. Covered by the tests.
+- Consumer check: two new sensors and two new settings, listed above. No entity id, name or other setting changes. An existing Solver tab doesn't gain the new cards by itself: run the *Get dashboard* action for the current one.
+
 ## [0.145.0] - 2026-12-25
 
 **Steadier charging under a site import limit, and better plans for cars.**
