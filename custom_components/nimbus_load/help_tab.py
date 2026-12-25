@@ -225,6 +225,31 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.146.0",
+        "26 Dec 2026",
+        (
+            (
+                "New under Performance: how last night really went against the plan, "
+                "with every kWh accounted for, and, after 14 nights, how the coming "
+                "night may end."
+            ),
+            (
+                "New under Performance: what 1 % of your battery really gives, "
+                "learned from its own nights. Battery learning under Features "
+                "switches it off. No plan uses it."
+            ),
+            (
+                "After a restart the plan keeps the last good load forecast until "
+                "Nimbus has read back what it has learned. Keep forecast after "
+                "restart, under Features, sets the longest: 10 minutes to 6 hours."
+            ),
+            (
+                "Cars charging inside the house meter are no longer learned as house "
+                "load, so they aren't counted twice in tomorrow's forecast."
+            ),
+        ),
+    ),
+    (
         "0.145.0",
         "25 Dec 2026",
         (
