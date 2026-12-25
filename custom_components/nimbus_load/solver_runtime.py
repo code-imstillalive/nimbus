@@ -433,6 +433,11 @@ def reset_module_state() -> None:
 
     reset_decision_inputs_cache()
 
+    # The nightly record: per-entry module state, same reason.
+    from .night_record import reset_night_record
+
+    reset_night_record()
+
 
 def set_default_env_vars(hass: HomeAssistant) -> None:
     """The env vars solver_writer.py's own module-level code needs
@@ -1162,6 +1167,13 @@ async def async_run_solve(hass: HomeAssistant) -> bool:
         from .decision_inputs_store import async_capture as _capture_decision_inputs
 
         await _capture_decision_inputs(hass, entry_id)
+
+        # The nightly record (energy_ledger.py): the plan as the night begins,
+        # and what the meters say when it is over. Read-only.
+        if entry is not None:
+            from .night_record import async_after_solve
+
+            await async_after_solve(hass, entry)
     return ok
 
 
