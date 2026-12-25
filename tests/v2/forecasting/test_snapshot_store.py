@@ -269,6 +269,17 @@ def _the_range_is_honest():
     assert np.mean(held[205:240]) >= 0.7  # five rough nights in, it has widened
     assert nr.track(nights) == {"held": sum(held[-30:]), "of": 30}
 
+    # The same misses, the rough ones last or long ago: rough nights come
+    # together, so the first is wider.
+    calm, rough = (
+        [_a_night(m) for m in (-3.0, 3.0) * 12],
+        [_a_night(m) for m in (-9.0, 9.0, -9.0, 9.0, -9.0)],
+    )
+    wide, narrow = ask(calm + rough), ask(rough + calm)
+    assert wide["position_high"] - wide["position_low"] > 1.8 * (
+        narrow["position_high"] - narrow["position_low"]
+    )
+
     # Nights that keep ending lower take the range down with them.
     low = ask([_a_night(m) for m in (-4.0, -6.0) * 10])
     assert low["position_high"] < 20 and low["buying"] == "unlikely"
