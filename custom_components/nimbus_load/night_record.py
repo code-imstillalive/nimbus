@@ -374,14 +374,21 @@ async def _async_readings(
     return hours, (level_at(start), level_at(end)), derived
 
 
+async def _async_energy_prefs(hass: HomeAssistant) -> dict[str, Any]:
+    try:
+        from homeassistant.components.energy.data import async_get_manager
+
+        return dict((await async_get_manager(hass)).data or {})
+    except Exception:  # no Energy dashboard: no second opinion
+        return {}
+
+
 async def _async_counters(
     hass: HomeAssistant, start: datetime, end: datetime
 ) -> dict[str, float | None]:
     """The night by the Energy dashboard's counters, kWh, where it has them."""
-    from .device_contract_ha import _async_energy_prefs
-
     prefs = await _async_energy_prefs(hass)
-    sources = (prefs or {}).get("energy_sources") or []
+    sources = prefs.get("energy_sources") or []
     found: dict[str, list[str]] = {}
 
     def add(term: str, statistic: Any) -> None:
