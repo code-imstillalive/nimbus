@@ -2079,6 +2079,19 @@ SOLVER_LOAD_FORECAST_SOURCE_POLICIES: Final = (
 )
 
 
+# How long a load's last finished forecast is used while what Nimbus has
+# learned is read again after a restart (forecast_hold.py), and the minutes.
+CONF_FORECAST_HOLD_TIME: Final = "forecast_hold_time"
+DEFAULT_FORECAST_HOLD_TIME: Final = "6_hours"
+FORECAST_HOLD_TIMES: Final = {
+    "10_minutes": 10,
+    "30_minutes": 30,
+    "1_hour": 60,
+    "3_hours": 180,
+    "6_hours": 360,
+}
+
+
 # --- Nimbus's own solar forecaster (solar_forecaster/, solar_forecaster_ha.py) ------------------
 # Off by default: it downloads weather (~230 MB a day, ~35 MB per history day once) and trains a
 # model, so the household turns it on. `use` decides what the Solver does with it:

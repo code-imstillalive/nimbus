@@ -263,6 +263,7 @@ _FEATURES: _Card = (
     "Features",
     [
         ("solver_load_forecast_source_policy", "Load forecast source"),
+        ("forecast_hold_time", "Keep forecast after restart"),
         ("solver_auto_include_known_solar", "Auto-include solar"),
         ("solver_calibrated_objective_enabled", "Calibrated objective"),
         ("solver_nowcast_measurement_enabled", "Nowcast measurement"),
@@ -273,6 +274,10 @@ _FEATURES: _Card = (
         ("solver_dispatch_dry_run", "Own dispatcher: dry run"),
         # One line per setting above, in the same order (household, 11 Oct).
         ("section", "Load forecast source: off = Nimbus's own forecast."),
+        (
+            "section",
+            "Keep forecast: the longest the last good one is used while Nimbus reads back what it has learned, usually a few minutes.",
+        ),
         ("section", "Auto-include solar: finds solar forecast integrations."),
         ("section", "Calibrated objective: equal plans go to the steadier one."),
         ("section", "Nowcast: records how forecasts track reality."),

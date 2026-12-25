@@ -193,6 +193,12 @@ def expected_block(existing: dict) -> dict[str, dict[str, dict[str, str]]]:
         for key in keys:
             if not KEY_RE.match(key):
                 raise SystemExit(f"{platform}.{key}: not a valid translation key")
+    # What each choice of a select reads as is written by hand: keep it.
+    for platform, keys in block.items():
+        for key, value in keys.items():
+            shown = existing.get(platform, {}).get(key, {}).get("state")
+            if shown:
+                value["state"] = shown
     return {p: dict(sorted(k.items())) for p, k in sorted(block.items())}
 
 

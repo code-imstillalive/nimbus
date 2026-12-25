@@ -1501,6 +1501,16 @@
       "device_setup_mode": {
         "name": "Device Setup Mode"
       },
+      "forecast_hold_time": {
+        "name": "Forecast Hold Time",
+        "state": {
+          "10_minutes": "10 minutes",
+          "30_minutes": "30 minutes",
+          "1_hour": "1 hour",
+          "3_hours": "3 hours",
+          "6_hours": "6 hours"
+        }
+      },
       "household_mode": {
         "name": "Household Mode"
       },
