@@ -83,6 +83,41 @@ def _spans(
     return spans
 
 
+def home_rows(
+    rows: Sequence[Mapping[str, Any]], batteries: Any
+) -> list[Mapping[str, Any]]:
+    """The plan's rows for the home battery alone. The published ones add every
+    battery up, so with a car in the plan their level is home and car mixed,
+    which no meter reads. What the plan gives the cars becomes `cars_kw`."""
+    if not isinstance(batteries, list) or len(batteries) < 2:
+        return list(rows)
+
+    def by_time(battery: Mapping[str, Any]) -> dict[Any, Mapping[str, Any]]:
+        return {r.get("time"): r for r in battery.get("forecast") or []}
+
+    home, *cars = [by_time(b) for b in batteries]
+    out = []
+    for row in rows:
+        when = row.get("time")
+        mine, theirs = home.get(when), [car.get(when) for car in cars]
+        if mine is None or any(r is None for r in theirs):
+            continue  # not known for each battery: a gap, never a mixture
+        into_cars = sum(
+            (number(r.get("charge_kw")) or 0.0) - (number(r.get("discharge_kw")) or 0.0)
+            for r in theirs
+            if r is not None
+        )
+        out.append(
+            {
+                **row,
+                "soc_pct": mine.get("soc_pct"),
+                "battery_kw": (number(row.get("battery_kw")) or 0.0) + into_cars,
+                "cars_kw": into_cars,
+            }
+        )
+    return out
+
+
 def hourly_plan(
     rows: Sequence[Mapping[str, Any]], first: datetime, count: int
 ) -> list[dict[str, float]]:
@@ -96,6 +131,7 @@ def hourly_plan(
         "grid_in": "grid_import_kw",
         "grid_out": "grid_export_kw",
         "battery": "battery_kw",
+        "cars": "cars_kw",
     }
     out: list[dict[str, float]] = []
     for i in range(count):
@@ -143,9 +179,15 @@ def find_night(plan: Sequence[Mapping[str, float]]) -> tuple[int, int] | None:
 
 
 def capture(
-    rows: Sequence[Mapping[str, Any]], now: datetime, level_now: float | None
+    rows: Sequence[Mapping[str, Any]],
+    now: datetime,
+    level_now: float | None,
+    batteries: Any = None,
 ) -> dict[str, Any] | None:
-    """The coming night as this plan sees it, or None when there isn't one."""
+    """The coming night as this plan sees it, or None when there isn't one.
+
+    `batteries` is the plan's own list of each battery's forecast, home first."""
+    rows = home_rows(rows, batteries)
     first = now.replace(minute=0, second=0, microsecond=0) + HOUR
     plan = hourly_plan(rows, first, LOOK_AHEAD_HOURS)
     night = find_night(plan)
@@ -172,7 +214,7 @@ def capture(
         "level_end": round(plan[b - 1]["level"], 2),
         **{
             name: round(sum(h[name] for h in plan[a:b]), 3)
-            for name in ("house", "solar", "grid_in", "grid_out")
+            for name in ("house", "solar", "grid_in", "grid_out", "cars")
         },
     }
 
@@ -253,6 +295,7 @@ def settle(
                 "solar",
                 "grid_in",
                 "grid_out",
+                "cars",
                 "level_start",
                 "level_end",
             )
@@ -320,7 +363,9 @@ def settle(
     miss = (level_end - planned["level_end"]) * k - (bought - planned["grid_in"])
     causes = {
         "starting_level": (level_start - planned["level_start"]) * k,
-        "house": planned["house"] - house - cars,
+        # A car inside the house meter is in the house's reading, so the plan's
+        # house and cars are judged together against the meters' house and cars.
+        "house": planned["house"] + (number(planned.get("cars")) or 0.0) - house - cars,
         "export": planned["grid_out"] - sold,
         "solar": solar - planned["solar"],
     }
@@ -457,6 +502,8 @@ def summary(record: Mapping[str, Any]) -> str:
         for name, v in causes
         if abs(v) >= 0.5
     ]
+    if plan.get("cars") or real.get("cars_outside"):
+        told = [t.replace("the house used", "the house and cars used") for t in told]
     if told:
         out.append("Why, in kWh: " + ", ".join(told) + ".")
     balance = record.get("balance")
