@@ -164,6 +164,37 @@ def _the_ledger_accounts_for_every_kwh():
     sunny = [{**r, "solar_kw": 9.0, "battery_kw": 0.0} for r in _night_plan(now)]
     assert ledger.capture(sunny, now, 90.0) is None
 
+    # A car in the plan: the published level mixes it with the home battery, and
+    # the plan buys 14 kWh for it. The night is still the home battery's.
+    home, ev, mixed = [], [], []
+    for row in _night_plan(now):
+        kw = 7.0 if row["time"][11:13] in ("01", "02") else 0.0
+        at = {"time": row["time"]}
+        home.append({**at, "soc_pct": row["soc_pct"]})
+        ev.append({**at, "charge_kw": kw, "discharge_kw": 0.0, "soc_pct": 5.0})
+        mixed.append(
+            {
+                **row,
+                "soc_pct": 40.0,
+                "battery_kw": row["battery_kw"] - kw,
+                "grid_import_kw": kw,
+            }
+        )
+    both = [{"name": "home", "forecast": home}, {"name": "car", "forecast": ev}]
+    drive = ledger.capture(mixed, now, 40.0, both)
+    assert (drive["start"], drive["end"]) == (plan["start"], plan["end"])
+    assert (drive["level_start"], drive["level_end"]) == (90.0, 25.0)
+    assert (drive["cars"], drive["grid_in"], plan["cars"]) == (14.0, 14.0, 0.0)
+    # The car never came: nothing was bought, and that is all that changed.
+    r = ledger.settle(
+        drive, _hours(5.0), level_start=90.0, level_end=25.0, kwh_per_point=K
+    )
+    assert r["causes_kwh"]["house"] == 14.0 == r["miss_kwh"]
+    assert r["causes_kwh"]["battery_and_losses"] == 0
+    assert "the house and cars used less (+14.0)" in ledger.summary(r)
+    # A battery whose forecast is missing leaves a gap, never a mixture.
+    assert ledger.capture(mixed, now, 40.0, [both[0], {"name": "car"}]) is None
+
     def settled(hours, start=90.0, end=25.0, **kw):
         return ledger.settle(
             plan, hours, level_start=start, level_end=end, kwh_per_point=K, **kw
@@ -280,6 +311,17 @@ def _the_range_is_honest():
         narrow["position_high"] - narrow["position_low"]
     )
 
+    # A car's night teaches nothing, is not judged, and gets no range itself.
+    odd = _a_night(-40.0)
+    odd["real"]["cars_outside"] = 20.0
+    calm = [_a_night(0.0) for _ in range(20)]
+    quiet = {"level_end": 20.0, "grid_in": 0.0}
+    said = nr.tonight(quiet, calm, reserve=5.0, kwh_per_point=K)
+    assert nr.tonight(quiet, [*calm, odd], reserve=5.0, kwh_per_point=K) == said
+    assert nr.was_short(odd, K) is None
+    assert "held" not in nr.judge(said, odd["real"], K)
+    none = nr.tonight({**quiet, "cars": 9.0}, calm, reserve=5.0, kwh_per_point=K)
+    assert "level_low" not in none and "charges a car" in nr.sentence(none)
     # Nights that keep ending lower take the range down with them.
     low = ask([_a_night(m) for m in (-4.0, -6.0) * 10])
     assert low["position_high"] < 20 and low["buying"] == "unlikely"
@@ -328,7 +370,9 @@ def _the_nightly_record_from_plan_to_store():
         "solver_battery_reserve_end_hour": 6.0,
     }
     states = {
-        nr._PLAN: lambda: SimpleNamespace(attributes={"forecast": plan["rows"]}),
+        nr._PLAN: lambda: SimpleNamespace(
+            attributes={"forecast": plan["rows"], "batteries": plan.get("batteries")}
+        ),
         nr._CONFIG: lambda: SimpleNamespace(attributes=config),
     }
     hass = SimpleNamespace(
@@ -447,6 +491,17 @@ def _the_nightly_record_from_plan_to_store():
         del entry.options[nr.CONF_SOLVER_WHOLE_HOUSE_CROSS_CHECK_SENSOR]
         hours, _levels, derived = _run(nr._async_readings(hass, entry, start, end))
         assert derived and round(sum(h["house"] for h in hours), 3) == 30.0
+
+        # With a car in the plan, the home battery's own level is what is kept.
+        entry.subentries = {}
+        disk.clear()
+        nr.reset_night_record()
+        rows = plan["rows"] = _night_plan(evening)
+        idle = [{"time": r["time"], "soc_pct": 5.0} for r in rows]
+        plan["batteries"] = [{"forecast": rows}, {"forecast": idle}]
+        plan["rows"] = [{**r, "soc_pct": 40.0} for r in rows]
+        assert solve(start - timedelta(minutes=2))["pending"]["level_end"] == 25.0
+        plan["batteries"] = None
 
         # Readings that never come: waited for, then recorded as missing.
         plan["rows"] = _night_plan(evening)
