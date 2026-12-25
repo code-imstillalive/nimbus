@@ -2739,6 +2739,10 @@ SETTINGS: dict[str, tuple[str, str]] = {
         "Which load forecast the plan uses.",
         "off = Nimbus's own · measure = report only · blend · persistence.",
     ),
+    "forecast_hold_time": (
+        "The longest the last good load forecast is used after a restart.",
+        "6 hours by default; normally over in a few minutes.",
+    ),
     "solver_auto_include_known_solar": (
         "Finds Solcast / Open-Meteo solar forecasts automatically.",
         "Recommended on with Solcast.",

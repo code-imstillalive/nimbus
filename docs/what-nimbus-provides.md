@@ -39,6 +39,7 @@ Every one is listed, with its range and default, in
 |---|---|
 | `select.nimbus_household_mode` | The household mode: home, away, guests or economy |
 | `select.nimbus_solver_load_forecast_source_policy` | The load forecast the Solver plans with: off (the learned forecast), measure (learned, compared with a simple repeat of past days), blend, or persistence (the repeat alone) |
+| `select.nimbus_forecast_hold_time` | The longest the last good load forecast is used after a restart, while Nimbus reads back what it has learned: 10 minutes, 30 minutes, 1 hour, 3 hours or 6 hours (the default) |
 | `select.nimbus_pricing_source` | Your price provider: LocalVolts v2, Amber Express, Amber Electric or Manual |
 | `select.nimbus_device_setup_mode` | Device setup: legacy, shadow or active |
 

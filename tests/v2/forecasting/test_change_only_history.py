@@ -9,6 +9,7 @@ import math
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import _ml_path  # noqa: F401
@@ -366,7 +367,31 @@ def test_training_fetch_marks_unavailable_and_unknown_as_gaps(caplog):
             out = _finish(c, at, at, bare, bare.values)
             return out == (bare, bare.values) and c._held_from is None
 
-        assert _bare_forecast(_start(), made + forecast_hold.MAX_AGE + quarter)
+        assert _bare_forecast(_start(), made + timedelta(hours=6) + quarter)
+        # The household picks the longest: past it the model's own is used.
+        for chosen, longest in (
+            ("10_minutes", 10),
+            ("30_minutes", 30),
+            ("1_hour", 60),
+            ("3_hours", 180),
+            ("6_hours", 360),
+            ("unavailable", 360),  # its setting isn't restored yet
+        ):
+
+            def _chose(at, chosen=chosen):
+                c = _start()
+                c.hass.states = SimpleNamespace(
+                    get=lambda e: (
+                        SimpleNamespace(state=chosen)
+                        if e == "select.nimbus_forecast_hold_time"
+                        else None
+                    )
+                )
+                return _bare_forecast(c, at)
+
+            past = made + timedelta(minutes=longest) + quarter
+            assert _chose(past), chosen
+            assert not _chose(past - timedelta(seconds=1)), chosen
         assert _bare_forecast(_start("sensor.y"), made + quarter)
         # A load nothing adjusts is left alone, and never kept.
         assert _bare_forecast(_start(learner=False), made + quarter)
