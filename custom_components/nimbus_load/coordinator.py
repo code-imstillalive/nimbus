@@ -41,7 +41,7 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from . import device_observation, temp_forecast_store
+from . import device_observation, pattern_hold, temp_forecast_store
 from .anomaly import ResidualDriftStatus, detect_residual_drift, residual_drift_status
 from .const import (
     CONF_BATTERY_SENSOR,
@@ -282,6 +282,9 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._pattern_tails: dict[str, tuple[datetime, float] | None] = {}
         self._pattern_state = "empty"  # empty / filling / ready
         self._pattern_cache: tuple[datetime, list[float], dict] | None = None
+        # When the adjustment in use was made, while an earlier one is held
+        # (pattern_hold.py); None when it is this quarter's own.
+        self._pattern_held_from: datetime | None = None
         # Alert-fatigue guardrail for the anomaly layer's residual-drift
         # check (2026-08-25) -- log once when drift STARTS, not every
         # single tick while it remains ongoing. Reset to False the
@@ -2203,12 +2206,14 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """The forecast adjusted by the house's recent usage
         (ml/pattern.py), with the model's band moved by the same amount.
         Recomputed once per quarter hour; between, the last adjustment is
-        reused by position. Never raises: on any error the model's own
-        forecast is returned."""
+        reused by position. While the history is still being read after a
+        start, or when this quarter's calculation failed, the last good
+        adjustment is held (pattern_hold.py). Never raises: with nothing to
+        hold, the model's own forecast is returned."""
         preds = list(result.values)
         if self._pattern_state != "ready":
             self._pattern_start_fill()
-            return result
+            return await self._async_pattern_hold(timestamps, result, now_utc)
         quarter = now_utc.replace(
             minute=now_utc.minute - now_utc.minute % 15, second=0, microsecond=0
         )
@@ -2249,6 +2254,15 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     if k in info
                 }
                 self._pattern_cache = (quarter, deltas, summary)
+                if len(stamps) > 1:
+                    pattern_hold.keep(
+                        self.hass,
+                        self.subentry.subentry_id,
+                        self._load_sensor,
+                        now_utc,
+                        stamps[1],
+                        deltas[1:],
+                    )
             except Exception:
                 _LOGGER.debug(
                     "%s: pattern adjustment skipped", self.subentry.title, exc_info=True
@@ -2257,7 +2271,47 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         cached = self._pattern_cache
         deltas = cached[1] if cached is not None else []
         if not deltas:
+            return await self._async_pattern_hold(timestamps, result, now_utc)
+        self._pattern_held_from = None
+        return self._pattern_shift(result, deltas)
+
+    async def _async_pattern_hold(
+        self,
+        timestamps: list[datetime],
+        result: PredictionResult,
+        now_utc: datetime,
+    ) -> PredictionResult:
+        """The forecast with the last good adjustment, or as it is."""
+        held = await pattern_hold.async_held(
+            self.hass,
+            self.subentry.subentry_id,
+            self._load_sensor,
+            [dt_util.as_utc(t) for t in timestamps],
+            now_utc,
+        )
+        if held is None:
+            self._pattern_held_from = None
             return result
+        deltas, self._pattern_held_from = held
+        return self._pattern_shift(result, deltas)
+
+    def _pattern_attr(self) -> dict[str, Any] | None:
+        """What the pattern learner did, for the forecast's attributes."""
+        if not self._pattern_eligible:
+            return None
+        if self._pattern_held_from is not None:
+            return {
+                "pattern": "held",
+                "held_from": self._pattern_held_from.isoformat(),
+            }
+        if self._pattern_cache:
+            return self._pattern_cache[2]
+        return {"pattern": self._pattern_state}
+
+    def _pattern_shift(
+        self, result: PredictionResult, deltas: list[float]
+    ) -> PredictionResult:
+        """The forecast and the model's band, each step moved by its change."""
 
         # Reused between quarter hours: step i keeps its own change; a longer
         # forecast keeps the last one's.
@@ -2270,7 +2324,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         return dataclasses.replace(
             result,
-            values=shifted(preds),
+            values=shifted(list(result.values)),
             model_lower=(
                 None if result.model_lower is None else shifted(result.model_lower)
             ),
@@ -2585,13 +2639,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # nimbus #2129: the runs a bursty load was learned to make.
             "run_profile": _run_profile_attr(self._trained),
             # What the pattern learner did (ml/pattern.py).
-            "pattern": (
-                None
-                if not self._pattern_eligible
-                else self._pattern_cache[2]
-                if self._pattern_cache
-                else {"pattern": self._pattern_state}
-            ),
+            "pattern": self._pattern_attr(),
             "residual_drift_status": asdict(self._residual_drift_status),
             # nimbus issue #373 (Mark Purcell, codebase review): operator-
             # visible signal that this is an older-schema model being
