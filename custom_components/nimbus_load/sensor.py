@@ -1140,6 +1140,9 @@ async def async_setup_entry(
     # limit, read by the going-live dispatch blueprint.
     async_add_entities([NimbusBatteryAllowedChargeSensor(entry, sw_version)])
 
+    # What the last night's plan said against what the meters say.
+    async_add_entities([NimbusNightRecordSensor(entry, sw_version)])
+
     # Price-response-latency sensor (issue #294) -- same "one per hub"
     # pattern as the two entities above. Registered with solver_runtime
     # (not solver_writer's dispatch table -- this sensor's data never
@@ -5191,6 +5194,76 @@ SOLAR_ENERGY_SENSORS = (
     NimbusSolarTodayRemainingSensor,
     NimbusSolarTomorrowSensor,
 )
+
+
+class NimbusNightRecordSensor(SensorEntity):
+    """The last night, planned against measured (night_record.py): the state is
+    how far the plan missed, in kWh (below zero: worse than planned); the
+    attributes are the causes, the energy balance with what no reading accounts
+    for, and the same for the nights before."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "night_record"
+    _attr_should_poll = False
+    _attr_native_unit_of_measurement = "kWh"
+    _attr_suggested_display_precision = 1
+    # The table of past nights is kept in Nimbus's own store.
+    _unrecorded_attributes = frozenset({"nights"})
+
+    def __init__(self, entry: NimbusConfigEntry, sw_version: str | None) -> None:
+        self._entry = entry
+        self._attr_unique_id = f"{entry.entry_id}_night_record"
+        self.entity_id = "sensor.nimbus_night_record"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
+            name="Nimbus",
+            manufacturer="Nimbus",
+            model="Hub",
+            sw_version=sw_version,
+        )
+
+    async def async_added_to_hass(self) -> None:
+        from homeassistant.helpers.dispatcher import async_dispatcher_connect
+
+        from . import night_record
+
+        await night_record.async_ensure_loaded(self.hass, self._entry.entry_id)
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                night_record.SIGNAL_UPDATED.format(self._entry.entry_id),
+                self.async_write_ha_state,
+            )
+        )
+
+    def _nights(self) -> list[dict[str, Any]]:
+        from . import night_record
+
+        return night_record.nights(self._entry.entry_id)
+
+    @property
+    def native_value(self) -> float | None:
+        nights = self._nights()
+        return nights[-1].get("miss_kwh") if nights else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        nights = self._nights()
+        if not nights:
+            return {}
+        return {
+            **nights[-1],
+            "nights": [
+                {
+                    "night": n["night"],
+                    "miss_kwh": n.get("miss_kwh"),
+                    **(n.get("causes_kwh") or {}),
+                    "remainder_kwh": (n.get("balance") or {}).get("remainder_kwh"),
+                    "kwh_per_point": (n.get("battery") or {}).get("kwh_per_point"),
+                }
+                for n in nights[-14:]
+            ],
+        }
 
 
 class NimbusSolarForecastSensor(SensorEntity):

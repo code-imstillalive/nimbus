@@ -11,6 +11,21 @@ Each sub-device is a HA device parented to the hub via `via_device`. The parent 
     **Settings**, and turn on **Enabled**. An install that already had these
     sensors keeps them as they were.
 
+## Night record
+
+`sensor.nimbus_night_record` compares what the plan said the night would do with what the meters say it did. The Solver tab shows it under **Performance**. It changes nothing in the plan.
+
+- **The night** comes from the plan: the longest run of hours in which the battery is discharging, or the sun gives less than the house uses and the battery isn't charging. The plan is kept as it stood when the night began.
+- **State:** how far the night missed the plan, in kWh. Below zero, it ended worse than planned. It counts the battery level at the end and any buying the plan didn't foresee.
+- **`causes_kwh`:** the starting level, the house, export, solar, and the battery and its losses. They always add up to the miss.
+- **`balance`:** every kWh accounted for. `remainder_kwh` is what no reading explains: conversion between the battery and the meter, a load the house meter doesn't see, or two meters that disagree.
+- **`battery`:** what 1 % of the battery really delivered (`kwh_per_point`), beside what your capacity, health and efficiency settings say (`kwh_per_point_planned`). If the two differ night after night, a setting is off.
+- **`watch`:** compares the remainder with the last 14 nights. `check` is one unusual night, `alert` is two in a row the same way. It needs 7 nights first, and can't see a load much under 0.1 kW.
+- **`second_opinion`:** where the Energy dashboard's counters differ from the meters by more than 3 %. Only reported, never used.
+- **`missing`:** readings the night couldn't be judged without. A sensor needs a state class (Home Assistant keeps statistics for it) to be read here.
+
+It reads the Solver's battery level, battery power, solar power and whole-house sensors and the grid meter. Without a whole-house sensor the house is worked out from the others (`house_worked_out`), so there is no remainder to watch. 90 nights are kept; the last 14 are in `nights`.
+
 ## Nimbus Quality
 
 Publishes the Efficiency Performance Ratio (EPR) and the cost decomposition behind it. Recomputed every solve tick.

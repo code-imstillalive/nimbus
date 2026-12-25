@@ -169,6 +169,8 @@ RISK_TIERS: list[tuple[str, str, int]] = [
     ("solver/epr.py", "quality and reports", 4),
     ("forecast_stats.py", "quality and reports", 4),
     ("quality_history_store.py", "quality and reports", 4),
+    ("energy_ledger.py", "quality and reports", 4),
+    ("night_record.py", "quality and reports", 4),
     ("decision_inputs.py", "quality and reports", 4),
     ("decision_inputs_store.py", "quality and reports", 4),
 ]

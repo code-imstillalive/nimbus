@@ -13,10 +13,24 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - Internal: tests 1020 -> 1020 (a named part in the existing retrain test: 11.4 kW at the car's hour without the change, under 1 kW with it).
 - Consumer check: no entity id, name or setting changes. The whole-house forecast and what reads it are lower at the hours a car usually charges.
 
-- **Tomorrow's car charge is planned at full speed from spare solar again, not as a thin trickle from sun-up.** Since the charger start cost (0.143.0), charging more than 6 hours ahead cost more the higher its rate, so the plan spread it thin and even (a tester saw 2.3 kW all morning against a 4.1 kW charger minimum). Later charging now costs one start whatever its rate. The next 6 hours were already costed per start and are unchanged. Behaviour change: waits for Mark's review.
+## [0.145.0] - 2026-12-25
+
+**Steadier charging under a site import limit, and better plans for cars.**
+
+- **Allowed charge comes from the house meter, so a stale battery reading can't cut a charge** (purcell-lab nimbus-issues#41). `sensor.nimbus_battery_allowed_charge_kw` added the battery's own reading to the room left at the grid meter, and the two meters report at different moments: on the reference household's site (21 Dec, limit 44 kW, charging about 38 kW) it read 1.4, 16.2 and 39.1 kW within ten seconds.
+  - With a **Whole-house power sensor** (a measured meter), the allowance is the limit, less that load, less any car charging outside the meter (a car on Automatic counts as outside here).
+  - The grid meter is the backstop: when import passes the limit, the allowance is cut at once by the excess.
+  - Without a house meter, the allowance moves only on grid and battery readings taken within 2 s of each other, or after 30 s without such a pair.
+  - New attributes: `worked_out_from`, `house_sensor`, `house_kw`, `cars_outside_house_meter_kw`, `readings_paired_within_s`.
+- Known limits, from Mark Purcell's review: over the limit with a stale battery reading, the backstop can cut further than needed (the safe side); a car outside the house meter whose power sensor is unavailable counts as 0 kW until the grid meter catches it.
+- Install shapes (#2394): installs with a Site Import Limit set. The reference household takes the house-meter path; Mark Purcell's install has chargers outside the meter.
+- **Car awake draw while charging** (`number.nimbus_<car>_car_awake_draw_kw`, new, one per car, default 0 = off; purcell-lab nimbus-issues#42). A car draws power at the wall while it is awake to charge, whatever the rate, so a slow charge costs more than its kWh show. When set, the plan counts that draw as load while the car charges in the next 6 hours, and further out as if the car charged at its full rate. Leave it at 0 if the car's charging efficiency was measured from wall to battery: the draw is already in it.
+- Install shapes (#2394): installs with a car participant. At the default of 0 no plan changes.
+- Internal: tests 1020 -> 1020 for both (named parts; two step tests folded into one).
+- Consumer check for the two above: one new number per car, new attributes on the allowed-charge sensor, no renamed entity.
+- **Tomorrow's car charge is planned at full speed from spare solar again, not as a thin trickle from sun-up.** Since the charger start cost (0.142.0), charging more than 6 hours ahead cost more the higher its rate, so the plan spread it thin and even (a tester saw 2.3 kW all morning against a 4.1 kW charger minimum). Later charging now costs one start whatever its rate. The next 6 hours were already costed per start and are unchanged.
 - Install shapes (#2394): any install with a car participant whose Charger start cost is above 0 (a tester's install; Mark Purcell's cars are on Vehicle with the default cost). Not exercised on devhub yet (its test car's plan beyond 6 hours).
 - Internal: tests 1020 -> 1020 (a named part in the existing start-cost test; fails on the old code).
-
 - **A car on "Report as: Automatic" is a car without a wizard departure hour.** On Automatic, a participant with a charger session entity or a charger-car entity now counts as a car (an availability entity alone does not: a stationary battery can have one), as well as one with a departure hour or a trip calendar. So it gets 0.142.0's charger start cost and charger minimum, and flex telemetry reports it as a vehicle. Mark Purcell's two cars, on Automatic with their departure in the live entities, had neither (purcell-lab nimbus-issues#36). Report as: Stationary still wins. One rule now serves the plan and flex telemetry (`participant_live.is_car()`).
 - Install shapes (#2394): Mark Purcell's install (cars on Automatic) changes; the reference household and the test box have no car participants on Automatic. Unseen live.
 - Internal: tests 1020 -> 1020 (named parts in an existing test).
@@ -45,6 +59,12 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - Battery dispatch blueprint (users re-import it from main; merged 20 Dec): at a price change, the old plan's next row is used only after 20 s, so a new plan has time to arrive (#2835).
 - Internal: tests 1020 -> 1020 (named parts in existing tests). No golden snapshot changes.
 - Install shapes (#2394): installs whose price sensor carries `detailedForecast` quality rows (LocalVolts; the reference household and the test box) see the guard act. Other installs: the guard does nothing; the wait, if switched on, uses the first 40 s.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.2) at 3a4b9ad3** (`release/0.144.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 16:31 AEST, 20 Dec; read through 16:34).
+  - 127 of the 131 Nimbus entities carrying a version read 0.144.0; the other four are the daily reports. Plan `optimal` (16:32). 65 Solver numbers present, none unavailable. No Nimbus line in the system log since the restart and no Nimbus repair. Unavailable: BaaBaa's two test sensors, not part of this release.
+  - The new code runs: `switch.nimbus_solver_charge_start_firm_guard_enabled` is on and `switch.nimbus_solver_charge_start_wait_firm_enabled` off, as their defaults, and `sensor.nimbus_solver_config` carries both. The test box's import price is a LocalVolts copy whose `detailedForecast` rows carry `quality` (an `Fcst` row for the next interval was seen at 16:33), so the guard's path runs there.
+  - Not seen on devhub: a solve in the first seconds of an interval priced at the dearer of the forecast and the last firm price, or the wait holding a charge back (it is off). Covered by the tests and by the reference household's recorder (13 to 20 Dec).
+  - Merged on the household's decision of 20 Dec 2026 ("no wait default", the wait a tick box), without Mark Purcell's review (he is away).
+- Consumer check: two new switches, `switch.nimbus_solver_charge_start_firm_guard_enabled` (on) and `switch.nimbus_solver_charge_start_wait_firm_enabled` (off); the plan sensor's `period0_hysteresis` may read `wait_firm`. No entity id, name or other setting changes.
 
 ## [0.143.0] - 2026-12-20
 
