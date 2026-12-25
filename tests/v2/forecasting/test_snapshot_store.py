@@ -554,6 +554,9 @@ def _the_battery_is_learned_from_its_own_nights():
         patch.setattr(learner, "_async_learn", None)
         learner.reset_battery_learner()
         assert after_solve() == {}
+        clock["now"] = None  # nor does one that can't even be started
+        learner.reset_battery_learner()
+        assert after_solve() == {}
         learner.reset_battery_learner()
 
 
