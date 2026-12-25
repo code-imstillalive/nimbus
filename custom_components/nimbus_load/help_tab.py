@@ -225,6 +225,16 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.146.1",
+        "26 Dec 2026",
+        (
+            (
+                "The Solver tab's settings and score cards no longer need a "
+                "scrollbar. Use Check for updates at the top of this tab to get it."
+            ),
+        ),
+    ),
+    (
         "0.146.0",
         "26 Dec 2026",
         (
