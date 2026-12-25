@@ -28,7 +28,7 @@ It reads the Solver's battery level, battery power, solar power and whole-house 
 
 ## Battery learned
 
-`sensor.nimbus_battery_learned` is what 1 % of the battery really gives, learned from its own nights, beside what your capacity, health and efficiency settings say. The Solver tab shows it under **Performance**. It is being tested: no plan uses it. **Battery learning** (`switch.nimbus_battery_learning_enabled`, on by default) switches it off and hides the card.
+`sensor.nimbus_battery_learned` is what 1 % of the battery really gives, learned from its own nights, beside what your capacity, health and efficiency settings say. The Solver tab shows it under **Performance**. It is being tested: no plan uses it. **Battery learning** (`switch.nimbus_battery_learning_enabled`, on by default) switches it off; its card then says so.
 
 - **State:** kWh the house and grid get out of 1 %, over the last nights. `kwh_per_point_low`, `_middle` and `_high` are the same below 20 %, from 20 to 50 % and above 50 %, because 1 % isn't worth the same everywhere. `kwh_per_point_planned` is your settings' figure.
 - **`status`:** `shape` (three parts, from 14 nights), `one_number` (3 to 13 nights), `learning` (fewer), `no_history` (Home Assistant keeps no statistics for the sensors: they need a state class), `not_set_up` or `off`.

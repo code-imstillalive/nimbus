@@ -2761,7 +2761,7 @@ SETTINGS: dict[str, tuple[str, str]] = {
     ),
     "battery_learning_enabled": (
         "Learns what 1 % of the battery really gives, and shows it under Performance.",
-        "On by default. No plan uses it; off hides the card.",
+        "On by default. No plan uses it.",
     ),
     "solver_offer_curve_enabled": (
         "Publishes how the plan's grid use responds to price.",

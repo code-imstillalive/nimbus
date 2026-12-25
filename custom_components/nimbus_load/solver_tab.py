@@ -1835,8 +1835,9 @@ def _battery_card() -> dict[str, Any]:
         f"{{% set s = states.{learned} %}}"
         "{% set a = s.attributes if s else {} %}"
         "{% macro n(v) %}{{ '%.2f' | format(v) if v is number else '—' }}{% endmacro %}"
-        "{% if a.get('status') != 'off' %}"
         "**What your battery really gives**\n\n"
+        "{% if a.get('status') == 'off' %}Off. Switch on **Battery learning** under "
+        "Features to start it again.{% else %}"
         "{% if a.get('kwh_per_point') %}"
         "| 1 % is worth, kWh | Below 20 % | 20 to 50 % | Above 50 % | Overall |\n"
         "|:---|---:|---:|---:|---:|\n"
@@ -1864,8 +1865,7 @@ def _battery_card() -> dict[str, Any]:
         "Each night is predicted only from the nights before it. Being tested: the "
         "plan still uses your settings.{% endif %}"
     )
-    # Switched off, there is no text, and Home Assistant shows no card.
-    return {"type": "markdown", "content": content, "show_empty": False}
+    return {"type": "markdown", "content": content}
 
 
 # The household's own cards, copied from their Forecaster tab as they are
