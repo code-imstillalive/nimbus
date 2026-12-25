@@ -833,14 +833,19 @@ _DIAGNOSTICS: _Card = (
 _MONEY_ROW = (_SCORED, _MONEY, _BREAKDOWN, _BATTERY_NOW)
 _MORE_ROW = (_HOUSEHOLD, _TAPER, _SOLAR_LOW, _DIAGNOSTICS)
 _BASIC_ROW = (_BATTERY, _GRID, _P2P, _P2P_HOURS)
-_BASIC_ROW_SIZE = {"rows": 15}
+# Household, 26 Dec 2026: scrollbars in Basic, Advanced and the EPR card.
+# Measured in their Chrome, cards 457 px wide: P2P 974 px (15 rows are 952),
+# Features 1,373 and Costs and stability 1,369 (21 rows are 1,336), EPR 524
+# (8 rows are 504).
+_BASIC_ROW_SIZE = {"rows": 16}
 # Household, 18 Dec 2026: "make sure all cards line up. Heights". Measured on
 # the test box in the household's Chrome (cards 458 px wide): More settings
 # 552-583 px, so one height of 10 rows (632 px); Advanced settings 1,080-
 # 1,313 px (Reserve and price spikes the tallest; Costs and stability about
-# 1,275 with Hold minimum saving), so 21 rows (1,336 px).
+# 1,275 with Hold minimum saving); 22 rows (1,400 px) since the settings added
+# in 0.144.0 and 0.146.0.
 _MORE_ROW_SIZE = {"rows": 10}
-_ADVANCED_ROW_SIZE = {"rows": 21}
+_ADVANCED_ROW_SIZE = {"rows": 22}
 # Money row: tallest card ("Battery, now") measured 474 px at 2 columns; 8 rows = 504 px.
 _MONEY_ROW_SIZE = {"rows": 8}
 _ADVANCED_ROW = (_COSTS, _FEATURES, _SCORING, _RESERVE)
@@ -2092,8 +2097,8 @@ def template() -> list[dict[str, Any]]:
     every install."""
     banners = {name: _banner(name, kind, line) for name, kind, line in _BANNERS}
     # Household, 17 Oct 2026: the quality card scrolled at 8 and left a gap
-    # at 10, so it stays 8 with a tighter table (_QUALITY_STYLE).
-    row = {"rows": 8}
+    # at 10, so it was 8 with a tighter table (_QUALITY_STYLE); 9 since 26 Dec.
+    row = {"rows": 9}
     half = {"rows": 7}
     plan = {"rows": 12}
     # Household, 24 Oct 2026: after the top row, the Plan first, then Money,
