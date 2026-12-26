@@ -486,6 +486,25 @@ def _the_nightly_record_from_plan_to_store():
         meters(car_kw=7.0)
         hours, _levels, _derived = _run(nr._async_readings(hass, entry, start, end))
         assert round(sum(h["cars_outside"] for h in hours), 3) == 14.0
+        # A car feeding the house and the grid is a source, like the sun
+        # (nimbus-issues #43): left out, the night doesn't balance.
+        meters(car_kw=-7.0)
+        for metering in (None, nr.PARTICIPANT_CHARGER_METERING_OUTSIDE):
+            car.data[nr.CONF_BATTERY_PARTICIPANT_CHARGER_METERING] = metering
+            hours, _levels, _d = _run(nr._async_readings(hass, entry, start, end))
+            assert round(sum(h["cars_outside"] for h in hours), 3) == -14.0
+            left = sum(nr.ledger.remainder_of(h) for h in hours)
+            assert abs(left) < 0.01
+        # Charging somewhere else is no part of this night.
+        away = [(start, True), (start + timedelta(hours=9), False)]
+
+        async def spans(*_a):
+            return away
+
+        patch.setattr(nr.car_home, "async_spans", spans)
+        hours, _levels, _d = _run(nr._async_readings(hass, entry, start, end))
+        assert round(sum(h["cars_outside"] for h in hours), 3) == -7.0
+        del car.data[nr.CONF_BATTERY_PARTICIPANT_CHARGER_METERING]
         # Without a house meter, the house is what balances the rest.
         meters()
         del entry.options[nr.CONF_SOLVER_WHOLE_HOUSE_CROSS_CHECK_SENSOR]

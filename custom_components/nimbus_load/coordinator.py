@@ -41,11 +41,9 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from . import availability, device_observation, forecast_hold, temp_forecast_store
+from . import car_home, device_observation, forecast_hold, temp_forecast_store
 from .anomaly import ResidualDriftStatus, detect_residual_drift, residual_drift_status
 from .const import (
-    CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY,
-    CONF_BATTERY_PARTICIPANT_AVAILABLE_STATES,
     CONF_BATTERY_PARTICIPANT_CHARGER_METERING,
     CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE,
     CONF_BATTERY_PARTICIPANT_POWER_SENSOR,
@@ -651,31 +649,11 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ),
             {},
         )
-        entity = data.get(CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY)
-        if not entity or not power:
+        if not power:
             return power
-        states = availability.available_states(
-            entity, data.get(CONF_BATTERY_PARTICIPANT_AVAILABLE_STATES)
+        home = await car_home.async_spans(
+            self.hass, data, min(t for t, _v in power), dt_util.utcnow()
         )
-        start, end = min(t for t, _v in power), dt_util.utcnow()
-
-        def _fetch() -> list[tuple[datetime, bool]]:
-            rows = get_significant_states(
-                self.hass,
-                start,
-                end,
-                [entity],
-                minimal_response=False,
-                significant_changes_only=False,
-            ).get(entity, [])
-            out: list[tuple[datetime, bool]] = []
-            for row in rows:
-                here = availability.is_available(row.state, states)
-                if not out or out[-1][1] != here:
-                    out.append((dt_util.as_local(row.last_changed), here))
-            return out
-
-        home = await get_instance(self.hass).async_add_executor_job(_fetch)
         return while_home(power, home)
 
     async def _async_without_charging(

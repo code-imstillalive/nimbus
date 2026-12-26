@@ -24,8 +24,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from . import car_home, night_range
 from . import energy_ledger as ledger
-from . import night_range
 from .const import (
     CONF_BATTERY_PARTICIPANT_CHARGER_METERING,
     CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE,
@@ -280,7 +280,7 @@ def _reserve(hass: HomeAssistant, end: datetime) -> float:
 
 
 def _participants(entry: Any) -> tuple[list, list]:
-    """The cars' charger power sensors as (sensor, positive is charge):
+    """The cars' power sensors as (sensor, positive is charge, settings):
     (outside the whole-house meter, not said)."""
     outside, unsaid = [], []
     for sub in (getattr(entry, "subentries", None) or {}).values():
@@ -293,6 +293,7 @@ def _participants(entry: Any) -> tuple[list, list]:
         row = (
             sensor,
             bool(sub.data.get(CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE)),
+            sub.data,
         )
         (outside if where == PARTICIPANT_CHARGER_METERING_OUTSIDE else unsaid).append(
             row
@@ -354,7 +355,11 @@ async def _async_readings(
     level = sensor(CONF_SOLVER_BATTERY_SOC_SENSOR)
     outside, unsaid = _participants(entry)
     ids = {s for s in (house, solar, battery, grid, level) if s}
-    ids |= {s for s, _positive in outside + unsaid}
+    ids |= {s for s, _positive, _data in outside + unsaid}
+    home = {
+        s: await car_home.async_spans(hass, data, start, end)
+        for s, _positive, data in outside + unsaid
+    }
     data = await _async_statistics(
         hass, ids, start - 6 * _SLOT, end + _SLOT, "5minute", "mean"
     )
@@ -374,6 +379,21 @@ async def _async_readings(
         down = -sum(v for v in got if v < 0) / len(got)
         return (up, down) if positive else (down, up)
 
+    def into(cars: list, hour: datetime) -> float:
+        """What went into `cars` over the hour, kWh, less what came out of
+        them (a car can feed the house or the grid), while they were here."""
+        total = 0.0
+        for key, positive, _settings in cars:
+            got = slots(key, hour)
+            if got is None:
+                continue
+            here = [
+                car_home.was_here(home[key], hour + _SLOT * i) for i in range(len(got))
+            ]
+            kwh = sum(v for v, h in zip(got, here, strict=True) if h) / len(got)
+            total += kwh if positive else -kwh
+        return total
+
     battery_charge_positive = bool(
         _config(hass, entry, CONF_SOLVER_BATTERY_POWER_POSITIVE_IS_CHARGE)
     )
@@ -389,10 +409,7 @@ async def _async_readings(
         bought, sold = split(grid, hour, import_positive)
         sun = slots(solar, hour)
         used = slots(house, hour)
-        cars = [split(s, hour, positive)[0] or 0.0 for s, positive in outside]
-        unsaid_kwh.append(
-            sum(split(s, hour, positive)[0] or 0.0 for s, positive in unsaid)
-        )
+        unsaid_kwh.append(into(unsaid, hour))
         hours.append(
             {
                 "house": sum(used) / len(used) if used else None,
@@ -404,7 +421,7 @@ async def _async_readings(
                 "battery_in": charged,
                 "grid_in": bought,
                 "grid_out": sold,
-                "cars_outside": sum(cars),
+                "cars_outside": into(outside, hour),
             }
         )
 
@@ -414,7 +431,7 @@ async def _async_readings(
             row["house"] = 0.0
             left = ledger.remainder_of(row)
             row["house"] = None if left is None else max(0.0, left)
-    elif sum(unsaid_kwh) > 0.5:
+    elif sum(abs(v) for v in unsaid_kwh) > 0.5:
         # A car that doesn't say whether it is inside the house meter is taken
         # the way the night balances best.
         left = [ledger.remainder_of(row) for row in hours]

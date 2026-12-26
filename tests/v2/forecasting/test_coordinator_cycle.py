@@ -155,6 +155,8 @@ def _the_cars_charging_is_not_learned_as_house_load(tmp_path, monkeypatch):
         return {ids[0]: _history(ids[0], start, end, unit="W", fn=fn)}
 
     monkeypatch.setattr(cm, "get_significant_states", significant)
+    monkeypatch.setattr(cm.car_home, "get_significant_states", significant)
+    monkeypatch.setattr(cm.car_home, "get_instance", cm.get_instance)
 
     def morning(name, whole_house=LOAD, **car_data):
         tmp = tmp_path / name
