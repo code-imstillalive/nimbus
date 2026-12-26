@@ -640,7 +640,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """`power`, a participant's charging, zero while its Availability
         sensor says it is away. As it is when it has no such sensor."""
         subs = (getattr(self.entry, "subentries", None) or {}).values()
-        data = next(
+        data: Any = next(
             (
                 sub.data
                 for sub in subs
