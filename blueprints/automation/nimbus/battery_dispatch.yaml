@@ -471,6 +471,27 @@ variables:
   stale_keep_on: !input stale_block_keep
   house_entity: !input house_load_sensor
   soc_input: !input soc_sensor
+  # First, because Home Assistant works these out in order and what follows
+  # needs them: until 26 Dec 2026 `stale_keep` came before `plan_ok`, read it as
+  # false, and held the block rate through every block, whatever the plan said.
+  plan_raw: "{{ states(plan_entity) }}"
+  # A tester, 21 Nov 2026: a Nimbus reload (any settings save) leaves the plan
+  # unavailable for a few seconds. True while it has only just gone missing:
+  # keep the last command rather than run the fallback.
+  plan_gap: >-
+    {% set s = states[plan_entity] %}
+    {{ s is not none and plan_raw in ['unavailable', 'unknown']
+       and (now() - s.last_changed).total_seconds()
+           < (grace_min | float(2)) * 60 }}
+  plan_ok: >-
+    {% set s = states[plan_entity] %}
+    {% set gen = state_attr(plan_entity, 'generated_at') %}
+    {% set gen_t = as_datetime(gen) if gen else none %}
+    {% set age_s = (now() - gen_t).total_seconds() if gen_t else
+       ((now() - s.last_updated).total_seconds() if s else 999999) %}
+    {{ s is not none and is_number(plan_raw)
+       and state_attr(plan_entity, 'status') == 'optimal'
+       and age_s <= (stale_min | float(10)) * 60 }}
   # Household, 9 Dec 2026 (golden rule 13): the P2P block running now, by the
   # Solver's own block settings: its rate in kW, or 0 outside every block.
   stale_block_kw: >-
@@ -497,24 +518,6 @@ variables:
   stale_keep: >-
     {{ stale_keep_on and not plan_ok and stale_block_kw | float(0) > 0
        and stale_above_reserve }}
-  plan_raw: "{{ states(plan_entity) }}"
-  # A tester, 21 Nov 2026: a Nimbus reload (any settings save) leaves the plan
-  # unavailable for a few seconds. True while it has only just gone missing:
-  # keep the last command rather than run the fallback.
-  plan_gap: >-
-    {% set s = states[plan_entity] %}
-    {{ s is not none and plan_raw in ['unavailable', 'unknown']
-       and (now() - s.last_changed).total_seconds()
-           < (grace_min | float(2)) * 60 }}
-  plan_ok: >-
-    {% set s = states[plan_entity] %}
-    {% set gen = state_attr(plan_entity, 'generated_at') %}
-    {% set gen_t = as_datetime(gen) if gen else none %}
-    {% set age_s = (now() - gen_t).total_seconds() if gen_t else
-       ((now() - s.last_updated).total_seconds() if s else 999999) %}
-    {{ s is not none and is_number(plan_raw)
-       and state_attr(plan_entity, 'status') == 'optimal'
-       and age_s <= (stale_min | float(10)) * 60 }}
   # nimbus #2573: the HOME battery's own planned power when the plan carries
   # it (a site with a car or second battery as a participant); the state is
   # the whole fleet. Plans from before #2573 have no home_battery_kw.
@@ -683,8 +686,16 @@ variables:
   # The value the power action sends (household, 23 Nov 2026: a setting a
   # user picks, not a template to edit). Battery power unless "Grid export"
   # is chosen and the battery is discharging.
+  # A mode held for its minimum time does not carry out a plan that has turned
+  # the other way: 0 kW until it may switch, never a charge at the power the
+  # plan wants to discharge.
+  held_against_plan: >-
+    {{ manual == '' and not may_switch
+       and ((target_mode == 'CHG' and plan_kw > 0)
+            or (target_mode == 'DIS' and plan_kw < 0)) }}
   power_kw: >-
-    {% if target_mode == 'DIS' and manual == '' and stale_keep %}
+    {% if held_against_plan %}0
+    {% elif target_mode == 'DIS' and manual == '' and stale_keep %}
       {% set own = export_bias | float(0) %}
       {% set tab = states('number.nimbus_solver_p2p_export_bias_kw') | float(0) %}
       {% set bias = own if own > 0 else tab %}
@@ -728,7 +739,7 @@ conditions:
   - condition: template
     value_template: >-
       {{ trigger.id != 'allowed'
-         or (plan_kw < 0
+         or ((plan_kw < 0 or manual == 'CHG')
              and trigger.from_state is not none and trigger.to_state is not none
              and is_number(trigger.from_state.state)
              and is_number(trigger.to_state.state)

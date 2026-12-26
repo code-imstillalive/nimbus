@@ -3599,9 +3599,17 @@ def _build_plan_once(
     # nimbus #2228: the battery sell margin. sold[t] >= grid_export[t] -
     # solar_used[t] is the export the solar in that period can't account
     # for, so it came from a battery; at a positive cost the LP holds sold[t]
-    # at exactly that. Energy the battery puts into the house is never in
-    # it. Off (no variables) at 0.
+    # at exactly that. Off (no variables) at 0.
+    # And sold[t] >= grid_export[t] - the solar the house leaves over: a battery
+    # that covers the house so that more solar can be sold is selling too.
+    # Without this a battery emptied itself through the house on any sunny
+    # afternoon, at prices the margin was set to refuse. Covering the house
+    # when no more than the spare solar goes out is still not charged.
     if grid.battery_sell_margin > 0 and batteries:
+        spare_solar = np.array(effective_solar_kw, dtype=np.float64)
+        for load in loads:
+            spare_solar = spare_solar - load.forecast_kw
+        spare_solar = np.maximum(spare_solar, 0.0)
         for t in range(n):
             if sell_margin_exempt[t]:
                 continue  # a committed block (see sell_margin_exempt above)
@@ -3610,6 +3618,11 @@ def _build_plan_once(
                 {grid_export[t]: 1.0, solar_used[t]: -1.0, sold: -1.0},
                 0.0,
                 name=f"battery_sold_{t}",
+            )
+            p.add_ub_constraint(
+                {grid_export[t]: 1.0, sold: -1.0},
+                float(spare_solar[t]),
+                name=f"battery_sold_past_spare_solar_{t}",
             )
             p.set_cost(sold, grid.battery_sell_margin * hours[t])
     # nimbus issue #1480: per-battery (charge, discharge) loss tie-break

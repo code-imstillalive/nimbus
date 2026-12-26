@@ -277,6 +277,15 @@ def test_a_circuit_naming_an_unknown_load_is_refused_by_name():
             loads=[LoadConfig(name="house", forecast_kw=np.ones(n))],
         )
 
+    # Covering the house so that more solar can be sold is selling (26 Dec
+    # 2026): 25c less a 20c margin is under what the energy is worth later.
+    sunny = [[0.40] * 4, [0.25] * 4, 0.01, 0.20, 50.0, [5.0] * 4]
+    plan = _margin_plan(*sunny)
+    assert plan.battery_discharge_kw.sum() == pytest.approx(0.0, abs=1e-6)
+    assert plan.grid_export_kw == pytest.approx([4.0] * 4, abs=1e-6)  # the spare
+    sunny[3] = 0.0
+    assert _margin_plan(*sunny).battery_discharge_kw.sum() > 1.0
+
     night = ([0.18, 0.18, 0.115, 0.115], [0.11, 0.11, 0.06, 0.06])
     held = _margin_plan(*night, dc=0.05, margin=0.0, soc=20.0)
     assert float(held.batteries[0].discharge_kw[0]) == pytest.approx(0.0, abs=1e-6)
