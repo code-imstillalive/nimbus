@@ -253,7 +253,7 @@ tune these directly, no need to re-run the wizard. Every entry in
 |---|---|---|---|---|
 | `number.nimbus_solver_battery_capacity_kwh` | Battery Capacity | 0.1 | 0.1-2000 | kWh |
 | `number.nimbus_solver_battery_soh_percent` | Battery State of Health | 100.0 | 1-100 | % |
-| `number.nimbus_solver_battery_min_soc_percent` | Battery Min SoC | 5.0 | 0-100 | % |
+| `number.nimbus_solver_battery_min_soc_percent` | Battery Min SoC: the plan never goes below it; a battery already under it is charged back at the cheapest time within a day | 5.0 | 0-100 | % |
 | `number.nimbus_solver_battery_max_soc_percent` | Battery Max SoC | 100.0 | 0-100 | % |
 | `time.nimbus_solver_charge_by_hour` | Charge By: the time of day the battery must hold "Charge To" | 16:00 | 00:00-23:59 | clock time |
 | `number.nimbus_solver_charge_by_percent` | Charge To: SoC to hold by "Charge By" every day; 0 = off. Soft: a target it cannot reach still solves, charging as fast as it can | 0 | 0-100 | % |

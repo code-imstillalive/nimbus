@@ -2644,7 +2644,10 @@ SETTINGS: dict[str, tuple[str, str]] = {
         "Usable = capacity × SoH. 122 kWh × 98% = 119.6 kWh.",
     ),
     "solver_battery_min_soc_percent": (
-        "The plan never goes below this.",
+        (
+            "The plan never goes below this. A battery already under it is charged "
+            "back at the cheapest time within a day."
+        ),
         "% of usable capacity.",
     ),
     "solver_battery_max_soc_percent": (
@@ -2738,7 +2741,10 @@ SETTINGS: dict[str, tuple[str, str]] = {
     "solver_p2p_block_1_start_hour": ("Block 1 opens.", "Local time."),
     "solver_p2p_block_1_end_hour": (
         "Block 1 closes.",
-        "A block ending at midnight shows 00:00.",
+        (
+            "A block ending at midnight shows 00:00. Earlier than it opens = the "
+            "next morning, up to 12 hours."
+        ),
     ),
     "solver_p2p_block_2_start_hour": ("Block 2 opens.", ""),
     "solver_p2p_block_2_end_hour": ("Block 2 closes.", ""),
