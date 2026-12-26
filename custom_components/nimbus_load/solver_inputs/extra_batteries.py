@@ -196,6 +196,31 @@ _METER_SLACK_KW = 0.5
 _METER_SLACK_SHARE = 0.10
 
 
+def _is_here(hass, data) -> bool:
+    """Whether a participant is at the house now, by its Availability sensor;
+    True when it has none."""
+    try:
+        from ..const import (
+            CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY,
+            CONF_BATTERY_PARTICIPANT_AVAILABLE_STATES,
+        )
+    except ImportError:  # pragma: no cover - standalone/cron path
+        from const import (  # type: ignore[no-redef]
+            CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY,
+            CONF_BATTERY_PARTICIPANT_AVAILABLE_STATES,
+        )
+    entity = data.get(CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY)
+    if not entity:
+        return True
+    state = hass.states.get(entity)
+    return state is not None and availability.is_available(
+        state.state,
+        availability.available_states(
+            entity, data.get(CONF_BATTERY_PARTICIPANT_AVAILABLE_STATES)
+        ),
+    )
+
+
 def participants_charging_now_kw(meter_kw: float | None = None) -> float:
     """What the battery participants charging inside the whole-house meter
     are charging right now, kW, from each one's own power sensor (a required
@@ -220,6 +245,10 @@ def participants_charging_now_kw(meter_kw: float | None = None) -> float:
       updating at different moments. A charge bigger than the whole meter
       cannot be inside it. With no meter reading, `auto` takes it off, as
       before.
+
+    A car charging somewhere else is in no meter here: one whose Availability
+    sensor says it is away is skipped (nimbus-issues #43: a 7.4 kW charge
+    elsewhere left 0.3 kW of a 7.7 kW house). Without that sensor it counts.
 
     Charging only (a participant discharging is not taken off). An unreadable
     sensor counts as nothing, so the meter is used as before.
@@ -264,7 +293,7 @@ def participants_charging_now_kw(meter_kw: float | None = None) -> float:
         if metering == PARTICIPANT_CHARGER_METERING_OUTSIDE:
             continue
         sensor = data.get(CONF_BATTERY_PARTICIPANT_POWER_SENSOR)
-        if not sensor:
+        if not sensor or not _is_here(hass, data):
             continue
         try:
             kw = float(sw.ha_get(sensor)["state"]) * sw._kw_scale_factor(sensor)

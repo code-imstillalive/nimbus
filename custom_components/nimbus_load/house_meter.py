@@ -43,6 +43,30 @@ def take_off(house_kw: float, charging: list[tuple[float, str | None]]) -> float
     return max(0.0, house_kw - total) if total > 0.0 else house_kw
 
 
+def while_home(charging: Events, home: list[tuple[datetime, bool]]) -> Events:
+    """A car's charging history, zero while the car is somewhere else
+    (nimbus-issues #43: a car charging elsewhere was taken off a house meter
+    that never carried it). `home` is change-only, from its Availability
+    sensor. Before the sensor's first record nothing is known, and the
+    charging counts, as it does with no sensor at all."""
+    if not charging or not home:
+        return charging
+    merged = [(t, 0, v) for t, v in charging] + [(t, 1, h) for t, h in home]
+    merged.sort(key=lambda e: e[0])
+    kw: float | None = None
+    here = True
+    out: Events = []
+    for n, (t, i, v) in enumerate(merged):
+        if i == 0:
+            kw = v
+        else:
+            here = bool(v)
+        if kw is None or (n + 1 < len(merged) and merged[n + 1][0] == t):
+            continue
+        out.append((t, kw if here else 0.0))
+    return out
+
+
 def without_charging(house: Events, cars: list[tuple[Events, str | None]]) -> Events:
     """The house meter's change-only history with the cars' charging taken
     off: one point wherever the meter or a car changed, from the meter's first

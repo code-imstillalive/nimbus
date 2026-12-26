@@ -145,7 +145,12 @@ def _the_cars_charging_is_not_learned_as_house_load(tmp_path, monkeypatch):
     def car_kw(t):
         return 11.0 if 8 <= t.astimezone(BNE).hour < 10 else 0.0
 
+    where = {"is": "not_home"}
+
     def significant(hass, start, end, ids, **kw):
+        if ids[0] == "device_tracker.car":
+            row = SimpleNamespace(state=where["is"], last_changed=start)
+            return {ids[0]: [row]}
         fn = {car: car_kw, LOAD: lambda t: _house_kw(t) + car_kw(t)}[ids[0]]
         return {ids[0]: _history(ids[0], start, end, unit="W", fn=fn)}
 
@@ -199,6 +204,16 @@ def _the_cars_charging_is_not_learned_as_house_load(tmp_path, monkeypatch):
     assert morning("a_circuit", whole_house="sensor.other")[0] > 9.0
     assert morning("energy", unit="kWh")[0] > 9.0
 
+    # Charging somewhere else (nimbus-issues #43): not this meter's, whatever
+    # the setting says, while its Availability sensor says it is away.
+    away = {
+        metering: "inside",
+        const.CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY: "device_tracker.car",
+    }
+    assert morning("away", **away)[0] > 9.0
+    where["is"] = "home"
+    assert morning("home", **away)[0] < 1.0
+
     # The rule on its own: one point wherever either sensor changed.
     t = [NOW + timedelta(minutes=m) for m in range(8)]
     nan = float("nan")
@@ -211,6 +226,16 @@ def _the_cars_charging_is_not_learned_as_house_load(tmp_path, monkeypatch):
     # A gap in the car's reading: the meter as it is. No car: untouched.
     assert hm.without_charging(house[:2], [([(t[0], nan)], None)]) == house[:2]
     assert hm.without_charging(house, []) is house
+    # Home until m2, away until m5, home again; nothing known before m1.
+    charge = [(t[0], 7.0), (t[4], 9.0)]
+    assert hm.while_home(charge, [(t[1], True), (t[2], False), (t[5], True)]) == [
+        (t[0], 7.0),
+        (t[1], 7.0),
+        (t[2], 0.0),
+        (t[4], 0.0),
+        (t[5], 9.0),
+    ]
+    assert hm.while_home(charge, []) is charge
     # The same room for the two sensors as the plan's current minute.
     live = importlib.import_module(
         "custom_components.nimbus_load.solver_inputs.extra_batteries"
@@ -219,6 +244,34 @@ def _the_cars_charging_is_not_learned_as_house_load(tmp_path, monkeypatch):
         live._METER_SLACK_KW,
         live._METER_SLACK_SHARE,
     )
+    # And in the current minute too.
+    data = {const.CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY: "device_tracker.car"}
+    for state, here in (("home", True), ("not_home", False), ("unknown", False)):
+        states = SimpleNamespace(get=lambda _e, s=state: SimpleNamespace(state=s))
+        assert live._is_here(SimpleNamespace(states=states), data) is here
+    assert live._is_here(None, {})
+    # Mark Purcell's: 7.7 kW of house, a 7.4 kW charge at a charger elsewhere.
+    sub = SimpleNamespace(
+        subentry_type=const.SUBENTRY_TYPE_BATTERY_PARTICIPANT,
+        data={
+            const.CONF_BATTERY_PARTICIPANT_POWER_SENSOR: car,
+            const.CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE: True,
+            **data,
+        },
+    )
+    writer = SimpleNamespace(
+        ha_get=lambda _e: {"state": "7.4"}, _kw_scale_factor=lambda _e: 1.0
+    )
+    monkeypatch.setattr(live, "_solver_writer", lambda: writer)
+    for state, off in (("not_home", 0.0), ("home", 7.4)):
+        hass = SimpleNamespace(
+            states=SimpleNamespace(get=lambda _e, s=state: SimpleNamespace(state=s)),
+            config_entries=SimpleNamespace(
+                async_entries=lambda _d: [SimpleNamespace(subentries={"car": sub})]
+            ),
+        )
+        monkeypatch.setattr(live.solver_shared.NATIVE, "hass", hass)
+        assert live.participants_charging_now_kw(7.7) == off
     assert hm.take_off(1.7, [(20.9, None)]) == 1.7
     assert hm.take_off(10.5, [(11.0, "auto")]) == 0.0
     assert hm.take_off(9.0, [(7.0, None), (20.0, None)]) == 2.0
