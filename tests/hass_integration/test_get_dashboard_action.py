@@ -157,6 +157,7 @@ async def test_the_action_returns_every_tab_resolved_against_this_install(
         hass.config_entries.async_update_entry(
             nimbus_entry, options={**nimbus_entry.options, key: "sensor.saved"}
         )
+        await hass.async_block_till_done()  # the entry reloads on a change
         assert group <= await fields(step), "one saved, so the whole group is shown"
 
 
