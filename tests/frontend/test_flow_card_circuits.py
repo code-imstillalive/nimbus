@@ -93,8 +93,11 @@ def test_powered_circuits_show_under_the_households_names():
             encoding="utf-8"
         )
 
+    # a_meter_that_counts_the_other_way_is_turned_round_in_every_card
+    _a_meter_that_counts_the_other_way_is_turned_round_in_every_card()
 
-def test_a_meter_that_counts_the_other_way_is_turned_round_in_every_card():
+
+def _a_meter_that_counts_the_other_way_is_turned_round_in_every_card():
     """26 Dec 2026: import and export were swapped in the cards for a meter that
     reads negative while importing, though Nimbus itself had the setting."""
     setting = "solver_grid_meter_positive_is_import === false ? -1 : 1"

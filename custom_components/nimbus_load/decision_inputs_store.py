@@ -44,7 +44,6 @@ import gzip
 import json
 import logging
 import os
-import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -54,6 +53,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
+from . import backup_pause
 from . import decision_inputs as di
 from .const import CONF_SOLVER_PRICE_COMPARISON_SENSORS, DOMAIN
 
@@ -96,26 +96,8 @@ class _EntryState:
 
 _STATE: dict[str, _EntryState] = {}
 
-#: While a backup is packed no file here is written or deleted (backup.py).
-#: The time limit is for a backup whose end was never announced.
-PAUSE_MAX_S = 3 * 3600.0
 #: Ended hours kept in memory at most: a pause's worth, of both kinds.
 WAITING_MAX = 8
-_paused_at: float | None = None
-
-
-def pause() -> None:
-    global _paused_at
-    _paused_at = time.monotonic()
-
-
-def resume() -> None:
-    global _paused_at
-    _paused_at = None
-
-
-def paused() -> bool:
-    return _paused_at is not None and time.monotonic() - _paused_at < PAUSE_MAX_S
 
 
 def _root(hass: HomeAssistant, entry_id: str) -> Path:
@@ -374,8 +356,9 @@ def _comparison_sources(hass: HomeAssistant, entry_id: str) -> list[str]:
 
 def _file_body(seg: _Segment) -> dict[str, Any]:
     # A file with no series (every head file) keeps #1676's shape.
-    return {"records": seg.records, "configs": seg.configs} | (
-        {"series": seg.series} if seg.series else {}
+    # Copies: a solve may add to them while they are written.
+    return {"records": list(seg.records), "configs": dict(seg.configs)} | (
+        {"series": dict(seg.series)} if seg.series else {}
     )
 
 
@@ -385,23 +368,27 @@ async def async_flush(
     """Write any unwritten records now, unless a backup is being packed
     (`even_paused`: the entry is going, so it is now or never). Never raises."""
     st = _STATE.get(entry_id)
-    if st is None or (paused() and not even_paused):
+    if st is None or (backup_pause.paused() and not even_paused):
         return
+    # Taken off before the write, put back if it fails: what a solve adds
+    # meanwhile is not lost with it.
+    waiting, st.waiting = st.waiting, []
+    dirty, st.dirty = st.dirty, set()
     try:
         segments = [
-            *st.waiting,
+            *waiting,
             *(
                 (kind, seg.key, _file_body(seg))
                 for kind, seg in st.open.items()
-                if kind in st.dirty
+                if kind in dirty
             ),
         ]
         now = dt_util.utcnow()
         await hass.async_add_executor_job(_flush_and_prune, st.root, segments, now)
-        st.dirty.clear()
-        st.waiting.clear()
         st.last_flush = now
     except Exception:
+        st.waiting = (waiting + st.waiting)[-WAITING_MAX:]
+        st.dirty |= dirty
         _LOGGER.debug("Nimbus: decision-input flush failed", exc_info=True)
 
 

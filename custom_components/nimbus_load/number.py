@@ -1553,7 +1553,7 @@ class NimbusControllableLoadNumber(_CurrencyUnitMixin, RestoreNumber, NumberEnti
         # Blank in Configure means something (no cap, any hour, the default
         # hold), which `desc.default` is not: until it is set, there is no
         # number, and the Solver reads the form's blank (26 Dec 2026).
-        self._attr_native_value = None
+        self._attr_native_value: float | None = None
 
     def _form(self) -> Any:
         return self._subentry.data.get(self._desc.key)

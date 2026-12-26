@@ -171,7 +171,7 @@ class NimbusSolverTime(RestoreEntity, TimeEntity):
         `when` (number.py's #342 rule): Home Assistant saves its restore states
         only every 15 minutes, so after a crash the Store has the newer edit."""
         try:
-            entry = (await self._own_store.async_load() or {}).get(self._key)
+            entry: Any = (await self._own_store.async_load() or {}).get(self._key)
             if float(entry["written_at"]) > when:
                 return float(entry["value"])
         except Exception:  # noqa: BLE001 -- no newer saved value, for any reason

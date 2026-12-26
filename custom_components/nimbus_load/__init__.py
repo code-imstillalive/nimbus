@@ -1201,12 +1201,18 @@ async def async_unload_entry(hass: HomeAssistant, entry: NimbusConfigEntry) -> b
     return unload_ok
 
 
-def _remove_own_files(storage: Path) -> None:
-    """Every file Nimbus keeps in `.storage`. One hub per Home Assistant
-    (single_config_entry), so all of them are this hub's. Its entry id is in
-    their names and is never used again, so nothing could read them later."""
-    for pattern in (f"{DOMAIN}_*", f"{DOMAIN}.*"):
-        for path in storage.glob(pattern):
+def _remove_own_files(config: Path) -> None:
+    """Every file Nimbus keeps: its own in `.storage`, the Solver's small
+    memories and the solar forecaster's folder. One hub per Home Assistant
+    (single_config_entry), so all of them are this hub's. What was written for
+    you to read (nimbus_diagnostics) stays."""
+    for folder, pattern in (
+        (".storage", f"{DOMAIN}_*"),
+        (".storage", f"{DOMAIN}.*"),
+        (".", "nimbus_solver_*.json"),
+        (".", "nimbus_solar_forecaster"),
+    ):
+        for path in (config / folder).glob(pattern):
             try:
                 if path.is_dir() and not path.is_symlink():
                     shutil.rmtree(path)
@@ -1224,9 +1230,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: NimbusConfigEntry) -> N
     from .decision_inputs_store import reset_decision_inputs_cache
 
     reset_decision_inputs_cache()
-    await hass.async_add_executor_job(
-        _remove_own_files, Path(hass.config.path(".storage"))
-    )
+    await hass.async_add_executor_job(_remove_own_files, Path(hass.config.path("")))
     for domain, issue_id in list(ir.async_get(hass).issues):
         if domain == DOMAIN:
             ir.async_delete_issue(hass, DOMAIN, issue_id)

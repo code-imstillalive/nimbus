@@ -230,6 +230,10 @@ def test_a_setting_still_restoring_or_unreadable_is_unresolved(monkeypatch, capl
     ):  # the two fields of the 2026-08-23 incident
         assert key in sm._SOLVER_ALL_KEYS
 
+    # no_plan_is_made_from_settings_still_being_restored
+    with monkeypatch.context() as mp:
+        _no_plan_is_made_from_settings_still_being_restored(mp)
+
 
 # --- every setting the solve reads reaches it (#485, 2026-08-23) -----------------------------
 # The solver reads its settings only through this sensor's attributes. A key
@@ -243,7 +247,7 @@ _hub_options = importlib.import_module(
 _const = importlib.import_module("custom_components.nimbus_load.const")
 
 
-def test_no_plan_is_made_from_settings_still_being_restored(monkeypatch):
+def _no_plan_is_made_from_settings_still_being_restored(monkeypatch):
     """26 Dec 2026: only the required settings held the first plan back; a P2P
     block or a cost still being restored read as "not set"."""
     key = "solver_p2p_block_1_rate_kw"

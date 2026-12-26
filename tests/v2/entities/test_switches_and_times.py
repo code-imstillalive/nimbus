@@ -133,6 +133,9 @@ def test_the_restored_state_wins_unless_the_store_is_newer():
         _run(s.async_added_to_hass())
         assert s._attr_is_on is on
 
+    # an_edit_survives_a_crash_and_another_setting_saved_beside_it
+    _an_edit_survives_a_crash_and_another_setting_saved_beside_it()
+
 
 @pytest.mark.parametrize(
     ("solcast", "on"),
@@ -274,7 +277,7 @@ def _time(key=None, *, last=None, own=None, number=None, options=None):
     return t, key
 
 
-def test_an_edit_survives_a_crash_and_another_setting_saved_beside_it():
+def _an_edit_survives_a_crash_and_another_setting_saved_beside_it():
     """26 Dec 2026. Home Assistant saves its restore states every 15 minutes,
     so after a crash the Store holds the newer edit (number.py's #342 rule,
     which the times never had)."""

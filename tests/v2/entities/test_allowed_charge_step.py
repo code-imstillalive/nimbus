@@ -39,6 +39,10 @@ def test_no_previous_value_or_no_reading():
     assert site_limit.stepped_allowed_kw(None, 7.123) == 7.12
     assert site_limit.stepped_allowed_kw(12.0, None) is None
 
+    # the_sensor_counts_a_discharge_and_holds_through_a_dropout
+    with pytest.MonkeyPatch.context() as mp:
+        _the_sensor_counts_a_discharge_and_holds_through_a_dropout(mp)
+
 
 def test_a_stale_battery_reading_beside_a_fresh_meter_cuts_nothing():
     """nimbus-issues #41: 21 Dec 11:31:40 on the reference household's site,
@@ -95,7 +99,7 @@ def test_a_stale_battery_reading_beside_a_fresh_meter_cuts_nothing():
     assert allowance(house_kw=None, charging_kw=None)[0] is None
 
 
-def test_the_sensor_counts_a_discharge_and_holds_through_a_dropout(monkeypatch):
+def _the_sensor_counts_a_discharge_and_holds_through_a_dropout(monkeypatch):
     """26 Dec 2026. Discharging 10 kW at 20 kW import against 44 allows 14,
     not 24 (Mark Purcell, #2258): the sensor had clamped the discharge to 0.
     And a meter that drops out for a moment no longer takes the cap with it."""

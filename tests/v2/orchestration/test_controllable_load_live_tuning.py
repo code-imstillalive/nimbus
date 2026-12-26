@@ -44,7 +44,7 @@ class TestLiveOverlay(unittest.TestCase):
     def tearDown(self):
         solver_writer.NATIVE.hass = self._orig
 
-    def test_a_renamed_loads_settings_and_the_last_start_away(self):
+    def _a_renamed_loads_settings_and_the_last_start_away(self):
         """26 Dec 2026: the live numbers were looked up by the load's title, so
         after a rename the plan went back to the form's values without a word."""
         import sys
@@ -94,6 +94,8 @@ class TestLiveOverlay(unittest.TestCase):
             self.assertEqual(live.start_cost({}, "New name", car, True), 0.4)
 
     def test_all_seven_live_fields_can_be_overridden_independently(self):
+        self._a_renamed_loads_settings_and_the_last_start_away()
+
         # test_all_seven_live_fields_can_be_overridden_independently
         slug = "hot_water_heat_pump"
         solver_writer.NATIVE.hass = _hass(
