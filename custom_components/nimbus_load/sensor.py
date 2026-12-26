@@ -5110,7 +5110,7 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
     @callback
     def _on_change(self, _event: Any) -> None:
         self._recompute()
-        attributes = self._attr_extra_state_attributes
+        attributes: dict[str, Any] = self._attr_extra_state_attributes
         now = time.monotonic()
         said = (
             self._attr_available,
