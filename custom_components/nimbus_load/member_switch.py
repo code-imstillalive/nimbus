@@ -16,6 +16,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import CONF_HOUSEHOLD_MEMBER_FOLLOWS, CONF_HOUSEHOLD_MEMBER_NAME, DOMAIN
 from .household_members import MemberLog, expected, is_known, stay_day
+from .sensor_flattened import resolve_via_device_field
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigSubentry
@@ -29,7 +30,13 @@ class NimbusMemberHomeSwitch(SwitchEntity):
     _attr_has_entity_name = True
     _attr_translation_key = "household_member_home"
 
-    def __init__(self, entry: ConfigEntry, sub: ConfigSubentry, log: MemberLog) -> None:
+    def __init__(
+        self,
+        entry: ConfigEntry,
+        sub: ConfigSubentry,
+        log: MemberLog,
+        hub_device_id: str | None = None,
+    ) -> None:
         self._entry, self._sub, self._log = entry, sub, log
         name = str(sub.data.get(CONF_HOUSEHOLD_MEMBER_NAME) or sub.title)
         self._attr_unique_id = f"{entry.entry_id}_{sub.subentry_id}_home"
@@ -43,7 +50,9 @@ class NimbusMemberHomeSwitch(SwitchEntity):
             name=name,
             manufacturer="Nimbus",
             model="Household member",
-            via_device=(DOMAIN, entry.entry_id),
+            **resolve_via_device_field(  # type: ignore[typeddict-item]
+                hub_device_id, entry.entry_id
+            ),
         )
 
     @property

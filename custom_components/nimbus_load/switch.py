@@ -42,7 +42,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_integration
 
-from . import household_members, known_sources, member_switch
+from . import household_members, known_sources, member_switch, sensor_flattened
 from .const import (
     CONF_BATTERY_LEARNING_ENABLED,
     CONF_LOAD_WEATHER_ENABLED,
@@ -173,9 +173,10 @@ async def async_setup_entry(
         )
     )
     log = await household_members.async_log(hass, entry)
+    hub_device_id = sensor_flattened.resolve_hub_device_id(hass, entry)
     for member in household_members.members(entry):
         async_add_entities(
-            [member_switch.NimbusMemberHomeSwitch(entry, member, log)],
+            [member_switch.NimbusMemberHomeSwitch(entry, member, log, hub_device_id)],
             config_subentry_id=member.subentry_id,
         )
     async_add_entities(
