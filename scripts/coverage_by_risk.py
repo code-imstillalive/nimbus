@@ -159,6 +159,8 @@ RISK_TIERS: list[tuple[str, str, int]] = [
     ("sensor.py", "entities and cards", 4),
     ("sensor_*.py", "entities and cards", 4),
     ("solver_tab.py", "entities and cards", 4),
+    ("money_text.py", "entities and cards", 4),
+    ("used_here.py", "entities and cards", 4),
     ("help_tab.py", "entities and cards", 4),
     ("forecaster_dashboard.py", "entities and cards", 4),
     ("frontend.py", "entities and cards", 4),
