@@ -27,6 +27,13 @@ rate in gold with the matched share beside it (for example **20.1 · 31%**) in
 every period with P2P matched, also when spot pays more; **0** where none is
 matched ([#2540](https://github.com/code-imstillalive/nimbus/pull/2540)).
 
+**Outside Australia** the Solver tab leaves out what only an Australian home can use:
+the two P2P cards, figures and column, and the AEMO and P5MIN settings. It goes by the
+country set in Home Assistant (Settings → System → General); with none set, everything
+is shown. Anything you do use stays: set a P2P block, a bonus price or a P2P or AEMO
+sensor (the entities are on the Nimbus device page), then **Help → Check for updates**
+gives you the tab with it.
+
 More on each card, and how to build your own dashboard instead:
 [Dashboards and cards](dashboards.md). Every setting, field by field:
 [Every setting](configuration-reference.md).

@@ -95,8 +95,33 @@ async def test_the_action_returns_every_tab_resolved_against_this_install(
             raise RuntimeError("storage not loaded")
 
     broken = SimpleNamespace(data={"lovelace": SimpleNamespace(resources=Broken())})
-    assert dash._has_lovelace_resource(broken, "mushroom") is False
-    assert dash._has_lovelace_resource(SimpleNamespace(data={}), "mushroom") is False
+    assert dash._has_mushroom(broken) is False
+    assert dash._has_mushroom(SimpleNamespace(data={})) is False
+    # Another card with "mushroom" in its name brings no sliders (#2872, noosso).
+    bubble = "/local/power-flow-card-plus-mushroom-bubble.js?v=1"
+    other = SimpleNamespace(data={"lovelace": {"resources": _resources(bubble)}})
+    assert dash._has_mushroom(other) is False
+
+    # test_outside_australia_what_only_australia_uses_is_left_out (#2872)
+    def words(tab: str) -> str:
+        return json.dumps(next(v for v in board["views"] if v["title"] == tab))
+
+    assert "Block 1 amount" in words("Solver"), "no country set: nothing left out"
+    hass.config.country = "AU"
+    board = await _get(hass)
+    assert "Block 1 amount" in words("Solver")
+    assert "P5MIN false spike" in words("Solver")
+    hass.config.country = "DE"
+    board = await _get(hass)
+    for gone in ("Block 1 amount", "P2P¢", "P2P matched", "P5MIN", "False-spike"):
+        assert gone not in words("Solver"), gone
+    rate = er.async_get(hass).async_get_entity_id(
+        "number", DOMAIN, f"{nimbus_entry.entry_id}_solver_p2p_block_1_rate_kw"
+    )
+    hass.states.async_set(rate, "5.0")
+    board = await _get(hass)
+    assert "Block 1 amount" in words("Solver"), "in use, so shown"
+    assert "P5MIN" not in words("Solver")
 
 
 @pytest.mark.parametrize(
