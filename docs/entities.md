@@ -214,7 +214,7 @@ A hot day makes most homes use more that evening, and a cold night does the same
 
 Nothing is configured. Where cooling and heating start, how much each degree costs at each part of the day, and how many hours the building stays warm or cold are all learned, over a range that covers cold and tropical climates. A load that doesn't follow the weather (a pool pump, gas heating) learns nothing and keeps its forecast as it was. It is used only on a load whose days really rise and fall with the weather, and it stops when it makes the last two weeks clearly harder to forecast, for example after an air conditioner is removed.
 
-It needs a temperature sensor, in °C or °F, and about nine days of history for both it and the load. Without a temperature forecast, the hours ahead take yesterday's temperatures. A weather service forecasts for its own spot, so its usual difference from your sensor is learned and added.
+It needs a temperature sensor, in °C or °F, and about nine days of history for both it and the load. Beyond the days Home Assistant keeps its readings (10 unless you changed it), it learns from the hourly averages Home Assistant keeps for good, when the sensors have them (`state_class: measurement`). Without a temperature forecast, the hours ahead take yesterday's temperatures. A weather service forecasts for its own spot, so its usual difference from your sensor is learned and added.
 
 A load's power forecast sensor shows what was learned, under `pattern` and then `weather`:
 

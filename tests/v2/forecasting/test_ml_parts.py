@@ -398,6 +398,19 @@ def test_blending_is_a_weighted_mean_and_the_spread_is_the_range():
         short[: (60 - days) * 96] = np.nan
         assert weather_load.split(short, temp, 0)[1] == state
 
+    # Home Assistant keeps ten days of readings by default: the weather is
+    # learned from the hourly means of the days before them too.
+    t0, step = datetime(2026, 3, 1, tzinfo=UTC), timedelta(minutes=15)
+    recent = {t0 + step * k: float(load[k]) for k in range(56 * 96, 60 * 96)}
+    older = {t0 + step * k: float(load[k // 4 * 4 :][:4].mean()) for k in range(5376)}
+    stamps = [t0 + step * k for k in range(60 * 96, 61 * 96)]
+    temps = {t0 + step * k: float(v) for k, v in enumerate(temp)}
+    for hourly, on in ((None, False), (older, True)):
+        note = pattern.adapt_forecast(
+            [1.0] * 96, stamps, recent, lambda t: None, temps=temps, older=hourly
+        )[1]["weather"]
+        assert (note["state"] == "on") is on
+
     # The parts of the day are local: at UTC+10, cooling from noon to midnight
     # reads as afternoon and evening, not as night (02:00 to 08:00).
     load, temp = _weather_home(cooling=0.3)

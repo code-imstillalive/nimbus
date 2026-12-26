@@ -226,7 +226,7 @@ def test_training_fetch_marks_unavailable_and_unknown_as_gaps(caplog):
     coord.entry.subentries = {}
     coord._pattern_grid_end = q
     coord._pattern_tails = {"sensor.x": (q - timedelta(minutes=5), 2.0)}
-    coord._pattern_cache = None
+    coord._pattern_cache, coord._pattern_older = None, {}
     _states([])
     calls = []
 
@@ -319,6 +319,20 @@ def test_training_fetch_marks_unavailable_and_unknown_as_gaps(caplog):
         # Past the forecast's end an hour takes the same hour a day earlier.
         late = q + timedelta(hours=40)
         assert far[late] == pytest.approx(far[late - timedelta(days=1)], abs=0.3)
+        # The days before the readings begin: hourly means on the quarter-hour
+        # grid, less the loads marked part of this one.
+        rows = {"sensor.x": 3.0, "sensor.car": 1.0}
+
+        async def _means(sensor, start, end, *, convert_power=False):
+            return [(q - timedelta(hours=5), rows[sensor])]
+
+        coord._async_fetch_lts_history = _means
+        coord.__class__ = type(
+            "_Part", (_Coord,), {"_pattern_sub_meters": ["sensor.car"]}
+        )
+        early = asyncio.run(coord._async_pattern_older(q - timedelta(days=9), q))
+        assert list(early.values()) == [2.0] * 4
+        assert min(early) == q - timedelta(hours=5)
         # In °F, readings and forecasts are turned into °C.
         coord.hass.states.get = lambda _eid: SimpleNamespace(
             attributes={"unit_of_measurement": "°F"}

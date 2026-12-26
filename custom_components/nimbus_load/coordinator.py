@@ -291,6 +291,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # until the next quarter hour.
         self._pattern_grids: dict[str, dict[datetime, float]] = {}
         self._pattern_grid_end: datetime | None = None
+        self._pattern_older: dict[datetime, float] = {}
         self._pattern_tails: dict[str, tuple[datetime, float] | None] = {}
         self._pattern_state = "empty"  # empty / filling / ready
         self._pattern_cache: tuple[datetime, list[float], dict] | None = None
@@ -2219,6 +2220,9 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     )
                     tails[sensor] = _last_before(events, end)
                 await self._async_pattern_temperature(end)
+                self._pattern_older = await self._async_pattern_older(
+                    start, min(grids.get(self._load_sensor) or [end])
+                )
                 self._pattern_grids = grids
                 self._pattern_tails = tails
                 self._pattern_grid_end = end
@@ -2298,6 +2302,39 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._pattern_tails[sensor] = tail
         self._pattern_grid_end = quarter
 
+    async def _async_pattern_older(
+        self, start: datetime, end: datetime
+    ) -> dict[datetime, float]:
+        """The load's hourly means from before its readings begin, on the
+        learner's quarter-hour grid, without what is taken off its readings
+        (charging, loads marked part of it). Never raises."""
+        if self._temp_sensor is None or end - start < timedelta(hours=1):
+            return {}
+
+        def _hourly(sensor: str) -> Awaitable[list[tuple[datetime, float]]]:
+            return self._async_fetch_lts_history(
+                sensor, start, end, convert_power=self._convert_power_for_target
+            )
+
+        try:
+            means = dict(
+                await self._async_without_charging(
+                    await _hourly(self._load_sensor), _hourly
+                )
+            )
+            for sensor in self._pattern_sub_meters:
+                for t, v in await _hourly(sensor):
+                    if t in means:
+                        means[t] = max(0.0, means[t] - v)
+        except Exception:
+            _LOGGER.debug("%s: no hourly history", self.subentry.title, exc_info=True)
+            return {}
+        return {
+            dt_util.as_utc(t) + timedelta(minutes=15 * i): v
+            for t, v in means.items()
+            for i in range(4)
+        }
+
     async def _async_pattern_temperature(self, quarter: datetime) -> None:
         """Bring the temperature sensor's history, shared by every load, up to
         `quarter`. Never raises: without it the learner goes without weather."""
@@ -2305,14 +2342,19 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if sensor is None:
             return
 
+        history = temperature_history.history_for(self.hass, sensor)
+
         async def _read(start: datetime, end: datetime) -> list[tuple[datetime, float]]:
             events = await self._async_fetch_change_only_history(sensor, start, end)
+            if history.end is None:
+                # Hourly means for the days before the readings begin.
+                first = min((t for t, _v in events), default=end)
+                older = await self._async_fetch_lts_history(sensor, start, first)
+                events = [e for e in older if e[0] < first] + events
             return temperature_history.celsius(self.hass, sensor, events)
 
         try:
-            await temperature_history.history_for(self.hass, sensor).async_extend(
-                quarter, _read, self.hass.async_add_executor_job
-            )
+            await history.async_extend(quarter, _read, self.hass.async_add_executor_job)
         except Exception:
             _LOGGER.debug("Temperature history not read", exc_info=True)
 
@@ -2378,6 +2420,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     for sensor in self._pattern_sub_meters
                 }
                 stamps = [dt_util.as_utc(t) for t in timestamps]
+                older = self._pattern_older
                 shift = dt_util.as_local(quarter).utcoffset() or timedelta()
                 offset = round(shift.total_seconds() / 900)
                 temps = await self._async_pattern_temps(
@@ -2393,6 +2436,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         sub_meters=subs or None,
                         temps=temps,
                         local_offset_steps=offset,
+                        older=older,
                     )
 
                 adjusted, info = await self.hass.async_add_executor_job(job)
