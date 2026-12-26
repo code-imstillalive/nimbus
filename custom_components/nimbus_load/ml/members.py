@@ -22,8 +22,11 @@ PART_EDGES = (8, 32, 64, 76)
 AROUND = 7  # days either side a day is compared with
 MIN_DAYS = 3  # home, and away, before anything is learned
 RIDGE = 0.2
-# How much larger than its own uncertainty an effect must be.
-SURE = 1.5
+# How much larger than its own uncertainty an effect must be. At 1.5 about one
+# load in four that nobody touches showed an effect; at 2.5 about one in ten.
+SURE = 2.5
+# And at least this share of what the load uses at that time.
+SMALLEST_SHARE = 0.05
 WARM_FROM = (20.0, 25.0)  # °C
 
 
@@ -33,12 +36,18 @@ def _part(quarter: np.ndarray) -> np.ndarray:
 
 
 def learn(
-    y: np.ndarray, home: np.ndarray, tod0: int, temp: np.ndarray | None = None
+    y: np.ndarray,
+    home: np.ndarray,
+    tod0: int,
+    temp: np.ndarray | None = None,
+    weekday0: int | None = None,
 ) -> np.ndarray:
     """kW each member adds, [member, part of the day].
 
     y[k] is the load (nan for a gap), home[m, k] is 0..1 (nan for not known),
-    temp[k] °C; k = 0 is the local quarter hour of the day `tod0`."""
+    temp[k] °C; k = 0 is the local quarter hour of the day `tod0`. With
+    `weekday0` (0 Monday) the weekend's own pattern is allowed for, so it is not
+    credited to someone who stays at weekends."""
     members = len(home)
     out: np.ndarray = np.zeros((members, 4))
     k = np.arange(len(y)) + tod0
@@ -57,12 +66,20 @@ def learn(
     ]
     if not who:
         return out
-    known = np.isfinite(y) & np.isfinite(home[who]).all(axis=0)
+    known = np.isfinite(y)
+    # A night nobody can say anything about counts as this person's average:
+    # it teaches nothing about them and still counts for the others.
+    seen = np.array(
+        [np.where(np.isfinite(h), h, float(np.nanmean(h))) for h in home[who]]
+    )
     extra = (
         [np.nan_to_num(np.maximum(temp - b, 0.0)) for b in WARM_FROM]
         if temp is not None
         else []
     )
+    if weekday0 is not None:
+        weekday = (k // DAY + weekday0) % 7
+        extra += [np.isin(weekday, (5, 6)) * 1.0]
     for p in range(4):
         m = (part == p) & known
         count = np.bincount(day[m], minlength=days)
@@ -78,7 +95,7 @@ def learn(
             return np.where(ok, total / np.maximum(count, 1), np.nan)
 
         level = mean(y)
-        x = np.array([mean(v) for v in [*home[who], *extra]])
+        x = np.array([mean(v) for v in [*seen, *extra]])
         rows, use_kw = [], []
         for i in np.flatnonzero(ok):
             near = slice(max(0, i - AROUND), i + AROUND + 1)
@@ -107,10 +124,45 @@ def learn(
             )
             sure = kw / np.sqrt(np.maximum(np.diag(inverse) * spread, 1e-12))
             weakest = int(np.argmin(sure[: len(use)]))
-            if sure[weakest] >= SURE:
+            small = SMALLEST_SHARE * float(np.nanmean(np.abs(level)))
+            tiny = int(np.argmin(kw[: len(use)]))
+            if sure[weakest] >= SURE and kw[tiny] < small:
+                weakest = tiny
+            elif sure[weakest] >= SURE:
                 out[[who[j] for j in use], p] = kw[: len(use)]
                 break
             use.pop(weakest)
+    return out
+
+
+def take_out(y: np.ndarray, kw: np.ndarray, tod0: int) -> np.ndarray:
+    """y less kw, never below zero, and with each stretch's energy right.
+
+    A load that goes on and off is often below what is taken off it. Cut at
+    zero, too much would stay in it, and be counted again when the person's
+    part is added back; so what doesn't fit comes off the higher quarters."""
+    out = y.copy()
+    k = np.arange(len(y)) + tod0
+    # one block per part of each stay's day
+    block = ((k - FROM) // DAY) * 4 + _part(k % DAY)
+    edges = np.flatnonzero(np.diff(block)) + 1
+    for a, b in zip([0, *edges], [*edges, len(y)], strict=True):
+        ok = np.isfinite(y[a:b])
+        want = float(np.sum(kw[a:b][ok]))
+        if want <= 0:
+            continue
+        v = np.maximum(y[a:b][ok], 0.0)
+        if v.sum() <= want:
+            out[a:b][ok] = 0.0
+            continue
+        low, high = 0.0, float(v.max())
+        for _ in range(30):
+            mid = (low + high) / 2
+            if np.minimum(v, mid).sum() < want:
+                low = mid
+            else:
+                high = mid
+        out[a:b][ok] = v - np.minimum(v, high)
     return out
 
 

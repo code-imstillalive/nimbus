@@ -801,7 +801,7 @@
       "step": {
         "user": {
           "title": "{action} a household member",
-          "description": "Someone who lives here, comes and goes, or stays as a guest. Nimbus learns what the house uses when they are home and forecasts it on the nights they are. They need not be a Home Assistant user. You get a switch, \"<name> home\", to tap when they come or go. It learns once it knows at least 3 nights with them home and 3 without. 🔴 = required.",
+          "description": "Someone who lives here, comes and goes, or stays as a guest. Nimbus learns what the house uses when they are home and forecasts it on the nights they are. They need not be a Home Assistant user. You get a switch to tap when they come or go. It learns once it knows at least 3 nights with them home and 3 without. 🔴 = required.",
           "data": {
             "household_member_name": "🔴 Name",
             "household_member_usual_days": "Nights they usually stay (optional)",

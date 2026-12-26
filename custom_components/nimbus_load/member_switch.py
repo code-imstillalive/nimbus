@@ -15,7 +15,7 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.util import dt as dt_util
 
 from .const import CONF_HOUSEHOLD_MEMBER_FOLLOWS, CONF_HOUSEHOLD_MEMBER_NAME, DOMAIN
-from .household_members import MemberLog, expected, stay_day, was_told
+from .household_members import MemberLog, expected, is_known, stay_day
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigSubentry
@@ -36,7 +36,15 @@ class NimbusMemberHomeSwitch(SwitchEntity):
         from homeassistant.util import slugify
 
         self.entity_id = f"switch.nimbus_{slugify(name)}_home"
-        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, entry.entry_id)})
+        self._attr_device_info = DeviceInfo(
+            # Their own device: one shared with the hub moves between the two,
+            # and Home Assistant then removes the switch with it.
+            identifiers={(DOMAIN, f"{entry.entry_id}_{sub.subentry_id}")},
+            name=name,
+            manufacturer="Nimbus",
+            model="Household member",
+            via_device=(DOMAIN, entry.entry_id),
+        )
 
     @property
     def is_on(self) -> bool:
@@ -76,7 +84,7 @@ class NimbusMemberHomeSwitch(SwitchEntity):
 
     def _changed(self, _event: Event[Any] | datetime | None = None) -> None:
         now = dt_util.now()
-        if was_told(self._sub, self._log, stay_day(now)):
+        if is_known(self._sub, self._log):
             self._log.saw(self._sub.subentry_id, self.is_on, now)
         self._log.save()
         self.async_write_ha_state()
@@ -86,7 +94,8 @@ class NimbusMemberHomeSwitch(SwitchEntity):
         self._changed()
         for coordinator in (getattr(self._entry, "runtime_data", None) or {}).values():
             if hasattr(coordinator, "async_request_refresh"):
-                await coordinator.async_request_refresh()
+                # In the background: the tap must not wait for every load.
+                self.hass.async_create_task(coordinator.async_request_refresh())
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self._async_tap(True)

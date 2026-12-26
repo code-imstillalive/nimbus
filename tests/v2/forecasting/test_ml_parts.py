@@ -543,10 +543,22 @@ def test_blending_is_a_weighted_mean_and_the_spread_is_the_range():
     back = members.adds(kw, np.ones((3, 96)), 0)
     assert back[90] == pytest.approx(0.8, abs=0.15) and abs(back[70]) < 0.1
     # Two stays are too few to learn from.
-    assert not members.learn(use, home[:1] * (np.arange(n) < 12 * 96), 64).any() or (
-        home[0, : 12 * 96].reshape(-1, 96).max(axis=1).sum() >= 3
-    )
     assert not members.learn(use, home[:1] * (np.arange(n) < 5 * 96), 64).any()
+    # Someone known for only a week doesn't cost the others what was learned.
+    new = np.full(n, np.nan)
+    new[-7 * 96 :] = np.repeat([1, 0, 1, 0, 1, 0, 0], 96)
+    kw = members.learn(use, np.array([home[0], new]), 64)
+    assert kw[0, :2] == pytest.approx([0.8, 0.8], abs=0.1)
+    # Weekends are the house's own: not credited to who stays at weekends.
+    weekend = np.isin(((np.arange(n) + 64) // 96) % 7, (5, 6)) * 1.0
+    stays = np.isin((np.arange(n) // 96) % 7, (4, 5)) * 1.0
+    both = 1.0 + rng.normal(0, 0.3, n) + 0.4 * weekend
+    assert members.learn(both, stays[None], 64).any()
+    assert not members.learn(both, stays[None], 64, None, 0).any()
+    # Taken off a load that goes on and off, the energy stays right.
+    cycling = np.where(np.arange(960) % 4 < 2, 2.3, 0.3)
+    left = members.take_out(cycling, np.full(960, 1.0), 0)
+    assert left.min() >= 0 and cycling.mean() - left.mean() == pytest.approx(1.0)
 
     # Too few temperatures, or none: no weather part, never an error.
     assert weather_load.split(load[:n], np.full(len(load), np.nan), 0) == (

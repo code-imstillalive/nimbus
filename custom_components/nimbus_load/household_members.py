@@ -35,6 +35,8 @@ _LOGGER = logging.getLogger(__name__)
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 _FROM_HOUR = 16  # a stay's day runs from here to the same hour the next day
 _SETTLED_HOUR = 4
+# Until this hour a phone or calendar that says "away" may only mean "not yet".
+_LATE_HOUR = 22
 _KEEP_DAYS = 120
 _LEARN_DAYS = 60
 _SIGN_HOURS = 1.0
@@ -56,9 +58,20 @@ def stay_day(local: datetime) -> date:
     return (local - timedelta(hours=_FROM_HOUR)).date()
 
 
-def is_there(state: str | None) -> bool:
-    """Whether a state shows that someone is there."""
-    return (state or "").strip().lower() not in _NOT_THERE
+def is_there(entity_id: str, state: str | None) -> bool:
+    """Whether a state shows that someone is there. A person or phone in some
+    other named zone (work, school) is not."""
+    value = (state or "").strip().lower()
+    if entity_id.split(".")[0] in ("person", "device_tracker"):
+        return value == "home"
+    return value not in _NOT_THERE
+
+
+def night_of(local: datetime) -> date:
+    """The night a tap at `local` is about: from 04:00 on, the coming one."""
+    if _SETTLED_HOUR <= local.hour < _FROM_HOUR:
+        return local.date()
+    return stay_day(local)
 
 
 def usual(data: Mapping[str, Any], day: date) -> bool | None:
@@ -98,7 +111,7 @@ class MemberLog:
         return data.setdefault(member_id, {"nights": {}, "tap": None})
 
     def tapped(self, member_id: str, home: bool, now: datetime) -> None:
-        self.row(member_id)["tap"] = [home, stay_day(now).isoformat()]
+        self.row(member_id)["tap"] = [home, night_of(now).isoformat()]
         self.saw(member_id, home, now)
 
     def saw(self, member_id: str, home: bool, now: datetime) -> None:
@@ -132,8 +145,19 @@ def expected(
     if follows:
         state = hass.states.get(follows)
         if state is not None and state.state not in ("unavailable", "unknown"):
-            later = usual(sub.data, day) if day > today else None
-            return is_there(state.state) if later is None else later
+            if day <= today and is_there(follows, state.state):
+                return True
+            late = now.hour >= _LATE_HOUR or now.hour < _SETTLED_HOUR
+            if day <= today and late:
+                return False
+            # Not home yet, or a later night: their usual nights, or else as
+            # they were the last night that is settled.
+            often = usual(sub.data, day)
+            if often is not None:
+                return often
+            nights = log.row(sub.subentry_id)["nights"]
+            before = [d for d in nights if d < today.isoformat()]
+            return bool(nights[max(before)]) if before else False
     tap = log.row(sub.subentry_id)["tap"]
     if tap:
         told = after_the_tap(sub.data, bool(tap[0]), date.fromisoformat(tap[1]), day)
@@ -142,15 +166,13 @@ def expected(
     return bool(usual(sub.data, day))
 
 
-def was_told(sub: ConfigSubentry, log: MemberLog, day: date) -> bool:
-    """Whether someone or something says who is home on `day`, rather than
-    their usual nights, or nothing."""
-    if sub.data.get(CONF_HOUSEHOLD_MEMBER_FOLLOWS):
-        return True
-    tap = log.row(sub.subentry_id)["tap"]
-    return bool(tap) and (
-        after_the_tap(sub.data, bool(tap[0]), date.fromisoformat(tap[1]), day)
-        is not None
+def is_known(sub: ConfigSubentry, log: MemberLog) -> bool:
+    """Whether the switch says anything worth keeping: once they have usual
+    nights, something to follow, or a first tap, a wrong switch is corrected."""
+    return bool(
+        sub.data.get(CONF_HOUSEHOLD_MEMBER_FOLLOWS)
+        or sub.data.get(CONF_HOUSEHOLD_MEMBER_USUAL_DAYS)
+        or log.row(sub.subentry_id)["tap"]
     )
 
 
@@ -176,7 +198,7 @@ async def _async_sign_nights(
     for i, row in enumerate(rows):
         at = max(row.last_changed, start)
         until = rows[i + 1].last_changed if i + 1 < len(rows) else end
-        there = is_there(row.state)
+        there = is_there(entity_id, row.state)
         while at < until:
             local = dt_util.as_local(at)
             day = stay_day(local)
@@ -231,8 +253,7 @@ async def async_presence(
             said: bool | None = nights.get(day.isoformat())
             if said is None:
                 said = signs.get(day)
-            if said is None:
-                said = usual(sub.data, day)
+            # Never their usual nights: that would be a guess to learn from.
             answer[day] = np.nan if said is None else float(said)
         home[m] = [answer[d] for d in days]
     return [s.title for s in subs], home
@@ -248,17 +269,30 @@ class People:
         home: np.ndarray,
         start: datetime,
         now_step: int,
+        y: np.ndarray,
+        rest: np.ndarray,
     ) -> None:
         self._start = start
         tod0 = _quarter_of_day(start)
-        added = load_members.adds(effect, home, tod0)
-        self._added = added
-        # What a load forecast that knows nobody already holds of it.
-        recent = home[:, max(0, now_step - 14 * load_members.DAY) : now_step]
-        share = np.nanmean(np.where(np.isfinite(recent), recent, 0.0), axis=1)
-        day = np.repeat(share[:, None], load_members.DAY, axis=1)
-        self._typical = load_members.adds(effect, day, 0)
-        self.now = float(added[now_step])
+        past = home[:, :now_step]
+        # A night nobody can say anything about holds their average share.
+        average = np.array(
+            [float(np.nanmean(h)) if np.isfinite(h).any() else 0.0 for h in past]
+        )
+        filled = np.where(np.isfinite(home), home, average[:, None])
+        self._added = load_members.adds(effect, filled, tod0)
+        # Off the load less its metered parts: those keep their own history.
+        left = load_members.take_out(y - rest, self._added[:now_step], tod0) + rest
+        self._left = left
+        # What the model and the weekday profile already hold of them: their
+        # share of each weekday over the same days.
+        k = np.arange(now_step) + tod0
+        slot = (k // load_members.DAY + _weekday(start)) % 7 * load_members.DAY
+        slot = slot + k % load_members.DAY
+        size = 7 * load_members.DAY
+        count = np.maximum(np.bincount(slot, minlength=size), 1)
+        self._typical = np.bincount(slot, self._added[:now_step], size) / count
+        self.now = float(self._added[now_step])
         self.summary = {
             name: {
                 part: round(float(kw), 2)
@@ -270,23 +304,26 @@ class People:
             if row.any()
         }
 
+    def _step(self, stamp: datetime) -> int:
+        return int((stamp - self._start).total_seconds() // 900)
+
     def _at(self, stamp: datetime) -> float:
-        k = int((stamp - self._start).total_seconds() // 900)
-        return float(self._added[min(max(k, 0), len(self._added) - 1)])
+        return float(self._added[min(max(self._step(stamp), 0), len(self._added) - 1)])
 
     def _typically(self, stamp: datetime) -> float:
-        return float(self._typical[_quarter_of_day(stamp)])
+        slot = _weekday(stamp) * load_members.DAY + _quarter_of_day(stamp)
+        return float(self._typical[slot])
 
     def without(self, series: dict[datetime, float]) -> dict[datetime, float]:
         return {
-            t: max(v - self._at(t), 0.0) if v >= 0 else v
-            for t, v in series.items()
-            if t >= self._start
+            t: float(self._left[k])
+            for t in series
+            if 0 <= (k := self._step(t)) < len(self._left)
         }
 
     def typical_off(self, preds: list[float], stamps: list[datetime]) -> list[float]:
         return [
-            max(v - self._typically(t), 0.0) if v >= 0 else v
+            max(v - self._typically(t), 0.0)
             for v, t in zip(preds, stamps, strict=False)
         ] + preds[len(stamps) :]
 
@@ -295,9 +332,7 @@ class People:
     ) -> Callable[[datetime], float | None]:
         def without(stamp: datetime) -> float | None:
             value = profile(stamp)
-            if value is None or value < 0:
-                return value
-            return max(value - self._typically(stamp), 0.0)
+            return None if value is None else max(value - self._typically(stamp), 0.0)
 
         return without
 
@@ -305,6 +340,10 @@ class People:
         return [v + self._at(t) for v, t in zip(values, stamps, strict=False)] + list(
             values[len(stamps) :]
         )
+
+
+def _weekday(stamp: datetime) -> int:
+    return dt_util.as_local(stamp).weekday()
 
 
 def _quarter_of_day(stamp: datetime) -> int:
@@ -329,8 +368,10 @@ async def async_people(
     quarter: datetime,
     steps: int,
     temps: dict[datetime, float] | None,
+    metered: list[dict[datetime, float]],
 ) -> People | None:
-    """Learn what everyone adds to the load `series` (kW by quarter hour, UTC)."""
+    """Learn what everyone adds to the load `series` (kW by quarter hour, UTC),
+    less the parts of it that are `metered` and forecast on their own."""
     start = max(min(series, default=quarter), quarter - timedelta(days=_LEARN_DAYS))
     past = int((quarter - start).total_seconds() // 900)
     if past < 2 * load_members.AROUND * load_members.DAY // 2:
@@ -338,9 +379,19 @@ async def async_people(
     names, home = await async_presence(hass, entry, start, past + steps, quarter)
     at = [start + timedelta(minutes=15 * k) for k in range(past)]
     y = np.array([series.get(t, np.nan) for t in at])
+    if np.nanmin(y, initial=0.0) < -0.05:
+        return None  # a net meter: solar in it would be taken for a person
+    rest: np.ndarray = np.zeros(past)
+    for part in metered:
+        rest += np.array([part.get(t, 0.0) for t in at])
+    rest = np.minimum(rest, np.nan_to_num(np.maximum(y, 0.0)))
     temp = np.array([temps.get(t, np.nan) for t in at]) if temps else None
     tod0 = _quarter_of_day(start)
     effect = await hass.async_add_executor_job(
-        load_members.learn, y, home[:, :past], tod0, temp
+        load_members.learn, y - rest, home[:, :past], tod0, temp, _weekday(start)
     )
-    return People(names, effect, home, start, past) if effect.any() else None
+    if not effect.any():
+        return None
+    return await hass.async_add_executor_job(
+        People, names, effect, home, start, past, y, rest
+    )

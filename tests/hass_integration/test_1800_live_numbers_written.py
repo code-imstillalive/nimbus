@@ -146,14 +146,29 @@ async def test_only_a_loaded_nimbus_entity_is_written(hass: HomeAssistant):
     assert nights("Sam")[0]
     hass.states.async_set("person.sam", "not_home")
     assert not nights("Sam")[0]
-    # Past nights: what was told, then usual nights, and nothing where
-    # nothing says.
+    # At work, in a zone of its own, is not home.
+    hass.states.async_set("person.sam", "Work")
+    assert not nights("Sam")[0]
+    # Not home yet at 18:00: as on the last settled night. At 23:00: away.
+    sam = by["Sam"].subentry_id
+    log.saw(sam, True, now - timedelta(days=1))
+    assert nights("Sam")[0]
+    late = now.replace(hour=23)
+    assert not household_members.expected(hass, by["Sam"], log, wed, late)
+    # A tap in the morning is about the coming night, and still stands then.
+    log.tapped(by["Alex"].subentry_id, False, now.replace(day=24, hour=9))
+    evening = now.replace(day=24, hour=17)
+    assert not household_members.expected(
+        hass, by["Alex"], log, date(2026, 12, 24), evening
+    )
+    # Past nights: what was told, and nothing where nothing says; their usual
+    # nights would be a guess to learn from.
     start = datetime(2026, 12, 18, 6, tzinfo=UTC)  # Friday, 16:00
     names, home = await household_members.async_presence(
         hass, people, start, 7 * 96, now
     )
     row = {n: home[i][::96] for i, n in enumerate(names)}
-    assert list(row["Alex"][:3]) == [1.0, 1.0, 0.0]
+    assert np.isnan(row["Alex"][:4]).all() and row["Sam"][4] == 1.0
     assert np.isnan(row["Guests"][:5]).all()
 
     # test_a_member_is_added_with_only_a_name

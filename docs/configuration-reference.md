@@ -231,7 +231,10 @@ as it was. What was learned is on each forecast sensor, under `pattern`,
 | What says they are home (optional) | Their phone, a calendar, a schedule or a helper that is on while they are here. The switch then follows it. |
 
 A stay is counted by the night, from 16:00 to 16:00. What the switch says at
-04:00 settles the night, so leaving in the morning doesn't undo it.
+04:00 settles the night, so leaving in the morning doesn't undo it: a tap from
+then on is about the coming night. While a phone or calendar says they aren't
+home yet, Nimbus goes by their usual nights, or by last night, until 22:00.
+Their usual nights before you added them teach it nothing; the room does.
 
 **Power Source** — one real hardware unit (inverter, hybrid battery/inverter,
 or battery-only unit):

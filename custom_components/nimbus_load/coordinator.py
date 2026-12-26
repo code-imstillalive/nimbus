@@ -2313,6 +2313,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         quarter: datetime,
         steps: int,
         temps: dict[datetime, float] | None,
+        metered: list[dict[datetime, float]],
     ) -> household_members.People | None:
         """What the household members add to this load, or None when there are
         none or nothing was learned."""
@@ -2320,7 +2321,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return None
         try:
             return await household_members.async_people(
-                self.hass, self.entry, series, quarter, steps, temps
+                self.hass, self.entry, series, quarter, steps, temps, metered
             )
         except Exception:
             _LOGGER.debug(
@@ -2496,24 +2497,26 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     quarter, stamps[-1] + timedelta(minutes=15), temp_forecast or []
                 )
 
+                usual: Callable[[datetime], float | None] = profile
+                model = preds
                 people = await self._async_pattern_people(
-                    series, quarter, len(stamps), temps
+                    series, quarter, len(stamps), temps, list(subs.values())
                 )
                 if people is not None:
                     # What each person adds is learned apart: out of the
                     # history, and back in for the hours they are expected.
                     series = people.without(series)
-                    preds = people.typical_off(preds, stamps)
-                    profile = people.typical_off_profile(profile)
+                    model = people.typical_off(preds, stamps)
+                    usual = people.typical_off_profile(profile)
                     if held is not None:
                         held = (held[0] - people.now, held[1] - people.now)
 
                 def job() -> tuple[list[float], dict]:
                     return load_pattern.adapt_forecast(
-                        preds,
+                        model,
                         stamps,
                         series,
-                        profile,
+                        usual,
                         sub_meters=subs or None,
                         temps=temps,
                         local_offset_steps=offset,
