@@ -300,7 +300,7 @@ tune these directly, no need to re-run the wizard. Every entry in
 | `number.nimbus_solver_battery_reserve_release_price` | Battery Reserve Release Price: The reserve is sold only when the price beats this margin | 0.0 | 0-20 | $/kWh |
 | `number.nimbus_solver_battery_need_premium` | Battery Overnight Need Premium: The battery keeps tonight's forecast house load until solar covers the house; selling below that must beat this | 0.0 | 0-20 | $/kWh |
 | `number.nimbus_solver_battery_need_contingency_percent` | Battery Morning Contingency: Kept on top of tonight's need, for a house that uses more than forecast | 0.0 | 0-50 | % |
-| `number.nimbus_solver_battery_sell_margin` | Battery Sell Margin: A cost on each kWh the battery sells to the grid; covering the house is not charged | 0.0 | 0-1 | $/kWh |
+| `number.nimbus_solver_battery_sell_margin` | Battery Sell Margin: A cost on each kWh the battery sells to the grid, also when it covers the house so that more solar can be sold; covering the house otherwise is not charged | 0.0 | 0-1 | $/kWh |
 | `number.nimbus_solver_export_floor_price` | Don't Sell Below: Under this export price, spare solar fills the battery before any is sold. A full battery still exports | 0.0 | 0-20 | $/kWh |
 | `number.nimbus_solver_period0_hysteresis` | Mode Change Minimum Gain: The battery leaves Self-Consume or Hold for Hold, a grid charge or a sale only when that earns at least this much over as long as the new mode would last (up to 15 minutes). Going back to Self-Consume, and ending a grid charge or a sale, are never held back | 0.01 | 0-1 | $ |
 | `number.nimbus_solver_charge_taper_start_percent` | Charge Taper Start: SoC at which the charge limit starts to fall | 90.0 | 50-100 | % |

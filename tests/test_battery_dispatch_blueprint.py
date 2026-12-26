@@ -17,6 +17,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import jinja2
+import jinja2.meta
 import yaml
 
 BLUEPRINT = (
@@ -279,6 +280,15 @@ def test_disarming_runs_the_fallback_whatever_the_plan_says():
     ):
         ran, _ = run("tick", plan="3.0", **{**keep, **case})
         assert ran == FALLBACK, case
+    # With a good plan it changes nothing, whatever the plan says in a block
+    # (26 Dec 2026: it held the block rate through every block).
+    for plan, attrs, mode, kw in (
+        ("-4.0", {}, "CHG", 4.0),
+        ("0.0", {}, "SC", 0.0),
+        ("30.0", {"price_spike_active": True}, "DIS", 30.0),
+    ):
+        _, ctx = run("tick", **{**keep, "plan": plan, "attrs": attrs, "plan_age_s": 30})
+        assert (ctx["target_mode"], float(ctx["power_kw"])) == (mode, kw), plan
 
     # test_power_is_clamped_to_the_maximum_and_always_positive
     ran, ctx = run("plan", plan="-12.0")
@@ -336,6 +346,11 @@ def test_disarming_runs_the_fallback_whatever_the_plan_says():
     ran, ctx = run("plan", plan="6.0", helper="SC", helper_age_s=60)
     assert ctx["target_mode"] == "SC"
 
+    # test_a_held_mode_never_carries_out_the_opposite_plan (26 Dec 2026): it
+    # charged at the power the plan wanted to discharge.
+    for helper, plan in (("CHG", "4.0"), ("DIS", "-4.0")):
+        _, ctx = run("plan", plan=plan, helper=helper, helper_age_s=60)
+        assert (ctx["target_mode"], float(ctx["power_kw"])) == (helper, 0.0)
     # test_a_price_spike_skips_the_dwell
     ran, ctx = run(
         "plan",
@@ -951,3 +966,50 @@ def test_the_allowance_trigger_ignores_attribute_only_updates():
     The allowance trigger now fires only when the value itself changes."""
     trig = next(t for t in _blueprint()["triggers"] if t.get("id") == "allowed")
     assert "to" in trig and trig["to"] is None
+
+    # test_a_drop_in_the_allowance_reaches_a_manual_charge_at_once (26 Dec
+    # 2026): it waited for the minute tick, over the import limit until then.
+    gate = next(
+        c["value_template"]
+        for c in _blueprint()["conditions"]
+        if "'allowed'" in str(c.get("value_template"))
+    )
+    state = type("S", (), {})
+    was, now = state(), state()
+    was.state, now.state = "30.0", "12.0"
+    for manual, plan_kw, passes in (
+        ("CHG", 0.0, True),
+        ("", 0.0, False),
+        ("", -20.0, True),
+    ):
+        moved = {"id": "allowed", "from_state": was, "to_state": now}
+        shown = jinja2.Environment()
+        shown.tests["number"] = lambda v: isinstance(v, int | float)
+        shown.globals["is_number"] = lambda v: str(v).replace(".", "", 1).isdigit()
+        said = shown.from_string(gate).render(
+            trigger=moved, manual=manual, plan_kw=plan_kw, plan_power_kw=40.0
+        )
+        assert (said.strip() == "True") is passes, (manual, plan_kw)
+
+    # test_no_value_is_used_before_it_is_worked_out (26 Dec 2026): Home
+    # Assistant renders `variables` in order, and one used too early reads as
+    # false without an error.
+    def variables_in(node: Any):
+        if isinstance(node, dict):
+            if isinstance(node.get("variables"), dict):
+                yield node["variables"]
+            node = list(node.values())
+        if isinstance(node, list):
+            for child in node:
+                yield from variables_in(child)
+
+    for path in BLUEPRINT.parent.glob("*.yaml"):
+        blueprint = yaml.load(path.read_text(encoding="utf-8"), Loader=_Loader)
+        for block in variables_in(blueprint):
+            names = list(block)
+            for i, name in enumerate(names):
+                if isinstance(block[name], str):
+                    used = jinja2.meta.find_undeclared_variables(
+                        jinja2.Environment().parse(block[name])
+                    )
+                    assert not used & set(names[i:]), (path.name, name)
