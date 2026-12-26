@@ -1045,6 +1045,10 @@ async def _async_handle_set_controllable_load(
             translation_key="controllable_load_name_required",
         )
 
+    # The kind can't be cleared: without one the load drops out of the plan.
+    if data.get(CONF_CONTROLLABLE_LOAD_KIND, "") is None:
+        del data[CONF_CONTROLLABLE_LOAD_KIND]
+
     existing = _find_controllable_load_subentry(
         entry, subentry_id=subentry_id, name=name
     )

@@ -39,11 +39,10 @@ already-configured household (like this one, which just finished the old
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Final
 
 from homeassistant.components.number import (
@@ -227,14 +226,11 @@ NO_FORM: Final = object()
 
 @dataclass
 class _SharedNumberStore:
-    """One Store + one lock, shared by every NimbusSolverNumber instance
-    for a given config entry -- every field lives in the SAME small JSON
-    file, so writes must be serialized (read-modify-write across
-    independent entity instances would otherwise race if two fields are
-    edited back-to-back quickly)."""
+    """One Store, shared by every NimbusSolverNumber instance for a given
+    config entry. Every field lives in the SAME small JSON file, so writes take
+    turns (`store_write.async_put`)."""
 
     store: Store[dict[str, Any]]
-    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     async def async_read(self, key: str) -> float | None:
         entry = await self._async_read_entry(key)
@@ -282,20 +278,14 @@ class _SharedNumberStore:
         self, key: str, value: float | None, *, form: Any = None
     ) -> None:
         """`form` (a load's number): what its Configure form holds."""
-        async with self.lock:
-            try:
-                data = await self.store.async_load() or {}
-            except Exception:  # noqa: BLE001 -- same reasoning as async_read
-                data = {}
-            # nimbus #2656: a Solver-tab change goes in the settings history.
-            prev = data.get(key)
-            old = prev.get("value") if isinstance(prev, dict) else prev
-            # #342: record when this layer wrote, so async_added_to_hass()
-            # can keep a newer Store edit over a stale restore-state dump.
-            data[key] = {"value": value, "written_at": time.time()}
-            if form is not None:
-                data[key]["form"] = form[0]
-            await self.store.async_save(data)
+        # #342: record when this layer wrote, so async_added_to_hass() can keep
+        # a newer Store edit over a stale restore-state dump.
+        entry: dict[str, Any] = {"value": value, "written_at": time.time()}
+        if form is not None:
+            entry["form"] = form[0]
+        prev = await async_put(self.store, key, entry)
+        # nimbus #2656: a Solver-tab change goes in the settings history.
+        old = prev.get("value") if isinstance(prev, dict) else prev
         from . import settings_history
 
         await settings_history.async_note(

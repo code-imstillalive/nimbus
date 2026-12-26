@@ -5879,7 +5879,15 @@ def _build_plan_once(
         sheddable_loads=plan_sheddable,
         adequacy_loads=plan_adequacy,
         thermal_loads=plan_thermal,
-        total_cost=result.objective,
+        total_cost=(
+            None
+            if result.objective is None
+            # The price of a short block only makes the plan deliver what it
+            # can. It is not money: left in, a block bigger than the inverter
+            # carries showed as dollars "left at end" on the Solver tab.
+            else float(result.objective)
+            - block_short_penalty_rate * float(np.sum(p2p_block_short_arr * hours))
+        ),
         soc_penalty_cost=soc_penalty_cost,
         iterations=result.iterations,
         duals=result.duals,
