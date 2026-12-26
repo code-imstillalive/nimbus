@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from statistics import median
 from typing import Any
 
@@ -188,6 +188,12 @@ def capture(
 
     `batteries` is the plan's own list of each battery's forecast, home first."""
     rows = home_rows(rows, batteries)
+    # In UTC: hours counted in a time zone skip or repeat one on the night the
+    # clocks change, and the night before summer time was never recorded.
+    zone = now.tzinfo
+    now = now.astimezone(UTC)
+    # Clock hours where the zone is a whole number of hours from UTC; a half-hour
+    # zone's night starts on its half hour, as Home Assistant's statistics do.
     first = now.replace(minute=0, second=0, microsecond=0) + HOUR
     plan = hourly_plan(rows, first, LOOK_AHEAD_HOURS)
     night = find_night(plan)
@@ -207,9 +213,9 @@ def capture(
     if level is None:
         return None
     return {
-        "start": (first + a * HOUR).isoformat(),
-        "end": (first + b * HOUR).isoformat(),
-        "captured_at": now.isoformat(),
+        "start": (first + a * HOUR).astimezone(zone).isoformat(),
+        "end": (first + b * HOUR).astimezone(zone).isoformat(),
+        "captured_at": now.astimezone(zone).isoformat(),
         "level_start": round(level, 2),
         "level_end": round(plan[b - 1]["level"], 2),
         **{

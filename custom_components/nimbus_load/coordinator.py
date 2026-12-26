@@ -509,7 +509,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # house (the seasonal-anchored ones), whose forecast the Solver reads.
         if threshold is None or not self._burst_eligible():
             return None
-        if run_started_at(recent, threshold) is None:
+        if run_started_at(recent, threshold, now_utc) is None:
             return None
         longest = max((*getattr(trained, "run_hours", ()), DEFAULT_RUN_HOURS))
         back = timedelta(hours=min(24.0, longest + 1.0))
@@ -523,7 +523,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception:  # the short window still answers
             _LOGGER.debug("Nimbus #2129: run-start read failed", exc_info=True)
             readings = []
-        return run_started_at(readings or recent, threshold)
+        return run_started_at(readings or recent, threshold, now_utc)
 
     # nimbus #1703: the per-load "running" hold -- see const.py.
     @property
@@ -648,8 +648,10 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self,
         events: list[tuple[datetime, float]],
         fetch: Callable[[str], Awaitable[list[tuple[datetime, float]]]],
+        hourly_before: datetime | None = None,
     ) -> list[tuple[datetime, float]]:
         """This load's history with the charging inside its meter taken off.
+        Points before `hourly_before` are hourly means, not changes.
         `fetch` reads one participant's power (kW) over the same time, the same
         way. One that cannot be read is left in, with a warning."""
         cars = []
@@ -669,7 +671,9 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             cars.append(([(t, sign * v) for t, v in power], metering))
         if not cars:
             return events
-        return await self.hass.async_add_executor_job(without_charging, events, cars)
+        return await self.hass.async_add_executor_job(
+            without_charging, events, cars, hourly_before
+        )
 
     @property
     def _mode(self) -> str:
@@ -1149,6 +1153,8 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             lambda sensor: self._async_fetch_training_history(
                 sensor, start, end, convert_power=True
             ),
+            # None: hourly statistics only (the training source "lts").
+            self._change_only_from(start, end) or end + timedelta(days=1),
         )
 
     async def _async_fetch_training_history(
@@ -2286,7 +2292,9 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     ),
                 )
             events = sorted({e[0]: e for e in new if e[0] >= end0}.values())
-            tail = self._pattern_tails.get(sensor)
+            # What it read as the last quarter ended. The two minutes before are
+            # read again, so a change the recorder saved late counts.
+            tail = _last_before(new, end0) or self._pattern_tails.get(sensor)
             if tail is not None:
                 events.insert(0, (end0, tail[1]))
             grid = await self.hass.async_add_executor_job(
@@ -2804,6 +2812,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._run_hold_learned_when_off,
                 run_started,
                 burst_stopped,
+                now_utc,
             )
 
         result: PredictionResult = await self.hass.async_add_executor_job(
