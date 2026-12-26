@@ -92,3 +92,27 @@ def test_powered_circuits_show_under_the_households_names():
         assert '"whole_house": "Whole house' in (pkg / strings).read_text(
             encoding="utf-8"
         )
+
+
+def test_a_meter_that_counts_the_other_way_is_turned_round_in_every_card():
+    """26 Dec 2026: import and export were swapped in the cards for a meter that
+    reads negative while importing, though Nimbus itself had the setting."""
+    setting = "solver_grid_meter_positive_is_import === false ? -1 : 1"
+    for card, readings in {
+        "nimbus-flow-card.js": ["this._kw(site.gridSensor)"],
+        "nimbus-topology-card.js": [
+            "toWatts(this._entityState(cfg.switchboard.grid_meter))",
+            "toWatts(meterState)",
+        ],
+        "nimbus-dispatch-card-v4.js": [
+            "this._numAsKw(this._gridEntity, 0)",
+            "this._numAsKw(this._gridEntity, NaN)",
+        ],
+    }.items():
+        src = (FLOW.parent / card).read_text(encoding="utf-8")
+        assert setting in " ".join(src.split()), card
+        for reading in readings:
+            uses = src.count(reading)
+            assert uses and uses == len(
+                re.findall(re.escape(reading) + r" \* (this\._|site\.)gridSign", src)
+            ), (card, reading)

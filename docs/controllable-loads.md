@@ -49,7 +49,7 @@ Reached the same way as every other subentry: the Nimbus hub's device page →
 | Real power sensor (optional) | The device's actual measured power draw, if you have one. Not read by the LP itself — reserved for monitoring/tracking-fidelity (#484), not yet implemented. |
 | Device to command (optional) | The real entity this load is physically commanded through once the Solver decides on/off — a `switch` (turned on/off directly) or a `water_heater` (commanded via `set_operation_mode`, "performance" for on / "eco" for off — #534). Blank = this load is scored/planned exactly as before, never physically commanded. `climate` isn't implemented yet — see "What's not built yet". |
 | Minimum hold between commands (optional, minutes) | Overrides the shared default anti-chatter debounce (`DEFAULT_MIN_HYSTERESIS_PERIODS`, currently 2 real solve periods) for just this load. Blank = use the shared default. |
-| Max activations per day (optional) | Caps how many times this device may be commanded ON per day, regardless of what the Solver would otherwise schedule — the real device-side constraint #534's own investigated bridge enforces (3/day). Blank = no cap. An OFF command is never capped. |
+| Max activations per day (optional) | Blank: no cap, and its live number reads *unknown*. Caps how many times this device may be commanded ON per day, regardless of what the Solver would otherwise schedule — the real device-side constraint #534's own investigated bridge enforces (3/day). Blank = no cap. An OFF command is never capped. |
 
 **Sheddable fields:**
 

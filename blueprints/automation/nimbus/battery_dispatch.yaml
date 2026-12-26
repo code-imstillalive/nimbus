@@ -504,7 +504,10 @@ variables:
       {% if rate > 0 and s.count(':') >= 1 and e.count(':') >= 1 %}
         {% set sm = (s.split(':')[0] | int(0)) * 60 + (s.split(':')[1] | int(0)) %}
         {% set em = (e.split(':')[0] | int(0)) * 60 + (e.split(':')[1] | int(0)) %}
-        {% if (sm < em and nowm >= sm and nowm < em) or (sm > em and (nowm >= sm or nowm < em)) %}
+        {# over midnight up to 12 hours, as the Solver counts it #}
+        {% if (sm < em and nowm >= sm and nowm < em)
+              or (sm > em and (em == 0 or em + 1440 - sm <= 720)
+                  and (nowm >= sm or nowm < em)) %}
           {% set ns.rate = rate %}
         {% endif %}
       {% endif %}

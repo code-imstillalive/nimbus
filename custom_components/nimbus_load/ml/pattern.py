@@ -107,6 +107,9 @@ HORIZON_BANDS = ((0, 4), (4, 16), (16, 48), (48, 96), (96, 10_000))
 # Targets are also scored apart by time of day (hours): night, morning,
 # daytime, evening. The best view of tonight is rarely the best view of
 # tomorrow's midday.
+# In the stamps' own time (UTC). Measured 26 Dec 2026: it makes no difference
+# where in the day the edges sit (one house at seven offsets, and simulated homes
+# in four time zones: within 3 % either way), so they are not moved to local time.
 TOD_BUCKET_EDGES = (0, 6, 9, 16, 22)  # 22-24 joins the night bucket
 # Each (band, time-of-day) score is steadied by this many "samples" of the
 # band's score over all times of day.
@@ -769,12 +772,7 @@ def adapt_forecast(
         info["pattern"] = "too_little_history"
         return list(base), info
 
-    # People live by the clock on the wall, so a part of the day, a weekday and
-    # "has it run today" are local. The stamps are UTC; elsewhere "evening" was
-    # another part of the day, and "today" began at mid-morning.
-    local = timedelta(minutes=STEP_MINUTES * local_offset_steps)
-    here = anchor + local
-    tod_first = here.hour * 4 + here.minute // STEP_MINUTES
+    tod_first = anchor.hour * 4 + anchor.minute // STEP_MINUTES
     # ---- take the burst loads out ---------------------------------------
     sub_fc = np.zeros(steps)
     sub_exp = np.zeros(steps)
@@ -816,7 +814,7 @@ def adapt_forecast(
         if older:
             seen = np.where(np.isfinite(y), y, _dense(older, anchor, n))
         weather_load, weather_note = _split_weather(
-            seen, temp_arr, (tod_first - n) % STEPS_PER_DAY
+            seen, temp_arr, (tod_first + local_offset_steps - n) % STEPS_PER_DAY
         )
     lift = 0.0
     if weather_load is not None:
@@ -829,9 +827,8 @@ def adapt_forecast(
     # ---- the model profile on the index axis ----------------------------
     span = n + steps
     t0 = anchor - step * n
-    there = t0 + local
-    wd0 = there.weekday()
-    tod0 = there.hour * 4 + there.minute // STEP_MINUTES
+    wd0 = t0.weekday()
+    tod0 = t0.hour * 4 + t0.minute // STEP_MINUTES
     i_all = np.arange(span)
     tod_all = (tod0 + i_all) % STEPS_PER_DAY
     wd_all = (wd0 + (tod0 + i_all) // STEPS_PER_DAY) % 7
@@ -867,7 +864,7 @@ def adapt_forecast(
     nb = len(HORIZON_BANDS)
     nq = len(TOD_BUCKET_EDGES)
     ncell = nb * nq
-    tod_now = tod_first
+    tod_now = anchor.hour * 4 + anchor.minute // STEP_MINUTES
     hours = np.arange(STEPS_PER_DAY) / 4.0
     bucket_of_tod = (
         np.searchsorted(np.asarray(TOD_BUCKET_EDGES, dtype=float), hours, side="right")

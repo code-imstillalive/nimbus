@@ -124,6 +124,7 @@ class NimbusFlowCard extends HTMLElement {
     const meters = topo.forecaster_meters || {};
     const gridSensor = switchboard.switchboard_grid_meter_sensor || meters.grid_meter || cfg.grid_sensor || "";
     const battSensor = cfg.solver_battery_power_sensor || switchboard.switchboard_battery_power_sensor || meters.battery_power || "";
+    const gridSign = cfg.solver_grid_meter_positive_is_import === false ? -1 : 1;
     const solarSensor = cfg.solver_solar_power_sensor || "";
     const socSensor = cfg.solver_battery_soc_sensor || "";
     const loadForecast = cfg.solver_load_forecast_sensor || "";
@@ -171,7 +172,7 @@ class NimbusFlowCard extends HTMLElement {
       };
     });
     const loads = (topo.controllable_loads || []).filter((l) => l && l.power_sensor);
-    return { cfg, battSign, switchboard, gridSensor, battSensor, solarSensor, socSensor, houseSensor, houseAlso, sources, strings, towers, evs, loads };
+    return { cfg, battSign, switchboard, gridSensor, gridSign, battSensor, solarSensor, socSensor, houseSensor, houseAlso, sources, strings, towers, evs, loads };
   }
 
   // The circuits inside House: every Nimbus power signal whose source is a
@@ -280,7 +281,9 @@ class NimbusFlowCard extends HTMLElement {
     for (const s of site.strings) drawn.add(s.entity);
 
     const solarTotal = invs.reduce((a, i) => a + i.solar, 0);
-    const gridKw = this._kw(site.gridSensor); // + = importing
+    // + = importing, whichever way the meter counts (Solver tab: grid meter
+    // positive is import).
+    const gridKw = this._kw(site.gridSensor) * site.gridSign;
     let house = this._kw(site.houseSensor);
     const acOut = invs.map((i) => i.solar + i.batt); // + = to the AC side
     if (isNaN(house)) house = Math.max(0, acOut.reduce((a, b) => a + b, 0) + (isNaN(gridKw) ? 0 : gridKw));

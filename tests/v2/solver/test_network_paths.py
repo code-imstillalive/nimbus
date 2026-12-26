@@ -246,6 +246,24 @@ def test_a_circuit_naming_an_unknown_load_is_refused_by_name():
     # account for.
     _solver_lp._lex_calibration_failed_until = 0.0
 
+    def _battery(**kw):
+        return BatteryConfig(
+            **{
+                "name": "home",
+                "capacity_kwh": 50.0,
+                "min_soc_kwh": 1.0,
+                "max_soc_kwh": 50.0,
+                "max_charge_kw": 20.0,
+                "max_discharge_kw": 20.0,
+                "charge_efficiency": 0.9263,
+                "discharge_efficiency": 0.9263,
+                "charge_cost": 0.005,
+                "discharge_cost": 0.01,
+                "salvage_value": 0.0,
+                **kw,
+            }
+        )
+
     def _margin_plan(imp, exp, dc, margin, soc, pv=None):
         n = len(imp)
         return build_plan(
@@ -276,6 +294,50 @@ def test_a_circuit_naming_an_unknown_load_is_refused_by_name():
             solar=SolarConfig(forecast_kw=np.zeros(n) if pv is None else np.array(pv)),
             loads=[LoadConfig(name="house", forecast_kw=np.ones(n))],
         )
+
+    # test_a_block_the_inverter_cannot_carry_is_short_by_what_it_cannot (26 Dec
+    # 2026): 21 kW out of a 20 kW inverter with 1 kW of house was planned as
+    # delivered in full, the house imported beside the export.
+    big = build_plan(
+        periods=PeriodGrid(np.full(4, 0.5)),
+        grid=GridConfig(
+            import_price=np.full(4, 0.30),
+            export_price=np.full(4, 0.40),
+            import_limit_kw=40.0,
+            export_limit_kw=40.0,
+            fixed_export_kw=np.array([21.0, 21.0, np.nan, np.nan]),
+        ),
+        batteries=[_battery(initial_soc_kwh=50.0)],
+        solar=SolarConfig(forecast_kw=np.zeros(4)),
+        loads=[LoadConfig(name="house", forecast_kw=np.ones(4))],
+    )
+    assert big.grid_export_kw[:2] == pytest.approx([19.0, 19.0], abs=1e-4)
+    assert big.p2p_block_short_kw[:2] == pytest.approx([2.0, 2.0], abs=1e-4)
+    assert big.grid_import_excess_kw.sum() == pytest.approx(0.0, abs=1e-6)
+
+    # test_a_battery_under_its_minimum_waits_for_a_cheap_hour (#328's own words;
+    # 26 Dec 2026): 0.1 kWh under it at the evening peak was bought at once.
+    evening = [0.60] * 6 + [0.15] * 6 + [0.30] * 6
+    under = build_plan(
+        periods=PeriodGrid(np.ones(18)),
+        grid=GridConfig(
+            import_price=np.array(evening),
+            export_price=np.full(18, 0.05),
+            import_limit_kw=40.0,
+            export_limit_kw=40.0,
+        ),
+        batteries=[_battery(initial_soc_kwh=0.9)],
+        solar=SolarConfig(forecast_kw=np.zeros(18)),
+        loads=[LoadConfig(name="house", forecast_kw=np.ones(18))],
+    )
+    assert under.battery_charge_kw[:6].sum() == pytest.approx(0.0, abs=1e-6)
+    assert under.battery_discharge_kw[:6].sum() == pytest.approx(0.0, abs=1e-6)
+    assert under.battery_charge_kw[6:12].sum() > 1.0  # then it fills up cheaply
+    assert under.battery_soc_kwh.min() == pytest.approx(0.9, abs=1e-6)
+    floor = network.soc_floor_kwh(_battery(initial_soc_kwh=0.9), np.ones(30))
+    assert list(floor[[0, 23, 24, 29]]) == [0.9, 0.9, 1.0, 1.0]
+    floor = network.soc_floor_kwh(_battery(initial_soc_kwh=5.0), np.ones(30))
+    assert set(floor) == {1.0}
 
     # Covering the house so that more solar can be sold is selling (26 Dec
     # 2026): 25c less a 20c margin is under what the energy is worth later.

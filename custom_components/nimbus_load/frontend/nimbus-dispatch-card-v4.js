@@ -45,6 +45,7 @@ class NimbusDispatchCardV4 extends HTMLElement {
     this._battEntity = this.config.battery_power_entity || "";
     this._socEntity = this.config.battery_soc_entity || "";
     this._gridEntity = this.config.grid_power_entity || "";
+    this._gridSign = 1;
     this._solarEntity = this.config.solar_power_entity || "";
     // OPTIONAL fields: no default at all -- an unset optional entity
     // hides its own UI element entirely rather than showing a
@@ -117,6 +118,10 @@ class NimbusDispatchCardV4 extends HTMLElement {
       this.config.grid_power_entity,
       attrs.switchboard_grid_meter_sensor ? "switchboard_grid_meter_sensor" : "grid_sensor"
     );
+    // The setting describes Nimbus's own grid meter, not one named in this
+    // card's YAML.
+    this._gridSign =
+      !this.config.grid_power_entity && attrs.solver_grid_meter_positive_is_import === false ? -1 : 1;
   }
 
   // Clears the render throttle so the very next hass update (arriving once
@@ -436,7 +441,7 @@ class NimbusDispatchCardV4 extends HTMLElement {
       // nimbus #1570: every power entity through the shared converter
       // (battery, grid and EV were read raw; a W sensor read as kW).
       const realBatt = this._numAsKw(this._battEntity, 0) * this._battSign();
-      const realGrid = this._numAsKw(this._gridEntity, 0);
+      const realGrid = this._numAsKw(this._gridEntity, 0) * this._gridSign;
       const realSolarKw = this._numAsKw(this._solarEntity, 0);
       const realEv = this._evEntity ? this._numAsKw(this._evEntity, 0) : 0;
       bkw = realBatt;
@@ -839,7 +844,7 @@ class NimbusDispatchCardV4 extends HTMLElement {
     // ask: "maybe at current time period row?"). Every other row keeps the
     // Solver's own forecast-derived figure, since nothing measured exists
     // for a future period.
-    const realGridNow = this._numAsKw(this._gridEntity, NaN);
+    const realGridNow = this._numAsKw(this._gridEntity, NaN) * this._gridSign;
     // nimbus issue #421 (Mark Purcell): the identical real-data-on-the-
     // NOW-row treatment above was never applied to the BATT column --
     // it always showed the Solver's own PLANNED battery_kw, even for
