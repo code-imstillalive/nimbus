@@ -293,7 +293,7 @@ def participants_charging_now_kw(meter_kw: float | None = None) -> float:
         if metering == PARTICIPANT_CHARGER_METERING_OUTSIDE:
             continue
         sensor = data.get(CONF_BATTERY_PARTICIPANT_POWER_SENSOR)
-        if not sensor or not _is_here(hass, data):
+        if not sensor:
             continue
         try:
             kw = float(sw.ha_get(sensor)["state"]) * sw._kw_scale_factor(sensor)
@@ -306,7 +306,7 @@ def participants_charging_now_kw(meter_kw: float | None = None) -> float:
             0.0,
             kw if data.get(CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE) else -kw,
         )
-        if charging <= 0.0:
+        if charging <= 0.0 or not _is_here(hass, data):
             continue
         if metering != PARTICIPANT_CHARGER_METERING_INSIDE and room is not None:
             slack = max(_METER_SLACK_KW, _METER_SLACK_SHARE * charging)
