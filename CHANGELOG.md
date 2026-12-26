@@ -21,6 +21,12 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - Install shapes (#2394): every install with a load forecast. Seen live on the test box; Mark Purcell's and the tester's installs: unseen live.
 - Internal: tests 1020 -> 1020 (named parts in existing tests).
 
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at 6a8cbda0** (`release/0.148.0`; installed untagged from the release PR's branch, whose `custom_components/` is identical, and restarted at about 12:17 AEST, 26 Dec; read through 12:29).
+  - 127 of the 131 Nimbus entities carrying a version read 0.148.0; the other four are the daily reports. Plan `optimal`, all 149 settings unchanged, no Nimbus ERROR line and no Nimbus repair.
+  - **A real car charge, on the build just before this one (same forecast code):** the charger stopped at 12:04:30, and at 12:09 the house forecast came down from 12.8 to the 7.4 kW the house was using, and the charger's from 6.7 to 0.
+  - Not exercised on devhub: a load marked part of the house (none is on the test box), a heat pump, a load Nimbus switches itself. Covered by the tests and by replaying recorded charges.
+- Consumer check: no new setting, entity or card. Load forecasts, and the plans made from them, change while a big load runs and when it stops.
+
 ## [0.147.0] - 2026-12-26
 
 **Load forecasts follow the weather: cooling on hot days, heating on cold nights.**
