@@ -220,7 +220,8 @@ def capture(
 
 
 def remainder_of(hour: Mapping[str, float | None]) -> float | None:
-    """What an hour's (or a night's) readings leave unaccounted for, kWh."""
+    """What an hour's (or a night's) readings leave unaccounted for, kWh.
+    `cars_outside` is what the cars took less what they gave."""
     v = [number(hour.get(t)) for t in TERMS]
     if any(x is None for x in v):
         return None

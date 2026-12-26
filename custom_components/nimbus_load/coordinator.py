@@ -42,6 +42,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from . import (
+    car_home,
     device_observation,
     forecast_hold,
     temp_forecast_store,
@@ -50,6 +51,7 @@ from . import (
 from .anomaly import ResidualDriftStatus, detect_residual_drift, residual_drift_status
 from .const import (
     CONF_BATTERY_PARTICIPANT_CHARGER_METERING,
+    CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SENSOR,
     CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE,
     CONF_BATTERY_PARTICIPANT_POWER_SENSOR,
     CONF_BATTERY_SENSOR,
@@ -96,6 +98,7 @@ from .const import (
     LAG_LONG_STEPS,
     MIN_FORECAST_HORIZON_HOURS,
     MIN_TRAINING_POINTS,
+    PARTICIPANT_CHARGER_METERING_INSIDE,
     PARTICIPANT_CHARGER_METERING_OUTSIDE,
     RESAMPLE_MINUTES,
     SIGNAL_ROLE_HUMIDITY,
@@ -109,7 +112,7 @@ from .const import (
     TRAINING_SOURCE_RECORDER,
     UPDATE_INTERVAL_MINUTES,
 )
-from .house_meter import without_charging
+from .house_meter import while_home, without_charging
 from .ml import occupancy as occupancy_model
 from .ml import pattern as load_pattern
 from .ml.features import FEATURE_NAMES
@@ -619,12 +622,18 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         own, so the forecast must not carry them too."""
         if not self._is_whole_house:
             return []
-        out = []
+        out: list[tuple[str, bool, str | None]] = []
         for sub in (getattr(self.entry, "subentries", None) or {}).values():
             if sub.subentry_type != SUBENTRY_TYPE_BATTERY_PARTICIPANT:
                 continue
             sensor = sub.data.get(CONF_BATTERY_PARTICIPANT_POWER_SENSOR)
             metering = sub.data.get(CONF_BATTERY_PARTICIPANT_CHARGER_METERING)
+            charger = sub.data.get(CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SENSOR)
+            if charger:
+                # The charger's own reading, once however many cars share it.
+                sensor, metering = charger, PARTICIPANT_CHARGER_METERING_INSIDE
+                if any(charger == taken for taken, _p, _m in out):
+                    continue
             if (
                 not sensor
                 or sensor == self._load_sensor
@@ -636,10 +645,33 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 warn_ignored_once(sensor, unit, "battery participant power")
                 continue
             positive = bool(
-                sub.data.get(CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE)
+                charger
+                or sub.data.get(CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE)
             )
             out.append((sensor, positive, metering))
         return out
+
+    async def _async_while_home(
+        self, sensor: str, power: list[tuple[datetime, float]]
+    ) -> list[tuple[datetime, float]]:
+        """`power`, a participant's charging, zero while its Availability
+        sensor says it is away. As it is when it has no such sensor."""
+        subs = (getattr(self.entry, "subentries", None) or {}).values()
+        data: Any = next(
+            (
+                sub.data
+                for sub in subs
+                if sub.subentry_type == SUBENTRY_TYPE_BATTERY_PARTICIPANT
+                and sub.data.get(CONF_BATTERY_PARTICIPANT_POWER_SENSOR) == sensor
+            ),
+            {},
+        )
+        if not power:
+            return power
+        home = await car_home.async_spans(
+            self.hass, data, min(t for t, _v in power), dt_util.utcnow()
+        )
+        return while_home(power, home)
 
     async def _async_without_charging(
         self,
@@ -652,7 +684,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         cars = []
         for sensor, positive, metering in self._charging_in_meter():
             try:
-                power = await fetch(sensor)
+                power = await self._async_while_home(sensor, await fetch(sensor))
             except Exception:
                 _LOGGER.warning(
                     "%s: %s could not be read, so its charging stays in this "
