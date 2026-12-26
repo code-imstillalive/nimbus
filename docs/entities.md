@@ -212,17 +212,17 @@ shower rain).
 
 A hot day makes most homes use more that evening, and a cold night does the same where the heating is electric. Each load's forecast learns this from the load's own history and the hub's **Temperature sensor**, then follows the temperature forecast ahead. When a heatwave breaks, the forecast comes down the same day.
 
-Nothing is configured. Where cooling and heating start, how much each degree costs at each part of the day, and how many hours the building stays warm or cold are all learned, over a range that covers cold and tropical climates. A load that doesn't follow the weather (a pool pump, gas heating) learns nothing and keeps its forecast as it was. So does a load for which it would have made the last two weeks harder to forecast.
+Nothing is configured. Where cooling and heating start, how much each degree costs at each part of the day, and how many hours the building stays warm or cold are all learned, over a range that covers cold and tropical climates. A load that doesn't follow the weather (a pool pump, gas heating) learns nothing and keeps its forecast as it was. It is used only on a load whose days really rise and fall with the weather, and it stops when it makes the last two weeks clearly harder to forecast, for example after an air conditioner is removed.
 
-It needs a temperature sensor with at least a week of history. Without a temperature forecast, the hours ahead take yesterday's temperatures. A weather service forecasts for its own spot, so its usual difference from your sensor is learned and added.
+It needs a temperature sensor, in °C or °F, and about nine days of history for both it and the load. Without a temperature forecast, the hours ahead take yesterday's temperatures. A weather service forecasts for its own spot, so its usual difference from your sensor is learned and added.
 
 A load's power forecast sensor shows what was learned, under `pattern` and then `weather`:
 
 | Attribute | What it is |
 |---|---|
-| `state` | `on`; `off` (switched off, or no temperature sensor); `not_better` (it would not have helped lately); `no_effect` (this load doesn't follow the weather); `too_little_temperature` |
+| `state` | `on`; `off` (switched off, or no temperature sensor); `not_better` (it would not have helped lately, or there is too little history to tell); `no_effect` (this load doesn't follow the weather); `too_little_temperature` |
 | `cooling_from_c`, `heating_from_c` | the temperature past which it starts |
-| `cooling_kw_per_c`, `heating_kw_per_c` | kW for each degree past that: at night (22:00 to 06:00), in the morning (to 09:00), by day (to 16:00) and in the evening |
+| `cooling_kw_per_c`, `heating_kw_per_c` | kW for each degree past that: at night (02:00 to 08:00), by day (to 16:00), in the afternoon (to 19:00) and in the evening (to 02:00), in local time |
 | `cooling_hours_remembered`, `heating_hours_remembered` | how many hours of temperature count |
 | `next_24h_kwh` | how much of the next 24 hours' forecast is the weather's |
 

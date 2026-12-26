@@ -18,8 +18,9 @@ and is never negative. The bases are learned too, from a range wide enough for
 a cold or a tropical climate, and so is how many hours the building remembers. Nothing is configured, and a load that ignores
 the weather (gas heating, no air conditioning, a pool pump) learns zero.
 
-It checks itself: the weather's part is used only if it would not have made
-the load's own last CHECK_FOLDS * CHECK_DAYS days harder to forecast.
+It checks itself: the weather's part is used only if the load's days really
+rise and fall with it, and only while it doesn't make the last
+CHECK_FOLDS * CHECK_DAYS days harder to forecast.
 
 Pure numpy, no Home Assistant imports.
 """
@@ -36,9 +37,10 @@ HOT_WINDOWS = (16, 64)
 COLD_WINDOWS = (4, 24, 96)
 HOT_BASES = (18.0, 20.0, 22.0, 24.0, 26.0, 28.0, 30.0, 32.0)
 COLD_BASES = (6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0)
-# Time of day (15-minute step) at which each part starts: night, morning, day,
-# evening. 22:00 on joins the night.
-PART_EDGES = (0, 24, 36, 64, 88)
+# Local time of day (15-minute step) at which each part starts: night 02:00, day
+# 08:00, afternoon 16:00, evening 19:00 (to 02:00: a warm house is cooled, and a
+# cold one heated, well past midnight).
+PART_EDGES = (8, 32, 64, 76)
 PARTS = 4
 # A day this old counts half as much.
 HALF_LIFE_DAYS = 25.0
@@ -48,7 +50,8 @@ RIDGE = 40.0
 # Beyond the hottest (coldest) hours on record the effect grows this many
 # degrees more, and no further.
 BEYOND_SEEN_C = 3.0
-MIN_DAYS = 14
+# Days of load and temperature before strengths are learned at all.
+MIN_FIT_DAYS = 5
 # Smaller than this share of the load at its most: no effect worth the name.
 SMALLEST_SHARE = 0.05
 # Cooling and heating together must explain this many times what the better
@@ -60,17 +63,27 @@ TRIED_TOGETHER = 4
 # strengths learned before it.
 CHECK_FOLDS = 4
 CHECK_DAYS = 4
-# Worse than this against doing nothing: not used.
-CHECK_TOLERANCE = 1.02
+# Against doing nothing, those stretches may come out at most this much worse:
+# more means the effect has gone (an air conditioner removed).
+CHECK_MAY_REACH = 1.15
+# The load's days must rise and fall with the weather's part of them. Measured
+# on one house and made-up homes: loads that cool or heat 0.6 to 0.97, chance
+# fits (the best of 40 settings) on loads that don't, up to about 0.5.
+MUST_FOLLOW = 0.5
+# With less history than this, days that agree prove little: the stretches must
+# then come out clearly better.
+LONG_DAYS = 14
+SHORT_MUST_REACH = 0.85
 # A temperature hole up to this long takes the last reading; a longer one the
 # same time a day earlier.
 HOLD_STEPS = 24
 
 
-def fill_temperature(temp: np.ndarray) -> np.ndarray | None:
-    """`temp` without holes, or None when there is too little of it."""
+def fill_temperature(temp: np.ndarray, n: int) -> np.ndarray | None:
+    """`temp` without holes, or None when too little of its first n steps (the
+    past) was really read."""
     ok = np.isfinite(temp)
-    if ok.sum() < MIN_DAYS * STEPS_PER_DAY // 2:
+    if ok[:n].sum() < MIN_FIT_DAYS * STEPS_PER_DAY:
         return None
     out = temp.astype(float).copy()
     first = int(np.flatnonzero(ok)[0])
@@ -147,7 +160,7 @@ class _Features:
     def fit(self, y: np.ndarray, end: int) -> _Fitted:
         """The effects and their strengths learned from y[:end]."""
         k = np.flatnonzero(np.isfinite(y[:end]))
-        if len(k) < MIN_DAYS * STEPS_PER_DAY // 2:
+        if len(k) < MIN_FIT_DAYS * STEPS_PER_DAY:
             return []
         w = 0.5 ** ((end - k) / STEPS_PER_DAY / HALF_LIFE_DAYS)
         tod, part = self.tod[k], self.part[k]
@@ -226,9 +239,26 @@ class WeatherLoad:
             word = "cooling" if effect.hot else "heating"
             out[f"{word}_from_c"] = effect.base
             out[f"{word}_hours_remembered"] = effect.window / 4
-            out[f"{word}_kw_per_c"] = [round(float(b), 3) for b in beta]
+            out[f"{word}_kw_per_c"] = [round(float(b), 4) for b in beta]
         out["next_24h_kwh"] = round(float(self.ahead[:STEPS_PER_DAY].sum()) / 4, 2)
         return out
+
+
+def _follows(y: np.ndarray, effect: np.ndarray) -> bool:
+    """Whether the load's daily means rise and fall with the weather's part."""
+    days = len(y) // STEPS_PER_DAY
+    by_day = y[len(y) - days * STEPS_PER_DAY :].reshape(days, STEPS_PER_DAY)
+    part = effect[len(y) - days * STEPS_PER_DAY : len(y)].reshape(by_day.shape)
+    known = np.isfinite(by_day)
+    whole = known.mean(axis=1) >= 0.7
+    if whole.sum() < MIN_FIT_DAYS:
+        return False
+    count = known[whole].sum(axis=1)
+    a = np.where(known, by_day, 0.0)[whole].sum(axis=1) / count
+    b = np.where(known, part, 0.0)[whole].sum(axis=1) / count
+    if a.std() <= 0 or b.std() <= 0:
+        return False
+    return float(np.corrcoef(a, b)[0, 1]) >= MUST_FOLLOW
 
 
 def _helps(feat: _Features, y: np.ndarray) -> bool:
@@ -239,7 +269,7 @@ def _helps(feat: _Features, y: np.ndarray) -> bool:
     without = with_it = 0.0
     for fold in range(CHECK_FOLDS, 0, -1):
         start = n - fold * CHECK_DAYS * STEPS_PER_DAY
-        if start < MIN_DAYS * STEPS_PER_DAY:
+        if start < MIN_FIT_DAYS * STEPS_PER_DAY:
             continue
         fitted = feat.fit(y, start)
         if not fitted:
@@ -255,7 +285,10 @@ def _helps(feat: _Features, y: np.ndarray) -> bool:
             change = (effect[idx] - sum(effect[b] for b in back) / 3)[ok].mean()
             without += abs(miss)
             with_it += abs(miss - change)
-    return with_it <= CHECK_TOLERANCE * without
+    known = np.isfinite(y).sum() / STEPS_PER_DAY
+    reach = CHECK_MAY_REACH if known >= LONG_DAYS else SHORT_MUST_REACH
+    # Nothing could be checked: not used.
+    return without > 0 and with_it <= reach * without
 
 
 def split(y: np.ndarray, temp: np.ndarray, tod0: int) -> tuple[WeatherLoad | None, str]:
@@ -263,19 +296,23 @@ def split(y: np.ndarray, temp: np.ndarray, tod0: int) -> tuple[WeatherLoad | Non
 
     y     the load's quarter-hour means up to now (NaN where unknown)
     temp  temperature on the same axis, running on through the steps ahead
-    tod0  time-of-day step (0-95) of index 0
+    tod0  local time-of-day step (0-95) of index 0
     """
     n = len(y)
-    filled = fill_temperature(temp)
-    if filled is None or not np.isfinite(temp[:n]).any():
+    filled = fill_temperature(temp, n)
+    if filled is None:
         return None, "too_little_temperature"
+    # Learned only from hours whose temperature was really read.
+    y = np.where(np.isfinite(temp[:n]), y, np.nan)
     feat = _Features(filled, tod0, n)
     fitted = feat.fit(y, n)
     if not fitted:
         return None, "no_effect"
-    if not _helps(feat, y):
-        return None, "not_better"
     effect = feat.effect(fitted, n)
     if effect.max() < SMALLEST_SHARE * np.nanmean(np.abs(y)):
         return None, "no_effect"
+    if not _follows(y, effect[:n]):
+        return None, "no_effect"
+    if not _helps(feat, y):
+        return None, "not_better"
     return WeatherLoad(past=effect[:n], ahead=effect[n:], fitted=fitted), "on"

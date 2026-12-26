@@ -390,6 +390,21 @@ def test_blending_is_a_weighted_mean_and_the_spread_is_the_range():
     load[44 * 96 :] = gone[44 * 96 :]
     assert _day_ahead(load, temp)[2] == {"state": "not_better"}
 
+    # Seven days of history (Fable's review: it was used unchecked): nothing to
+    # check it on, so it is not used. Ten days: used, for it clearly helps.
+    load, temp = _weather_home(cooling=0.3)
+    for days, state in ((7, "not_better"), (20, "on")):
+        short = load[: 60 * 96].copy()
+        short[: (60 - days) * 96] = np.nan
+        assert weather_load.split(short, temp, 0)[1] == state
+
+    # The parts of the day are local: at UTC+10, cooling from noon to midnight
+    # reads as afternoon and evening, not as night (02:00 to 08:00).
+    load, temp = _weather_home(cooling=0.3)
+    local = _day_ahead(np.roll(load, -40), np.roll(temp, -40), local_offset_steps=40)
+    night, _day, afternoon, evening = local[2]["cooling_kw_per_c"]
+    assert night < 0.2 * min(afternoon, evening)
+
     # Hotter than ever seen: a few degrees more, then no further.
     load, temp = _weather_home(cooling=0.3)
     n = 60 * 96

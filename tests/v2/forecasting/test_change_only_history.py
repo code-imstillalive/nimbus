@@ -319,6 +319,12 @@ def test_training_fetch_marks_unavailable_and_unknown_as_gaps(caplog):
         # Past the forecast's end an hour takes the same hour a day earlier.
         late = q + timedelta(hours=40)
         assert far[late] == pytest.approx(far[late - timedelta(days=1)], abs=0.3)
+        # In °F, readings and forecasts are turned into °C.
+        coord.hass.states.get = lambda _eid: SimpleNamespace(
+            attributes={"unit_of_measurement": "°F"}
+        )
+        hot = temperature_history.celsius(coord.hass, "sensor.t", [(q, 86.0)])
+        assert hot == [(q, pytest.approx(30.0))]
         # Switched off: the learner goes without.
         coord._pattern_cache = None
         coord.hass.states.is_state = MagicMock(return_value=True)

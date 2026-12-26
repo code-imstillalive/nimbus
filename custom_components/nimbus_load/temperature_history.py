@@ -129,6 +129,21 @@ class TemperatureHistory:
         return out
 
 
+def celsius(
+    hass, entity_id: str, series: list[tuple[datetime, float]]
+) -> list[tuple[datetime, float]]:
+    """`series` of `entity_id` in °C. A weather entity's forecast comes in its
+    own `temperature_unit`, a sensor's readings in its unit of measurement."""
+    state = hass.states.get(entity_id)
+    attributes = state.attributes if state is not None else {}
+    unit = attributes.get("temperature_unit") or attributes.get("unit_of_measurement")
+    if unit == "°F":
+        return [(t, (v - 32.0) / 1.8) for t, v in series]
+    if unit == "K":
+        return [(t, v - 273.15) for t, v in series]
+    return series
+
+
 def history_for(hass, sensor: str) -> TemperatureHistory:
     """The shared history of `sensor`, made on first use."""
     store = hass.data.setdefault(DOMAIN, {}).setdefault(_KEY, {})

@@ -2304,13 +2304,14 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         sensor = self._temp_sensor
         if sensor is None:
             return
+
+        async def _read(start: datetime, end: datetime) -> list[tuple[datetime, float]]:
+            events = await self._async_fetch_change_only_history(sensor, start, end)
+            return temperature_history.celsius(self.hass, sensor, events)
+
         try:
             await temperature_history.history_for(self.hass, sensor).async_extend(
-                quarter,
-                lambda start, end: self._async_fetch_change_only_history(
-                    sensor, start, end
-                ),
-                self.hass.async_add_executor_job,
+                quarter, _read, self.hass.async_add_executor_job
             )
         except Exception:
             _LOGGER.debug("Temperature history not read", exc_info=True)
@@ -2332,6 +2333,10 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return None  # read in the background, with the learner's own history
         await self._async_pattern_temperature(quarter)
         ahead = [(dt_util.as_utc(t), v) for t, v in forecast]
+        if self._temp_forecast_sensor is not None:
+            ahead = temperature_history.celsius(
+                self.hass, self._temp_forecast_sensor, ahead
+            )
         return history.with_forecast(
             quarter, ahead, until, dt_util.as_local(quarter).hour
         )
@@ -2373,6 +2378,8 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     for sensor in self._pattern_sub_meters
                 }
                 stamps = [dt_util.as_utc(t) for t in timestamps]
+                shift = dt_util.as_local(quarter).utcoffset() or timedelta()
+                offset = round(shift.total_seconds() / 900)
                 temps = await self._async_pattern_temps(
                     quarter, stamps[-1] + timedelta(minutes=15), temp_forecast or []
                 )
@@ -2385,6 +2392,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         profile,
                         sub_meters=subs or None,
                         temps=temps,
+                        local_offset_steps=offset,
                     )
 
                 adjusted, info = await self.hass.async_add_executor_job(job)

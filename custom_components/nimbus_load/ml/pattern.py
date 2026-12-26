@@ -638,6 +638,7 @@ def adapt_forecast(
     temps: dict[datetime, float] | None = None,
     past_bases: dict[datetime, list[float]] | None = None,
     weather: bool = True,
+    local_offset_steps: int = 0,
     _debug: bool = False,
 ) -> tuple[list[float], dict]:
     """The model's forecast `base` (one value per stamp; the first stamp may
@@ -656,6 +657,8 @@ def adapt_forecast(
                 own earlier forecasts, to score the model on what it said.
     weather     with `temps`: take the part that follows the temperature out
                 before learning, and add it back for the temperatures ahead.
+    local_offset_steps  local time minus the stamps' own, in 15-minute steps:
+                people cool and heat by the local time of day.
 
     With too little history (under 3 days, or the last 24 h mostly missing)
     `base` is returned unchanged and info["pattern"] says why.
@@ -709,7 +712,7 @@ def adapt_forecast(
     weather_note = "off"
     if temp_arr is not None and weather:
         weather_load, weather_note = _split_weather(
-            y, temp_arr, (tod_first - n) % STEPS_PER_DAY
+            y, temp_arr, (tod_first + local_offset_steps - n) % STEPS_PER_DAY
         )
     lift = 0.0
     if weather_load is not None:
@@ -831,6 +834,8 @@ def adapt_forecast(
         if "model" in now:
             if back in pb and len(pb[back]) >= h:
                 ex["model"] = model_house(np.asarray(pb[back][:h], dtype=float), e)
+                if weather_load is not None:
+                    ex["model"] = ex["model"] - weather_load.past[e : e + h] + lift
             elif not pb:
                 stand_in = ex.get(MODEL_STAND_IN)
                 if stand_in is not None:
