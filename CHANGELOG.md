@@ -27,6 +27,15 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - Install shapes (#2394): household members: any install, once one is added (the *+ Add household member* button on the integration page); without one, forecasts are exactly as before. The block, minimum-level, sell-margin and daily-cap changes: installs with a P2P block, a battery that slips under its minimum, a sell margin, or a capped switched load. The grid meter's sign on the cards: installs that set *positive is export*. The backup fix: every install. Seen live on the test box; Mark Purcell's and the tester's installs: unseen live.
 - Internal: tests 1020 -> 1020 (named parts in existing tests).
 
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at 14c3bbec** (`release/0.149.0`; installed untagged from the release PR's branch, whose `custom_components/` is identical, and restarted at about 06:13 AEST, 27 Dec; read through 06:49. The same code but for the release text ran there from the afternoon of 26 Dec, through the evening and the night).
+  - 127 of the 131 Nimbus entities carrying a version read 0.149.0; the other four are the daily reports. Plan `optimal`, all settings unchanged, no Nimbus ERROR line since the restart or overnight, and no Nimbus repair.
+  - **Household members:** one was added, its Home switch followed its usual nights, and it was removed again. Nothing else was lost, renamed or created anew, on adding, restarting or removing.
+  - **The blueprint, old and new side by side through a P2P block 17:00-24:00 and the night (recorded only):** the same mode at every change. The new one carried the plan's power 99 % of the time; the rest is the plan's own row for a minute whose price had just changed. The old one ran a median 1.9 kW below the plan inside the block.
+  - The automatic backup at 04:55 completed.
+  - Solve times: the same as 0.148.0 on one real home's plan; about 20 % longer on 120 random homes, where more blocks are now worked out as short.
+  - Not exercised on devhub: what a member is learned to add (it needs 3 nights home and 3 away), a block over midnight, a clock change, a battery slipping under its minimum, a car that goes to sleep, deleting Nimbus. Covered by the tests, and the learning by replaying one house.
+- Consumer check: *+ Add household member* on the integration page, and a Home switch for each one added. No other entity id or name changes. Plans change for a P2P block the inverter can't carry over the house, a block over midnight or off the half hour, a battery under its minimum, and a sell margin with solar. The battery dispatch blueprint has to be imported again to get its fixes.
+
 ## [0.148.0] - 2026-12-26
 
 **A big load that is running is in the plan.**
