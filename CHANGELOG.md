@@ -8,6 +8,21 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.150.0] - 2026-12-27
+
+**Nimbus outside Australia: your own currency, prices in `ct/kWh`, and no settings you can't use. Found by noosso in Germany ([#2872](https://github.com/code-imstillalive/nimbus/issues/2872), [#2871](https://github.com/code-imstillalive/nimbus/issues/2871)), with thanks.**
+
+- **A price in `ct/kWh` is read as cents.** It was read as whole euros, 100 times too dear. Cents are recognised by their usual spellings, and so are pence, øre/öre, rappen and grosz.
+- **Money is in your own currency.** The Solver and Help tabs and the Control Panel, Regret and Topology cards follow the currency set in Home Assistant (`€` and `ct`, `£` and `p`, `kr` and `öre`, ...). For every dollar currency nothing changes. The setup forms still say `$/kWh`.
+- **P2P, AEMO and P5MIN are left out where they can't be used:** on the Solver tab, the Control Panel card and the setup forms, when Home Assistant's country is not Australia. Anything in use stays, and with no country set everything is shown. The Help tab still explains them.
+- **A load marked "Part of another circuit" no longer drops out of the house's forecast.** It was taken out of the total whole, and put back only where it had passed 1 kW at a habitual hour, so a small heat pump was lost completely and an air conditioner mostly.
+  - Measured by replaying one real house, 30 days, one circuit marked at a time (energy missing from the next 24 hours' forecast, kWh a day, before and after): lights 5.4 and 2.1, two air conditioners 10.7 and 2.2, and 10.0 and 3.5, a power circuit 7.5 and 2.2, hot water 1.7 and 1.4. With nothing marked it is 2.9.
+- **The Solver tab's sliders** showed "Configuration error" where another card has "mushroom" in its file name. Only the Mushroom cards themselves count now.
+- **Far fewer database rows.** `sensor.nimbus_battery_allowed_charge_kw` wrote one on every meter reading (found by a tester). It writes when its figure changes, when charging starts or stops, and at least every 5 minutes; a fall is still published at once. The figure is rounded down to 0.1 kW and rises in steps of 0.2 (it was 0.01 and 0.1). Worked out on one real day of readings: about 1,700 rows instead of 16,500.
+- **Texts.** The role *Whole house* also keeps the pattern learner off a signal, and with two batteries the home battery goes first: both are now said in the forms and the docs.
+- Install shapes (#2394): the currency and what is left out: installs outside Australia, unseen live there. The price spellings: a price sensor in one of them. The forecast fix: installs with a load marked part of another. The database rows: installs with a Site Import Limit. Seen live on the test box, which is in Australia; Mark Purcell's and the testers' installs: unseen live.
+- Internal: tests 1020 -> 1020 (named parts in existing tests).
+
 ## [0.149.0] - 2026-12-27
 
 **Who is home is in the load forecast, and a full review of the code: what it found is fixed.**
@@ -26,6 +41,15 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - Price Spike Discharge Rate goes to 1000 kW.
 - Install shapes (#2394): household members: any install, once one is added (the *+ Add household member* button on the integration page); without one, forecasts are exactly as before. The block, minimum-level, sell-margin and daily-cap changes: installs with a P2P block, a battery that slips under its minimum, a sell margin, or a capped switched load. The grid meter's sign on the cards: installs that set *positive is export*. The backup fix: every install. Seen live on the test box; Mark Purcell's and the tester's installs: unseen live.
 - Internal: tests 1020 -> 1020 (named parts in existing tests).
+
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at 14c3bbec** (`release/0.149.0`; installed untagged from the release PR's branch, whose `custom_components/` is identical, and restarted at about 06:13 AEST, 27 Dec; read through 06:49. The same code but for the release text ran there from the afternoon of 26 Dec, through the evening and the night).
+  - 127 of the 131 Nimbus entities carrying a version read 0.149.0; the other four are the daily reports. Plan `optimal`, all settings unchanged, no Nimbus ERROR line since the restart or overnight, and no Nimbus repair.
+  - **Household members:** one was added, its Home switch followed its usual nights, and it was removed again. Nothing else was lost, renamed or created anew, on adding, restarting or removing.
+  - **The blueprint, old and new side by side through a P2P block 17:00-24:00 and the night (recorded only):** the same mode at every change. The new one carried the plan's power 99 % of the time; the rest is the plan's own row for a minute whose price had just changed. The old one ran a median 1.9 kW below the plan inside the block.
+  - The automatic backup at 04:55 completed.
+  - Solve times: the same as 0.148.0 on one real home's plan; about 20 % longer on 120 random homes, where more blocks are now worked out as short.
+  - Not exercised on devhub: what a member is learned to add (it needs 3 nights home and 3 away), a block over midnight, a clock change, a battery slipping under its minimum, a car that goes to sleep, deleting Nimbus. Covered by the tests, and the learning by replaying one house.
+- Consumer check: *+ Add household member* on the integration page, and a Home switch for each one added. No other entity id or name changes. Plans change for a P2P block the inverter can't carry over the house, a block over midnight or off the half hour, a battery under its minimum, and a sell margin with solar. The battery dispatch blueprint has to be imported again to get its fixes.
 
 ## [0.148.0] - 2026-12-26
 

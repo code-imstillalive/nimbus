@@ -225,6 +225,26 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.150.0",
+        "27 Dec 2026",
+        (
+            (
+                "Outside Australia: money is in your own currency, a price in "
+                "ct/kWh is read as cents, and P2P and AEMO settings you can't "
+                "use are left out."
+            ),
+            (
+                "A load marked part of another circuit no longer drops out of "
+                "the house's forecast."
+            ),
+            (
+                "Far fewer database rows from the allowed charge sensor, and "
+                "the Solver tab's sliders no longer need the Mushroom cards "
+                "where another card has mushroom in its name."
+            ),
+        ),
+    ),
+    (
         "0.149.0",
         "27 Dec 2026",
         (
