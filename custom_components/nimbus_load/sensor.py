@@ -4945,7 +4945,23 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
     dispatch automation never reads a guessed 0: `unknown` with status "off"
     when the limit is switched off, `unavailable` when a reading is missing
     (Forgejo #26). The readings it used are attributes, so a household can
-    check the grid meter's sign."""
+    check the grid meter's sign; they are written with the figure they belong
+    to, and at least every `_LIVE_READINGS_EVERY_S`."""
+
+    #: The meters' own readings among the attributes. They change on every meter
+    #: tick, and each write is a row in Home Assistant's database (a tester,
+    #: 27 Dec 2026: 2 million rows), so one of these alone is not written.
+    _LIVE_READINGS = frozenset(
+        {
+            "grid_kw",
+            "battery_kw",
+            "charging_kw",
+            "house_kw",
+            "cars_outside_house_meter_kw",
+            "readings_paired_within_s",
+        }
+    )
+    _LIVE_READINGS_EVERY_S = 300.0
 
     _attr_has_entity_name = True
     _attr_translation_key = "battery_allowed_charge"
@@ -4974,6 +4990,8 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
         # Since when (monotonic) a reading the allowance needs is missing.
         self._missing_since: float | None = None
         self._missing_unsub: Callable[[], None] | None = None
+        self._written: tuple[Any, ...] | None = None
+        self._written_at = 0.0
 
     def _cancel_missing(self) -> None:
         if self._missing_unsub is not None:
@@ -5092,6 +5110,21 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
     @callback
     def _on_change(self, _event: Any) -> None:
         self._recompute()
+        attributes: dict[str, Any] = self._attr_extra_state_attributes
+        now = time.monotonic()
+        said = (
+            self._attr_available,
+            self._attr_native_value,
+            # The site import guard acts only while the battery charges.
+            (attributes["charging_kw"] or 0.0) > 0.5,
+            *(v for k, v in attributes.items() if k not in self._LIVE_READINGS),
+        )
+        if (
+            said == self._written
+            and now - self._written_at < self._LIVE_READINGS_EVERY_S
+        ):
+            return
+        self._written, self._written_at = said, now
         self.async_write_ha_state()
 
     def _recompute(self) -> None:
@@ -5170,8 +5203,7 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
             if now - self._missing_since < site_limit.MISSING_HOLD_S:
                 held, allowed, state = True, self._published, "held"
         self._attr_available = state != "no reading"
-        # Attributes stay live every tick (the site import guard reads them);
-        # the value moves only by a step, and is held while the grid and
+        # The value moves only by a step, and is held while the grid and
         # battery readings aren't paired (site_limit.allowance_kw, #41).
         self._published = None if off else allowed
         self._attr_native_value = self._published

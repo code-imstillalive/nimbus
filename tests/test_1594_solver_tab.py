@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 from tests._ha_stubs import install_ha_stubs
@@ -182,6 +183,66 @@ def test_the_sliders_are_sliders():
         ["More settings"],
         ["Stochastic"],
     ]
+
+    # test_outside_australia_no_column_or_gap_is_left (nimbus #2872, noosso)
+    for hidden in ((), ("p2p",), ("aemo",), ("p2p", "aemo")):
+
+        def abroad(key, hidden=hidden):
+            if key.startswith("hide:"):
+                return "yes" if key[5:] in hidden else None
+            return _lookup_all(key)
+
+        tab = solver_tab.resolve(solver_tab.template(), abroad)
+        width = 0
+        for section in tab:  # rows of four columns, none left short
+            assert not any(k.startswith("nimbus_") for k in section)
+            width += section["column_span"]
+            assert width <= 4, (hidden, section["cards"][0].get("title"))
+            width %= 4
+        assert width == 0, hidden
+        titles = {c.get("title") for s in tab for c in s["cards"]}
+        assert ("P2P" in titles) == ("p2p" not in hidden)
+        text = json.dumps(tab)
+        assert ("P5MIN false spike" in text) == ("aemo" not in hidden)
+        (table,) = (
+            c["content"]
+            for s in tab
+            for c in s["cards"]
+            if "Whole Plan" in str(c.get("title"))
+        )
+        columns = 11 if "p2p" in hidden else 12
+        head, rule = table[table.index("| Time") :].split("\n")[:2]
+        assert head.count("|") == rule.count("|") == columns + 1
+        row = table[table.index("| {{ as_timestamp(p.time)") :].split(" |\n")[0]
+        row = re.sub(r"{%.*?%}|{{.*?}}", "", row)
+        assert row.count("|") == columns, hidden
+        for total in re.findall(r"\| \*\*— .*? \|\n", table):
+            total = re.sub(r"{{.*?}}", "", total)
+            assert total.count("|") == columns + 1, hidden
+
+    # test_money_is_in_the_homes_own_currency (nimbus #2872): the tabs had `$`
+    # and `¢` written in, so a home on the euro read "$2.50" for 2.50 euros.
+    from custom_components.nimbus_load import help_tab
+
+    def written(currency, build):
+        view = solver_tab.resolve(build(), _lookup_all, currency)
+        return json.dumps(view, ensure_ascii=False)
+
+    help_tab._strings()
+    for build in (solver_tab.template, help_tab.template):
+        dollars = written(None, build)
+        for currency in ("AUD", "USD", "NZD"):
+            assert written(currency, build) == dollars  # as it always was
+        euros = written("EUR", build)
+        # What is left is code, and three Australian market figures.
+        left = re.findall(r"(?<!_forecast)(?<!ha-markdown)\$.{0,8}", euros)
+        assert all(x.startswith(("$23.20", "$5,000/M", "$5/kWh")) for x in left), left
+        assert "¢" not in euros and " c/kWh" not in euros
+    euros = written("EUR", solver_tab.template)
+    for text in ("| Buy ct | Fees ct |", "Net€ |", "earns €{{", "'€' + v.toFixed("):
+        assert text in euros, text
+    krona = written("SEK", solver_tab.template)
+    assert "earns kr {{" in krona and "Net kr |" in krona and "öre/kWh" in krona
 
     # test_every_settings_card_fits_its_box (household, 26 Dec 2026: two rows
     # added to Features left scrollbars). The estimate reads up to 9 % under

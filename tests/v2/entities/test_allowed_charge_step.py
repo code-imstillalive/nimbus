@@ -1,11 +1,12 @@
-"""The allowed-charge value: a fall is published at once, a rise in steps of 0.1 kW.
+"""The allowed-charge value: a fall is published at once, a rise in steps of 0.2 kW.
 
 A tester, 26 Nov 2026: the value (rounded to 0.01 kW) changed on almost every
-meter tick, and the dispatch woke on each change. A rise now waits until it
-reaches 0.1 kW, while a fall (less headroom under the site limit) is
+meter tick, and the dispatch woke on each change. The figure is rounded down to
+0.1 kW and a rise waits until it reaches 0.2 kW, while a fall (less headroom under the site limit) is
 published at once, so the value never shows more headroom than is real; so the dispatch (which only acts
-on a 0.5 kW change) wakes far less often. The sensor's live attributes are
-still written every tick: the site import guard reads them.
+on a 0.5 kW change) wakes far less often. Since 27 Dec 2026 (a tester: 2 million
+rows in the database) the meters' own readings are written with the figure, not on
+every tick.
 """
 
 from __future__ import annotations
@@ -25,18 +26,23 @@ from custom_components.nimbus_load import site_limit
 
 
 def test_any_fall_is_published_at_once():
-    assert site_limit.stepped_allowed_kw(12.0, 11.93) == 11.93
+    assert site_limit.stepped_allowed_kw(12.0, 11.93) == 11.9
     assert site_limit.stepped_allowed_kw(12.0, 11.996) == 12.0  # rounds to the same
+    # Rounded down at every step, never up, and no step lost to floating point.
+    for tenths in range(500):
+        assert site_limit.stepped_allowed_kw(None, tenths / 10) == tenths / 10
+        assert site_limit.stepped_allowed_kw(None, tenths / 10 + 0.09) == tenths / 10
 
 
 def test_a_rise_waits_for_a_step_and_then_takes_the_new_value():
     assert site_limit.stepped_allowed_kw(12.0, 12.04) == 12.0  # a small rise
-    assert site_limit.stepped_allowed_kw(12.0, 12.1) == 12.1
-    assert site_limit.stepped_allowed_kw(12.0, 9.456) == 9.46  # a kettle on
+    assert site_limit.stepped_allowed_kw(12.0, 12.19) == 12.0
+    assert site_limit.stepped_allowed_kw(12.0, 12.2) == 12.2
+    assert site_limit.stepped_allowed_kw(12.0, 9.456) == 9.4  # a kettle on
 
 
 def test_no_previous_value_or_no_reading():
-    assert site_limit.stepped_allowed_kw(None, 7.123) == 7.12
+    assert site_limit.stepped_allowed_kw(None, 7.123) == 7.1
     assert site_limit.stepped_allowed_kw(12.0, None) is None
 
     # the_sensor_counts_a_discharge_and_holds_through_a_dropout
@@ -158,6 +164,28 @@ def _the_sensor_counts_a_discharge_and_holds_through_a_dropout(monkeypatch):
     put("sensor.grid", 20)
     s._recompute()
     assert s._attr_native_value == 14.0
+    # Every write is a row in the database: a meter reading alone is not one;
+    # the figure, and the battery starting to charge, are, at once.
+    writes: list = []
+    monkeypatch.setattr(cls, "async_write_ha_state", lambda _self: writes.append(1))
+    s._on_change(None)
+    assert len(writes) == 1
+    for tick in range(100):
+        clock.now += 1
+        put("sensor.grid", 19.98 + tick % 2 / 100)
+        put("sensor.battery", 9.99 + tick % 2 / 100)
+        s._on_change(None)
+    assert len(writes) == 1 and s._attr_native_value == 14.0
+    clock.now += 200  # the readings beside it are never older than 5 minutes
+    s._on_change(None)
+    assert len(writes) == 2
+    put("sensor.grid", 21)  # a kettle
+    s._on_change(None)
+    assert len(writes) == 3 and s._attr_native_value == 13.0
+    put("sensor.grid", 32)
+    put("sensor.battery", -1)  # the same room, but charging now
+    s._on_change(None)
+    assert len(writes) == 4 and s._attr_native_value == 13.0
     put(limit, 0)  # switched off is not a dropout: no cap at once
     s._recompute()
     assert (s._attr_available, s._attr_native_value) == (True, None)

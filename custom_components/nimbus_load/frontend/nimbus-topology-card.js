@@ -325,6 +325,25 @@ function liveEntityFromForecast(forecastEntityId) {
   return m ? `sensor.${m[1]}` : null;
 }
 
+// The home's own currency sign and the name of its hundredth, from Home
+// Assistant's currency (nimbus #2872): "$" and "c" for every dollar, "€" and
+// "ct" for the euro. `amount` is the sign as it stands before a number.
+function nimbusTopologyMoney(hass) {
+  const code = (hass && hass.config && hass.config.currency) || "AUD";
+  let sign = "$";
+  try {
+    const parts = new Intl.NumberFormat("en", { style: "currency", currency: code, currencyDisplay: "narrowSymbol" }).formatToParts(0);
+    sign = parts.find((p) => p.type === "currency").value;
+  } catch (e) { /* not a currency code: the dollar sign, as before */ }
+  const cent = { EUR: "ct", GBP: "p", INR: "p", CHF: "Rp", SEK: "öre", NOK: "øre", DKK: "øre", PLN: "gr" }[code];
+  return {
+    sign,
+    amount: /[A-Za-zł]$/.test(sign) && sign !== "R" ? sign + " " : sign,
+    cent: cent || "c",
+    centSign: cent || "\u00a2",
+  };
+}
+
 class TopologyCard extends HTMLElement {
   // nimbus issue #551 (Mark Purcell, real household finding): HA's own
   // card picker inserts `{ type: "custom:nimbus-topology-card" }` with
@@ -1448,8 +1467,9 @@ class TopologyCard extends HTMLElement {
     const impDaily = cfg.switchboard.import_energy_daily ? fmtValue(this._entityState(cfg.switchboard.import_energy_daily)) : null;
     const expDaily = cfg.switchboard.export_energy_daily ? fmtValue(this._entityState(cfg.switchboard.export_energy_daily)) : null;
     const gmSub = [];
+    const money = nimbusTopologyMoney(this._hass);
     if (!Number.isNaN(buyPrice) || !Number.isNaN(sellPrice)) {
-      gmSub.push(`Buy ${Number.isNaN(buyPrice) ? "—" : "$" + buyPrice.toFixed(2)}  ·  Sell ${Number.isNaN(sellPrice) ? "—" : "$" + sellPrice.toFixed(2)}`);
+      gmSub.push(`Buy ${Number.isNaN(buyPrice) ? "—" : money.amount + buyPrice.toFixed(2)}  ·  Sell ${Number.isNaN(sellPrice) ? "—" : money.amount + sellPrice.toFixed(2)}`);
     }
     if (impDaily || expDaily) {
       gmSub.push(`↓${impDaily ? impDaily.text : "—"}  ↑${expDaily ? expDaily.text : "—"}`);

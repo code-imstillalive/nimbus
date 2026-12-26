@@ -52,8 +52,10 @@ from collections.abc import Callable
 from typing import Any
 
 try:
+    from .money_text import localise
     from .power_units import POWER_TO_KW, power_scale_to_kw
 except ImportError:  # loaded standalone (tests)
+    from money_text import localise  # type: ignore[no-redef]
     from power_units import POWER_TO_KW, power_scale_to_kw  # type: ignore[no-redef]
 
 # A card is (title, rows, note). A row is (key, name), or
@@ -245,8 +247,13 @@ _COSTS: _Card = (
         ("solver_period0_hysteresis", "Mode change minimum gain"),
         ("solver_charge_start_firm_guard_enabled", "Charge start: firm price guard"),
         ("solver_charge_start_wait_firm_enabled", "Charge start: wait for firm price"),
-        ("solver_aemo_p5min_disagreement_threshold_dollars", "AEMO disagreement"),
-        ("solver_p5min_false_spike_threshold_mwh", "P5MIN false spike"),
+        (
+            "only",
+            "aemo",
+            "solver_aemo_p5min_disagreement_threshold_dollars",
+            "AEMO disagreement",
+        ),
+        ("only", "aemo", "solver_p5min_false_spike_threshold_mwh", "P5MIN false spike"),
         (
             "section",
             "Mode change minimum gain: what entering Hold, Import or Export must earn; 0 = off.",
@@ -400,6 +407,7 @@ _RISK_TEXT = (
 # hold or live, grey not running.
 _SAFETY_GUARD = {
     "type": "markdown",
+    "nimbus_hide": "aemo",
     "content": (
         "{% set g = state_attr('${@p5min_forecast}', 'false_spike_guard') %}"
         "<ha-alert alert-type=\"{% if g is mapping and g.get('active') %}error{% elif g is mapping %}success{% else %}info{% endif %}\" title=\"False-spike guard\">{% if g is mapping and g.get('active') %}Holding a spike out{% elif g is mapping %}Watching{% else %}Not running{% endif %}</ha-alert>\n\n"
@@ -837,7 +845,6 @@ _DIAGNOSTICS: _Card = (
 
 _MONEY_ROW = (_SCORED, _MONEY, _BREAKDOWN, _BATTERY_NOW)
 _MORE_ROW = (_HOUSEHOLD, _TAPER, _SOLAR_LOW, _DIAGNOSTICS)
-_BASIC_ROW = (_BATTERY, _GRID, _P2P, _P2P_HOURS)
 # Household, 26 Dec 2026: scrollbars in Basic, Advanced and the EPR card.
 # Measured in their Chrome, cards 457 px wide: P2P 974 px (15 rows are 952),
 # Features 1,373 and Costs and stability 1,369 (21 rows are 1,336), EPR 524
@@ -871,6 +878,10 @@ def _rows(rows: list[tuple[str, ...]]) -> list[dict[str, Any]]:
         if row[0] == "section":
             # A divider with a line of explanation, inside the card.
             out.append({"type": "section", "label": row[1]})
+            continue
+        if row[0] == "only":
+            # ("only", what, key, name): not on an install that can't use it.
+            out.append({**_row(row[2], row[3]), "nimbus_hide": row[1]})
             continue
         if row[0] == "soc_rows":
             # Household, 23 Oct 2026: with an EV the fleet figure (every
@@ -915,15 +926,20 @@ def _rows(rows: list[tuple[str, ...]]) -> list[dict[str, Any]]:
 
 
 def _section(
-    cards: list[dict[str, Any]], span: int, size: dict[str, Any] | None = None
+    cards: list[dict[str, Any]],
+    span: int,
+    size: dict[str, Any] | None = None,
+    wide: tuple[str, int] | None = None,
 ) -> dict[str, Any]:
     """One column of the layout. `size` locks the cards' height, so charts
-    side by side end on the same line."""
+    side by side end on the same line. `wide` is (what, columns): the width on
+    an install where that is left out, so no column stays empty."""
     grid = {"columns": "full", **(size or {})}
     return {
         "type": "grid",
         "column_span": span,
         "cards": [{**c, "grid_options": grid} for c in cards],
+        **({"nimbus_wide": wide} if wide else {}),
     }
 
 
@@ -1071,6 +1087,7 @@ def _glance_chart() -> dict[str, Any]:
             {
                 "entity": "@nimbus_solver_p2p_match_fraction",
                 "name": "P2P matched",
+                "nimbus_hide": "p2p",
                 "color": "#ff4d8d",
                 "transform": "return x * 100;",
                 **ring,
@@ -2131,7 +2148,9 @@ def template() -> list[dict[str, Any]]:
         # consolidation fit next to it". Four one-column sections, so later
         # sections keep their columns; Device setup and Price sources take
         # the height their text needs (no fixed rows), so nothing is clipped.
-        _section([_styled(_DEVICE_SETUP, _FILL_NO_SCROLL)], 2, {"rows": 3}),
+        _section(
+            [_styled(_DEVICE_SETUP, _FILL_NO_SCROLL)], 2, {"rows": 3}, ("aemo", 3)
+        ),
         _section([_DEVICE_SETUP_MODE], 1, {"rows": 3}),
         # Household, 19 Oct 2026 ("the gaps are horrible"; the status was
         # said twice): the controls row stays level, and the sources get a
@@ -2171,8 +2190,16 @@ def template() -> list[dict[str, Any]]:
         # fees (935 px, measured on the test box) with 17 px to spare; a card
         # with more rows than that (fee blocks in use) scrolls inside.
         *(
-            _section([_styled(_card(c), _FILL_SCROLL)], 1, _BASIC_ROW_SIZE)
-            for c in _BASIC_ROW
+            _section([_styled(_card(c), _FILL_SCROLL)], 1, _BASIC_ROW_SIZE, ("p2p", 2))
+            for c in (_BATTERY, _GRID)
+        ),
+        *(
+            _section(
+                [{**_styled(_card(c), _FILL_SCROLL), "nimbus_hide": "p2p"}],
+                1,
+                _BASIC_ROW_SIZE,
+            )
+            for c in (_P2P, _P2P_HOURS)
         ),
         banners["Advanced settings"],
         *(
@@ -2198,10 +2225,51 @@ def template() -> list[dict[str, Any]]:
     ]
 
 
+def _between(text: str, start: str, end: str) -> str:
+    """The part of `text` from `start` up to `end`."""
+    i = text.index(start)
+    return text[i : text.index(end, i)]
+
+
+_PLAN_TABLE: str = _HOUSEHOLD_UNTIL_MIDNIGHT["content"]
+_DAY_TABLE: str = _HOUSEHOLD_DAILY["content"]
+_QUALITY_TABLE: str = _HOUSEHOLD_QUALITY["content"]
+
+#: Text left out (or said differently) where `nimbus_hide` leaves the cards out.
+_WITHOUT: dict[str, tuple[tuple[str, str], ...]] = {
+    "p2p": (
+        # The plan table's P2P column: heading, rule, each row, both totals.
+        ("| Sell¢ | P2P¢ | Load |", "| Sell¢ | Load |"),
+        ("|---" * 12 + "|", "|---" * 11 + "|"),
+        (_between(_PLAN_TABLE, "| {% set r = p.p2p_rate if", "| {{ p.load_kw |"), ""),
+        (
+            "| <font color='gold'>**+${{ day_ns.p2p | round(2) }}**</font> ",
+            "",
+        ),
+        (_between(_DAY_TABLE, "| P2P Bonus Earnings |", "| Total Export"), ""),
+        (_between(_QUALITY_TABLE, "| Real P2P settled |", "| Tracking fidelity"), ""),
+        ("minus exports and P2P earned", "minus exports earned"),
+        ("Your battery, grid, fees and P2P.", "Your battery, grid and fees."),
+    ),
+    "aemo": (
+        ("Stale, using AEMO", "Stale"),
+        (
+            "*A frozen forecast is replaced by AEMO plus your markup.*",
+            "*Says when your provider's forecast has stopped updating.*",
+        ),
+        (" AEMO: warn past gap. P5MIN: AUD/MWh.", ""),
+    ),
+}
+
+
 _TEXT_REF = re.compile(r"\$\{@([a-z0-9_:]+)\}")
 
 
-def resolve(value: Any, lookup: Callable[[str], str | None]) -> Any:
+def resolve(
+    value: Any,
+    lookup: Callable[[str], str | None],
+    currency: str | None = None,
+) -> Any:
     """`value` with every `@key` replaced by this install's entity_id.
 
     `lookup("nimbus_solver_lp_status")` returns the entity_id or None;
@@ -2209,8 +2277,11 @@ def resolve(value: Any, lookup: Callable[[str], str | None]) -> Any:
     `lookup("option:battery_sensor")` the hub option. Anything unresolved is
     dropped: a card whose `entity` is missing, or one entry of an
     `entities` list. An `entities` card left empty is dropped with it.
+    `currency` is Home Assistant's: the signs in the texts follow it.
     """
     value = copy.deepcopy(value)
+    hidden = [what for what in _WITHOUT if lookup(f"hide:{what}") == "yes"]
+    replaced = [pair for what in hidden for pair in _WITHOUT[what]]
 
     def one(ref: Any) -> Any:
         if isinstance(ref, str) and ref.startswith("@"):
@@ -2230,9 +2301,20 @@ def resolve(value: Any, lookup: Callable[[str], str | None]) -> Any:
             return out
         if isinstance(node, str):
             # `${@key}` inside text (a markdown card's live values).
-            return _TEXT_REF.sub(lambda m: lookup(m.group(1)) or "", node)
+            for old, new in replaced:
+                node = node.replace(old, new)
+            node = _TEXT_REF.sub(lambda m: lookup(m.group(1)) or "", node)
+            return localise(node, currency)
         if not isinstance(node, dict):
             return node
+        # `nimbus_hide: "p2p"`: not for an install that can't use it (nimbus
+        # #2872); `nimbus_wide: ("p2p", 2)`: this column's width there.
+        node = dict(node)
+        if node.pop("nimbus_hide", None) in hidden:
+            return None
+        wide = node.pop("nimbus_wide", None)
+        if wide and wide[0] in hidden:
+            node["column_span"] = wide[1]
         refs = _TEXT_REF.findall(str(node.get("content", "")))
         if refs and not any(lookup(r) for r in refs):
             return None  # text about entities this install does not have

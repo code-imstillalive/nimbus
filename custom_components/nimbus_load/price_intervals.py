@@ -670,10 +670,32 @@ def on_grid(
     return values, covered
 
 
+#: The hundredth of a currency, as price sensors spell it (nimbus #2872, noosso:
+#: `ct/kWh`, the usual unit in Germany, was read as whole euros).
+CENT_SPELLINGS = frozenset(
+    {"c", "¢", "ct", "cts", "cent", "cents", "€ct", "ct€", "eurocent", "eurocents"}
+)
+#: The same for currencies that don't call it a cent: pence, øre/öre, rappen,
+#: grosz.
+MINOR_UNIT_SPELLINGS = CENT_SPELLINGS | {
+    "p",
+    "pence",
+    "øre",
+    "öre",
+    "ore",
+    "rp",
+    "rp.",
+    "rappen",
+    "gr",
+    "grosz",
+    "groszy",
+}
+
+
 def price_unit_scale(unit: Any) -> float:
     """The factor taking a price sensor's values to $/kWh, from its
     `unit_of_measurement` (nimbus #1537). `c/kWh` and `¢/kWh` are cents
-    (x 0.01); a `/MWh` unit is per megawatt-hour (x 0.001, x 0.00001 for
+    (x 0.01), under any of MINOR_UNIT_SPELLINGS; a `/MWh` unit is per megawatt-hour (x 0.001, x 0.00001 for
     cents). Anything else, including no unit, is taken as already $/kWh
     (x 1): that is how every price sensor has always been read, so an install
     whose sensor declares no unit is unchanged."""
@@ -681,7 +703,7 @@ def price_unit_scale(unit: Any) -> float:
     for per, factor in (("/kwh", 1.0), ("/mwh", 0.001)):
         if text.endswith(per):
             prefix = text[: -len(per)]
-            return factor * (0.01 if prefix in ("c", "¢") else 1.0)
+            return factor * (0.01 if prefix in MINOR_UNIT_SPELLINGS else 1.0)
     return 1.0
 
 

@@ -492,6 +492,25 @@ def test_blending_is_a_weighted_mean_and_the_spread_is_the_range():
     long[-20:] = 7.0
     over, note = house(long, own_meter=True)
     assert over[:4] == pytest.approx(7.0, abs=0.6) and abs(over[5:]).max() < 0.6
+    # test_a_load_marked_part_of_the_house_stays_in_the_forecast (nimbus #2872,
+    # noosso): taken out of the total, and put back only where it passed 1 kW at a
+    # habitual hour, a 0.5 kW heat pump and an air conditioner were lost.
+    for kind, load in (
+        (
+            "small",
+            np.where((np.arange(e) % 96 >= 52) & (np.arange(e) % 96 < 68), 0.5, 0),
+        ),
+        (
+            "air conditioner",
+            np.array(
+                [1.6 if (k % 96 + 7 * (k // 96)) % 24 < 8 else 0.7 for k in range(e)]
+            ),
+        ),
+    ):
+        apart = house(load, own_meter=True, car_now=float(load[e - 96]))[0].sum() / 4
+        inside = house(load, car_now=float(load[e - 96]))[0].sum() / 4
+        used = load[-14 * 96 :].sum() / 14 / 4
+        assert apart == pytest.approx(used, rel=0.25), (kind, used, inside)
     # One that goes on and off by itself counts by its average, on or off now,
     # and what it draws now is not taken for something unexplained.
     pump = np.zeros(e)

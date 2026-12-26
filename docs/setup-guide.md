@@ -177,7 +177,7 @@ Do not assume that the Forecaster remains available on an unsupported platform.
 5. Check the source sensors in **History**.
 
 Use power sensors in W or kW, not cumulative energy meters in kWh.
-For prices, `30 c/kWh` means `0.30 $/kWh`, not `30 $/kWh`.
+For prices, `30 c/kWh` (or `30 ct/kWh`) means `0.30 $/kWh`, not `30 $/kWh`.
 Confirm that the selected solar forecast exposes intervals, not only a daily total.
 Use the [configuration reference](configuration-reference.md) for the available fields.
 
@@ -283,7 +283,8 @@ Do not select a forecast or an optimiser output as its source.
 4. **Role** → leave as **Other**. (Battery, Solar and Grid mark a signal for the dashboard
    cards and keep it out of the Solver's household-load list. If your inverter has a second
    sensor for the whole house's total, such as a "Total Load" beside a "Consumed Power", add it
-   with Role **Whole house** so the Power Flow card doesn't draw it again as a circuit.
+   with Role **Whole house** (not the signal the Solver plans with: the pattern learner
+   runs on role *Other* only) so the Power Flow card doesn't draw it again as a circuit.
    [§16](#16-the-topology-diagram) shows which roles the topology diagram reads.)
 5. Submit.
 
@@ -1174,6 +1175,10 @@ The quoted labels match the interface. Select values appropriate to the applianc
 **+ Add → Battery Participant.** Only for an **additional** battery. Your main
 household battery is already configured in Solver settings and is always the `home`
 participant: do not add it again.
+
+**Which one is used first.** The home battery. Where two choices cost the same, it is
+charged and discharged before a participant. A participant goes first only where that
+earns more, for example because it loses less or has to be full by a departure time.
 
 Core fields: name, capacity, SoC sensor, power sensor, **"Positive reading means
 charging"** (check a real reading while it is charging: conventions differ by

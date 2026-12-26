@@ -34,6 +34,25 @@
 // than a framework, for consistency with the household's established
 // custom-card style.
 
+// The home's own currency sign and the name of its hundredth, from Home
+// Assistant's currency (nimbus #2872): "$" and "c" for every dollar, "€" and
+// "ct" for the euro. `amount` is the sign as it stands before a number.
+function nimbusRegretMoney(hass) {
+  const code = (hass && hass.config && hass.config.currency) || "AUD";
+  let sign = "$";
+  try {
+    const parts = new Intl.NumberFormat("en", { style: "currency", currency: code, currencyDisplay: "narrowSymbol" }).formatToParts(0);
+    sign = parts.find((p) => p.type === "currency").value;
+  } catch (e) { /* not a currency code: the dollar sign, as before */ }
+  const cent = { EUR: "ct", GBP: "p", INR: "p", CHF: "Rp", SEK: "öre", NOK: "øre", DKK: "øre", PLN: "gr" }[code];
+  return {
+    sign,
+    amount: /[A-Za-zł]$/.test(sign) && sign !== "R" ? sign + " " : sign,
+    cent: cent || "c",
+    centSign: cent || "\u00a2",
+  };
+}
+
 class NimbusRegretCard extends HTMLElement {
   // nimbus issue #551 (Mark Purcell): this card's own setConfig() below
   // already tolerates a missing config (`config || {}`) -- no config
@@ -460,6 +479,7 @@ class NimbusRegretCard extends HTMLElement {
     // date -- see _isRescorable().
     const rescorable = this._isRescorable(this._cache.dateKey);
 
+    const money = nimbusRegretMoney(this._hass);
     bodyEl.innerHTML = `
       ${caveat ? `<div class="caveat">${caveat}</div>` : ""}
       ${provisional && rescorable ? `<div class="caveat">
@@ -484,10 +504,10 @@ class NimbusRegretCard extends HTMLElement {
       </div>` : ""}
       <div class="stats">
         <div class="stat"><div class="l">EPR</div><div class="v">${stats.epr_pct.toFixed(1)}%</div></div>
-        <div class="stat"><div class="l">J_ref</div><div class="v">$${stats.j_ref.toFixed(2)}</div></div>
-        <div class="stat"><div class="l">J_ach</div><div class="v">$${stats.j_ach.toFixed(2)}</div></div>
-        <div class="stat"><div class="l">J_star</div><div class="v">$${stats.j_star.toFixed(2)}</div></div>
-        <div class="stat"><div class="l">Regret</div><div class="v">$${stats.regret_dollars.toFixed(2)}</div></div>
+        <div class="stat"><div class="l">J_ref</div><div class="v">${money.amount}${stats.j_ref.toFixed(2)}</div></div>
+        <div class="stat"><div class="l">J_ach</div><div class="v">${money.amount}${stats.j_ach.toFixed(2)}</div></div>
+        <div class="stat"><div class="l">J_star</div><div class="v">${money.amount}${stats.j_star.toFixed(2)}</div></div>
+        <div class="stat"><div class="l">Regret</div><div class="v">${money.amount}${stats.regret_dollars.toFixed(2)}</div></div>
       </div>
       <div class="sub" style="margin-bottom:8px;">Charts below show hourly shape only (live solver re-run) -- may not sum exactly to the table totals above.</div>
       <div class="legend">
