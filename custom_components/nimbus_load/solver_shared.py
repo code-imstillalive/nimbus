@@ -1353,7 +1353,8 @@ def live_entity_id(hass, domain: str, unique_id: str, fallback: str) -> str:
         real = entity_registry.async_get(hass).async_get_entity_id(
             domain, DOMAIN, unique_id
         )
-    except Exception:  # noqa: BLE001 -- no registry (tests, the standalone writer)
+    except Exception:  # no registry (tests, the standalone writer)
+        _LOGGER.debug("No entity registry for %s", unique_id, exc_info=True)
         return fallback
     return real if isinstance(real, str) else fallback
 

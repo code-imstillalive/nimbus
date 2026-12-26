@@ -80,6 +80,10 @@ def test_every_solver_setting_starts_inside_its_own_range(monkeypatch):
     # test_a_corrupt_store_reads_as_empty_and_is_rewritten
     store = nm._SharedNumberStore(store=MemoryStore(broken=True))
     assert _run(store.async_read("k")) is None
+    # A write while it can't be read keeps every other saved setting.
+    store.store.data = {"other": {"value": 1.0, "written_at": 5.0}}
+    _run(store.async_write("k", 4.0))
+    assert store.store.data == {"other": {"value": 1.0, "written_at": 5.0}}
     store.store.broken = False
     _run(store.async_write("k", 4.0))
     assert store.store.data["k"]["value"] == 4.0

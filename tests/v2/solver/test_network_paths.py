@@ -331,6 +331,13 @@ def test_a_circuit_naming_an_unknown_load_is_refused_by_name():
         loads=[LoadConfig(name="house", forecast_kw=np.ones(4))],
     )
     assert nearly.grid_export_kw[:2] == pytest.approx([19.0, 19.0], abs=1e-4)
+    # What it is short costs the plan nothing in money (it showed as value left
+    # at the end): bought, sold and what is still in the battery add up.
+    money = 0.5 * float(np.sum(0.30 * nearly.grid_import_kw))
+    money -= 0.5 * float(np.sum(0.02 * nearly.grid_export_kw))
+    money -= 0.12 * float(nearly.battery_soc_kwh[-1])
+    assert nearly.p2p_block_short_kw.sum() > 0.9
+    assert nearly.total_cost == pytest.approx(money, abs=0.6)
     for prices in ([0.3], [20.0], [0.01], [-1.0]):
         for sale in ([0.1], [25.0]):
             excess, short = network.excess_and_short_rates(prices, sale, [0.2])

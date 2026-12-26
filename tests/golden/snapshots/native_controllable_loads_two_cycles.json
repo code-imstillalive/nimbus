@@ -1672,14 +1672,14 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-07T21:00:00+10:00"
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-07T21:30:00+10:00"
@@ -1721,7 +1721,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-08T00:30:00+10:00"
@@ -1784,7 +1784,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-08T05:00:00+10:00"
@@ -1833,7 +1833,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-08T08:30:00+10:00"
@@ -1868,14 +1868,14 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-08T11:00:00+10:00"
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-08T11:30:00+10:00"
@@ -1889,7 +1889,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-08T12:30:00+10:00"
@@ -1917,7 +1917,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-08T14:30:00+10:00"
@@ -1931,14 +1931,14 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-08T15:30:00+10:00"
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-08T16:00:00+10:00"
@@ -1952,14 +1952,14 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-08T17:00:00+10:00"
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-08T17:30:00+10:00"
@@ -1973,7 +1973,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-08T18:30:00+10:00"
@@ -1994,7 +1994,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-08T20:00:00+10:00"
@@ -2008,35 +2008,35 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-08T21:00:00+10:00"
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-08T21:30:00+10:00"
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-08T22:00:00+10:00"
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-08T22:30:00+10:00"
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-08T23:00:00+10:00"
@@ -2106,7 +2106,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-09T04:00:00+10:00"
@@ -2120,7 +2120,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-09T05:00:00+10:00"
@@ -2190,7 +2190,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-09T10:00:00+10:00"
@@ -2246,7 +2246,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-09T14:00:00+10:00"
@@ -2281,7 +2281,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-09T16:30:00+10:00"
@@ -2302,7 +2302,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-09T18:00:00+10:00"
@@ -2323,28 +2323,28 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-09T19:30:00+10:00"
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-09T20:00:00+10:00"
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-09T20:30:00+10:00"
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-09T21:00:00+10:00"
@@ -2372,7 +2372,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-09T23:00:00+10:00"
@@ -2386,7 +2386,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-10T00:00:00+10:00"
@@ -2484,7 +2484,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-10T07:00:00+10:00"
@@ -2533,7 +2533,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-10T10:30:00+10:00"
@@ -2547,7 +2547,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-10T11:30:00+10:00"
@@ -2596,7 +2596,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-10T15:00:00+10:00"
@@ -2610,7 +2610,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-10T16:00:00+10:00"
@@ -2624,7 +2624,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 7.7,
           "soc_pct": 19.25,
           "time": "2026-09-10T17:00:00+10:00"
@@ -2747,7 +2747,7 @@
       "direction_two_way_pairs": 0,
       "discharge_efficiency": 0.9747,
       "efficiency_convention": "round_trip_symmetric_sqrt",
-      "energy_shadow_price_now": 0.3,
+      "energy_shadow_price_now": 0.3001,
       "envelope_export_limit_kw": 15.0,
       "envelope_import_limit_kw": 15.0,
       "equivalent_full_cycles": 0.174,
@@ -2813,7 +2813,7 @@
         "savings_combined": 0.0375,
         "savings_interaction": 0.0019,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 54.21,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -3005,7 +3005,7 @@
         "savings_combined": 0.0375,
         "savings_interaction": 0.0019,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 51.85,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -3069,7 +3069,7 @@
         "savings_combined": 0.0375,
         "savings_interaction": 0.0019,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.2999,
         "soc_pct": 51.07,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -3133,7 +3133,7 @@
         "savings_combined": 0.0375,
         "savings_interaction": 0.0019,
         "savings_pv": 0.0,
-        "shadow_price": 0.3001,
+        "shadow_price": 0.3,
         "soc_pct": 50.28,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -3197,7 +3197,7 @@
         "savings_combined": 0.0375,
         "savings_interaction": 0.0019,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 49.49,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -3517,7 +3517,7 @@
         "savings_combined": 0.0145,
         "savings_interaction": 0.0007,
         "savings_pv": 0.0,
-        "shadow_price": 0.3003,
+        "shadow_price": 0.3004,
         "soc_pct": 48.83,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -3965,7 +3965,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.2999,
         "soc_pct": 44.52,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -4029,7 +4029,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.2999,
+        "shadow_price": 0.3,
         "soc_pct": 43.9,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -4093,7 +4093,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3001,
+        "shadow_price": 0.3,
         "soc_pct": 43.28,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -4157,7 +4157,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.2999,
+        "shadow_price": 0.3001,
         "soc_pct": 42.67,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -4285,7 +4285,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.2999,
         "soc_pct": 41.43,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -4349,7 +4349,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.2999,
+        "shadow_price": 0.3,
         "soc_pct": 40.82,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -4733,7 +4733,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3001,
+        "shadow_price": 0.3,
         "soc_pct": 37.12,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -4797,7 +4797,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 36.5,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -5437,7 +5437,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.2999,
         "soc_pct": 30.34,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -5501,7 +5501,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 29.73,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -5757,7 +5757,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 27.26,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -6013,7 +6013,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.2999,
+        "shadow_price": 0.3,
         "soc_pct": 24.8,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -6077,7 +6077,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3001,
+        "shadow_price": 0.3,
         "soc_pct": 24.18,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -6141,7 +6141,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.2999,
         "soc_pct": 23.56,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -6269,7 +6269,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 22.33,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -6333,7 +6333,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.2999,
         "soc_pct": 21.71,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -6397,7 +6397,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.2999,
+        "shadow_price": 0.3001,
         "soc_pct": 21.1,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -6461,7 +6461,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.2999,
         "soc_pct": 20.48,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -6525,7 +6525,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 19.87,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -6653,7 +6653,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.2999,
         "soc_pct": 19.25,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -6717,7 +6717,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.2999,
+        "shadow_price": 0.3001,
         "soc_pct": 19.25,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -6781,7 +6781,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.2999,
         "soc_pct": 19.25,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -6845,7 +6845,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3001,
+        "shadow_price": 0.3,
         "soc_pct": 19.25,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -6909,7 +6909,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.2999,
+        "shadow_price": 0.3,
         "soc_pct": 19.25,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -6973,7 +6973,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3001,
+        "shadow_price": 0.3,
         "soc_pct": 19.25,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -7101,7 +7101,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.2999,
+        "shadow_price": 0.3,
         "soc_pct": 19.25,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -7165,7 +7165,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3001,
+        "shadow_price": 0.3,
         "soc_pct": 19.25,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -7229,7 +7229,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.2999,
+        "shadow_price": 0.3,
         "soc_pct": 19.25,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -7741,7 +7741,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.2999,
+        "shadow_price": 0.3,
         "soc_pct": 19.25,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -8509,7 +8509,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.2999,
         "soc_pct": 19.25,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -9405,7 +9405,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.2999,
+        "shadow_price": 0.3,
         "soc_pct": 19.25,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -9981,7 +9981,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.2999,
+        "shadow_price": 0.3,
         "soc_pct": 19.25,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -10109,7 +10109,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.2999,
+        "shadow_price": 0.3,
         "soc_pct": 19.25,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -10749,7 +10749,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 19.25,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -11325,7 +11325,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 19.25,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -11901,7 +11901,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 19.25,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -12477,7 +12477,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.2999,
+        "shadow_price": 0.3,
         "soc_pct": 19.25,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -12541,7 +12541,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3001,
+        "shadow_price": 0.3,
         "soc_pct": 19.25,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -12733,7 +12733,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 19.25,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -12797,7 +12797,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.2999,
+        "shadow_price": 0.3,
         "soc_pct": 19.25,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -12861,7 +12861,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.2999,
         "soc_pct": 19.25,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -13309,7 +13309,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.2999,
+        "shadow_price": 0.3,
         "soc_pct": 19.25,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -20078,7 +20078,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 49.0,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -20206,7 +20206,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 47.77,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -20270,7 +20270,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 47.15,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -20334,7 +20334,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 46.54,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -20398,7 +20398,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 45.92,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -20462,7 +20462,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 45.3,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -20526,7 +20526,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 44.69,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -20590,7 +20590,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 44.07,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -20654,7 +20654,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 43.45,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -20718,7 +20718,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 42.84,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -20782,7 +20782,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 42.22,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -20846,7 +20846,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 41.61,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -20910,7 +20910,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 40.99,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -20974,7 +20974,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 40.37,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -21038,7 +21038,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 39.76,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -21102,7 +21102,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 39.14,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -21166,7 +21166,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 38.52,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -21230,7 +21230,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 37.91,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -21294,7 +21294,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 37.29,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -21358,7 +21358,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 36.68,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -21422,7 +21422,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 36.06,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -21486,7 +21486,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 35.44,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -21550,7 +21550,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 34.83,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -21614,7 +21614,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 34.21,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -21678,7 +21678,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 33.59,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -21742,7 +21742,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 32.98,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -21806,7 +21806,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 32.36,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -21870,7 +21870,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 31.75,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -21934,7 +21934,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 31.13,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -21998,7 +21998,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 30.51,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -22062,7 +22062,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 29.9,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -22126,7 +22126,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 29.28,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -22190,7 +22190,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 28.66,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -22254,7 +22254,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 28.05,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -22318,7 +22318,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 27.43,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -22382,7 +22382,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 26.82,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -22446,7 +22446,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 26.2,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -22510,7 +22510,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 25.58,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -22574,7 +22574,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 24.97,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -22638,7 +22638,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 24.35,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -22702,7 +22702,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 23.73,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -22766,7 +22766,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 23.12,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -22830,7 +22830,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 22.5,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -22894,7 +22894,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 21.89,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -23022,7 +23022,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.65,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -23086,7 +23086,7 @@
         "savings_combined": 0.0721,
         "savings_interaction": 0.0036,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -23150,7 +23150,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.2999,
+        "shadow_price": 0.3,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -23214,7 +23214,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -23406,7 +23406,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -23470,7 +23470,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -23534,7 +23534,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -23598,7 +23598,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -23662,7 +23662,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -23726,7 +23726,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -23790,7 +23790,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -23982,7 +23982,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -24046,7 +24046,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -24110,7 +24110,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -24174,7 +24174,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -24238,7 +24238,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -24302,7 +24302,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -24366,7 +24366,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -24558,7 +24558,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -24622,7 +24622,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -24686,7 +24686,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -24750,7 +24750,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -24814,7 +24814,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -24878,7 +24878,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -24942,7 +24942,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -25134,7 +25134,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -25198,7 +25198,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -25262,7 +25262,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -25326,7 +25326,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -25390,7 +25390,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -25454,7 +25454,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -26094,7 +26094,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3,
+        "shadow_price": 0.3001,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -28078,7 +28078,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.2999,
+        "shadow_price": 0.3,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -28654,7 +28654,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.2999,
+        "shadow_price": 0.3,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -29166,7 +29166,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.3001,
+        "shadow_price": 0.3,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -29422,7 +29422,7 @@
         "savings_combined": 0.0,
         "savings_interaction": 0.0,
         "savings_pv": 0.0,
-        "shadow_price": 0.2999,
+        "shadow_price": 0.3,
         "soc_pct": 20.04,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -33304,65 +33304,65 @@
       0.0
      ],
      "discharge_kw": [
-      3.6805166365230635,
-      3.680516636523063,
-      3.680516636523063,
-      3.680516636523063,
-      3.680516636523063,
-      3.6805166365230617,
-      0.6805166365230617,
-      0.6805166365230617,
-      0.5805166365230616,
-      0.5805166365230616,
-      0.5805166365230744,
-      0.48051663652306953,
-      0.48051663652306953,
-      0.48051663652306953,
-      0.48051663652306953,
-      0.480516636523077,
-      0.480516636523077,
-      0.480516636523077,
-      0.4805166365230776,
-      0.4805166365230774,
-      0.4805166365230773,
-      0.4805166365230773,
-      0.4805166365230734,
-      0.4805166365230734,
-      0.4805166365230737,
+      3.680516636523073,
+      3.680516636523073,
+      3.6805166365230373,
+      3.6805166365230653,
+      3.6805166365230653,
+      3.6805166365230755,
+      0.6805166365230754,
+      0.6805166365230754,
+      0.5805166365230753,
+      0.5805166365230753,
+      0.5805166365230724,
+      0.4805166365230722,
+      0.4805166365230722,
+      0.4805166365230722,
+      0.4805166365230722,
+      0.4805166365230722,
+      0.4805166365230722,
+      0.4805166365230722,
+      0.4805166365230722,
+      0.4805166365230722,
+      0.4805166365230722,
+      0.4805166365230722,
+      0.4805166365230722,
+      0.4805166365230722,
+      0.4805166365230722,
+      0.4805166365230722,
+      0.4805166365230722,
+      0.4805166365230722,
+      0.4805166365230722,
+      0.4805166365230722,
+      0.4805166365230722,
+      0.4805166365230731,
+      0.4805166365230731,
+      0.4805166365230731,
+      0.4805166365230731,
+      0.4805166365230731,
+      0.4805166365230731,
+      0.4805166365230731,
+      0.4805166365230731,
+      0.4805166365230731,
+      0.4805166365230731,
+      0.4805166365230731,
+      0.4805166365230731,
+      0.4805166365230731,
+      0.4805166365230731,
+      0.4805166365230731,
+      0.4805166365230731,
+      0.4805166365230731,
+      0.480516636523079,
       0.48051663652307297,
-      0.48051663652307314,
-      0.48051663652307364,
-      0.48051663652307575,
-      0.48051663652307575,
-      0.48051663652307575,
-      0.48051663652307663,
+      0.48051663652307297,
+      0.48051663652307297,
+      0.48051663652307297,
+      0.48051663652307297,
+      0.48051663652307297,
+      0.48051663652307297,
+      0.48051663652307297,
       0.4805166365230731,
-      0.4805166365230731,
-      0.4805166365230731,
-      0.4805166365230746,
-      0.48051663652307197,
-      0.48051663652307197,
-      0.48051663652307197,
-      0.48051663652307197,
-      0.4805166365230722,
-      0.4805166365230722,
-      0.4805166365230722,
-      0.4805166365230722,
-      0.48051663652307186,
-      0.48051663652307186,
-      0.48051663652307186,
-      0.48051663652307186,
-      0.48051663652307186,
-      0.48051663652307186,
-      0.48051663652307186,
-      0.48051663652307186,
-      0.48051663652307186,
-      0.48051663652307186,
-      0.48051663652307186,
-      0.48051663652307186,
-      0.48051663652307186,
-      0.48051663652307186,
-      0.48051663652307186,
+      0.48051663652307297,
       -0.0,
       -0.0,
       -0.0,
@@ -33505,7 +33505,7 @@
       -0.0,
       -0.0,
       0.0,
-      0.6134194394205044
+      0.6134194394204933
      ],
      "name": "home"
     }
@@ -33715,65 +33715,65 @@
     0.0
    ],
    "battery_discharge_kw": [
-    3.6805166365230635,
-    3.680516636523063,
-    3.680516636523063,
-    3.680516636523063,
-    3.680516636523063,
-    3.6805166365230617,
-    0.6805166365230617,
-    0.6805166365230617,
-    0.5805166365230616,
-    0.5805166365230616,
-    0.5805166365230744,
-    0.48051663652306953,
-    0.48051663652306953,
-    0.48051663652306953,
-    0.48051663652306953,
-    0.480516636523077,
-    0.480516636523077,
-    0.480516636523077,
-    0.4805166365230776,
-    0.4805166365230774,
-    0.4805166365230773,
-    0.4805166365230773,
-    0.4805166365230734,
-    0.4805166365230734,
-    0.4805166365230737,
+    3.680516636523073,
+    3.680516636523073,
+    3.6805166365230373,
+    3.6805166365230653,
+    3.6805166365230653,
+    3.6805166365230755,
+    0.6805166365230754,
+    0.6805166365230754,
+    0.5805166365230753,
+    0.5805166365230753,
+    0.5805166365230724,
+    0.4805166365230722,
+    0.4805166365230722,
+    0.4805166365230722,
+    0.4805166365230722,
+    0.4805166365230722,
+    0.4805166365230722,
+    0.4805166365230722,
+    0.4805166365230722,
+    0.4805166365230722,
+    0.4805166365230722,
+    0.4805166365230722,
+    0.4805166365230722,
+    0.4805166365230722,
+    0.4805166365230722,
+    0.4805166365230722,
+    0.4805166365230722,
+    0.4805166365230722,
+    0.4805166365230722,
+    0.4805166365230722,
+    0.4805166365230722,
+    0.4805166365230731,
+    0.4805166365230731,
+    0.4805166365230731,
+    0.4805166365230731,
+    0.4805166365230731,
+    0.4805166365230731,
+    0.4805166365230731,
+    0.4805166365230731,
+    0.4805166365230731,
+    0.4805166365230731,
+    0.4805166365230731,
+    0.4805166365230731,
+    0.4805166365230731,
+    0.4805166365230731,
+    0.4805166365230731,
+    0.4805166365230731,
+    0.4805166365230731,
+    0.480516636523079,
     0.48051663652307297,
-    0.48051663652307314,
-    0.48051663652307364,
-    0.48051663652307575,
-    0.48051663652307575,
-    0.48051663652307575,
-    0.48051663652307663,
+    0.48051663652307297,
+    0.48051663652307297,
+    0.48051663652307297,
+    0.48051663652307297,
+    0.48051663652307297,
+    0.48051663652307297,
+    0.48051663652307297,
     0.4805166365230731,
-    0.4805166365230731,
-    0.4805166365230731,
-    0.4805166365230746,
-    0.48051663652307197,
-    0.48051663652307197,
-    0.48051663652307197,
-    0.48051663652307197,
-    0.4805166365230722,
-    0.4805166365230722,
-    0.4805166365230722,
-    0.4805166365230722,
-    0.48051663652307186,
-    0.48051663652307186,
-    0.48051663652307186,
-    0.48051663652307186,
-    0.48051663652307186,
-    0.48051663652307186,
-    0.48051663652307186,
-    0.48051663652307186,
-    0.48051663652307186,
-    0.48051663652307186,
-    0.48051663652307186,
-    0.48051663652307186,
-    0.48051663652307186,
-    0.48051663652307186,
-    0.48051663652307186,
+    0.48051663652307297,
     0.0,
     0.0,
     0.0,
@@ -33916,7 +33916,7 @@
     0.0,
     0.0,
     0.0,
-    0.6134194394205044
+    0.6134194394204933
    ],
    "battery_name": "home",
    "grid_export_kw": [
@@ -34124,65 +34124,65 @@
     0.0
    ],
    "grid_import_kw": [
-    2.8194833634769365,
-    2.819483363476937,
-    2.819483363476937,
-    2.819483363476937,
-    2.819483363476937,
-    2.8194833634769383,
-    2.8194833634769383,
-    2.8194833634769383,
-    2.8194833634769383,
-    2.8194833634769383,
-    2.8194833634769254,
-    2.8194833634769303,
-    2.8194833634769303,
-    2.8194833634769303,
-    2.8194833634769303,
-    2.8194833634769227,
-    2.8194833634769227,
-    2.8194833634769227,
-    2.8194833634769223,
-    2.8194833634769223,
-    2.8194833634769223,
-    2.8194833634769223,
-    2.8194833634769263,
-    2.8194833634769263,
-    2.8194833634769263,
+    2.819483363476927,
+    2.819483363476927,
+    2.8194833634769627,
+    2.8194833634769347,
+    2.8194833634769347,
+    2.8194833634769245,
+    2.8194833634769245,
+    2.8194833634769245,
+    2.8194833634769245,
+    2.8194833634769245,
+    2.8194833634769276,
+    2.8194833634769276,
+    2.8194833634769276,
+    2.8194833634769276,
+    2.8194833634769276,
+    2.8194833634769276,
+    2.8194833634769276,
+    2.8194833634769276,
+    2.8194833634769276,
+    2.8194833634769276,
+    2.8194833634769276,
+    2.8194833634769276,
+    2.8194833634769276,
+    2.8194833634769276,
+    2.8194833634769276,
+    2.8194833634769276,
+    2.8194833634769276,
+    2.8194833634769276,
+    2.8194833634769276,
+    2.8194833634769276,
+    2.8194833634769276,
     2.8194833634769267,
     2.8194833634769267,
-    2.8194833634769263,
-    2.819483363476924,
-    2.819483363476924,
-    2.819483363476924,
-    2.819483363476923,
     2.8194833634769267,
     2.8194833634769267,
     2.8194833634769267,
-    2.8194833634769254,
-    2.8194833634769276,
-    2.8194833634769276,
-    2.8194833634769276,
-    2.8194833634769276,
-    2.8194833634769276,
-    2.8194833634769276,
-    2.8194833634769276,
-    2.8194833634769276,
-    2.819483363476928,
-    2.819483363476928,
-    2.819483363476928,
-    2.819483363476928,
-    2.819483363476928,
-    2.819483363476928,
-    2.819483363476928,
-    2.819483363476928,
-    2.819483363476928,
-    2.819483363476928,
-    2.819483363476928,
-    2.819483363476928,
-    2.819483363476928,
-    5.8194833634769285,
-    5.8194833634769285,
+    2.8194833634769267,
+    2.8194833634769267,
+    2.8194833634769267,
+    2.8194833634769267,
+    2.8194833634769267,
+    2.8194833634769267,
+    2.8194833634769267,
+    2.8194833634769267,
+    2.8194833634769267,
+    2.8194833634769267,
+    2.8194833634769267,
+    2.8194833634769267,
+    2.819483363476921,
+    2.8194833634769267,
+    2.8194833634769267,
+    2.8194833634769267,
+    2.8194833634769267,
+    2.8194833634769267,
+    2.8194833634769267,
+    2.8194833634769267,
+    2.8194833634769267,
+    5.819483363476927,
+    5.819483363476927,
     3.3,
     3.3,
     3.3,
@@ -34325,7 +34325,7 @@
     3.3,
     3.3,
     3.3,
-    5.686580560579501
+    5.686580560579507
    ],
    "period_hours": [
     0.08333333333333333,
@@ -50677,6 +50677,7 @@
   },
   "store.nimbus_load_golden_hub_entry_load_run_state.json": {
    "golden_deferrable": {
+    "activation_pending": false,
     "activations_today": 1,
     "activations_today_day_key": "2026-09-06",
     "carry_kwh": 0.0,
@@ -53128,7 +53129,7 @@
       "value": 3.0
      }
     ],
-    "plan_marginal_cost": 3.6007,
+    "plan_marginal_cost": 3.601,
     "plan_nominal_kw": null,
     "plan_profit_horizon": null,
     "plan_shadow_price_forecast": [
@@ -53178,7 +53179,7 @@
      },
      {
       "time": "2026-09-06T21:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-06T21:30:00+10:00",
@@ -53186,175 +53187,175 @@
      },
      {
       "time": "2026-09-06T22:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-06T22:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-06T23:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-06T23:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T00:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T00:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T01:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T01:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T02:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T02:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T03:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T03:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T04:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T04:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T05:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T05:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T06:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T06:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T07:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T07:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T08:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T08:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T09:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T09:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T10:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T10:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T11:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T11:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T12:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T12:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T13:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T13:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T14:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T14:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T15:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T15:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T16:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T16:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T17:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T17:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T18:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T18:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T19:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T19:30:00+10:00",
@@ -53362,19 +53363,19 @@
      },
      {
       "time": "2026-09-07T20:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T20:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T21:00:00+10:00",
-      "value": 0.2999
+      "value": 0.3
      },
      {
       "time": "2026-09-07T21:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T22:00:00+10:00",
@@ -53386,31 +53387,31 @@
      },
      {
       "time": "2026-09-07T23:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T23:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T00:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T00:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T01:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T01:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T02:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T02:30:00+10:00",
@@ -53422,31 +53423,31 @@
      },
      {
       "time": "2026-09-08T03:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T04:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T04:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T05:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T05:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T06:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T06:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T07:00:00+10:00",
@@ -53458,31 +53459,31 @@
      },
      {
       "time": "2026-09-08T08:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T08:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T09:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T09:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T10:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T10:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T11:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T11:30:00+10:00",
@@ -53494,27 +53495,27 @@
      },
      {
       "time": "2026-09-08T12:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T13:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T13:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T14:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T14:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T15:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T15:30:00+10:00",
@@ -53554,7 +53555,7 @@
      },
      {
       "time": "2026-09-08T20:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T20:30:00+10:00",
@@ -53678,7 +53679,7 @@
      },
      {
       "time": "2026-09-09T11:30:00+10:00",
-      "value": 0.2999
+      "value": 0.3
      },
      {
       "time": "2026-09-09T12:00:00+10:00",
@@ -53714,7 +53715,7 @@
      },
      {
       "time": "2026-09-09T16:00:00+10:00",
-      "value": 0.2999
+      "value": 0.3
      },
      {
       "time": "2026-09-09T16:30:00+10:00",
@@ -53746,7 +53747,7 @@
      },
      {
       "time": "2026-09-09T20:00:00+10:00",
-      "value": 0.3001
+      "value": 0.3
      },
      {
       "time": "2026-09-09T20:30:00+10:00",
@@ -53762,7 +53763,7 @@
      },
      {
       "time": "2026-09-09T22:00:00+10:00",
-      "value": 0.2999
+      "value": 0.3
      },
      {
       "time": "2026-09-09T22:30:00+10:00",
@@ -54769,6 +54770,7 @@
     "thermal_rates_source": "fallback"
    },
    "golden_sheddable": {
+    "activation_pending": false,
     "activations_today": 1,
     "activations_today_day_key": "2026-09-06",
     "carry_kwh": 0.0,
@@ -56461,7 +56463,7 @@
      },
      {
       "time": "2026-09-06T21:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-06T21:30:00+10:00",
@@ -56469,175 +56471,175 @@
      },
      {
       "time": "2026-09-06T22:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-06T22:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-06T23:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-06T23:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T00:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T00:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T01:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T01:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T02:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T02:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T03:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T03:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T04:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T04:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T05:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T05:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T06:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T06:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T07:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T07:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T08:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T08:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T09:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T09:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T10:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T10:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T11:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T11:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T12:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T12:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T13:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T13:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T14:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T14:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T15:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T15:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T16:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T16:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T17:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T17:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T18:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T18:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T19:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T19:30:00+10:00",
@@ -56645,19 +56647,19 @@
      },
      {
       "time": "2026-09-07T20:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T20:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T21:00:00+10:00",
-      "value": 0.2999
+      "value": 0.3
      },
      {
       "time": "2026-09-07T21:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T22:00:00+10:00",
@@ -56669,31 +56671,31 @@
      },
      {
       "time": "2026-09-07T23:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-07T23:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T00:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T00:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T01:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T01:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T02:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T02:30:00+10:00",
@@ -56705,31 +56707,31 @@
      },
      {
       "time": "2026-09-08T03:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T04:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T04:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T05:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T05:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T06:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T06:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T07:00:00+10:00",
@@ -56741,31 +56743,31 @@
      },
      {
       "time": "2026-09-08T08:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T08:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T09:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T09:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T10:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T10:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T11:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T11:30:00+10:00",
@@ -56777,27 +56779,27 @@
      },
      {
       "time": "2026-09-08T12:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T13:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T13:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T14:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T14:30:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T15:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T15:30:00+10:00",
@@ -56837,7 +56839,7 @@
      },
      {
       "time": "2026-09-08T20:00:00+10:00",
-      "value": 0.3
+      "value": 0.3001
      },
      {
       "time": "2026-09-08T20:30:00+10:00",
@@ -56961,7 +56963,7 @@
      },
      {
       "time": "2026-09-09T11:30:00+10:00",
-      "value": 0.2999
+      "value": 0.3
      },
      {
       "time": "2026-09-09T12:00:00+10:00",
@@ -56997,7 +56999,7 @@
      },
      {
       "time": "2026-09-09T16:00:00+10:00",
-      "value": 0.2999
+      "value": 0.3
      },
      {
       "time": "2026-09-09T16:30:00+10:00",
@@ -57029,7 +57031,7 @@
      },
      {
       "time": "2026-09-09T20:00:00+10:00",
-      "value": 0.3001
+      "value": 0.3
      },
      {
       "time": "2026-09-09T20:30:00+10:00",
@@ -57045,7 +57047,7 @@
      },
      {
       "time": "2026-09-09T22:00:00+10:00",
-      "value": 0.2999
+      "value": 0.3
      },
      {
       "time": "2026-09-09T22:30:00+10:00",
