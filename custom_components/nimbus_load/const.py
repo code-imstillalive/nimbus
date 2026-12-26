@@ -2014,6 +2014,12 @@ CONF_SWITCHBOARD_BATTERY_DISCHARGE_DAILY_SENSOR: Final = (
 CONF_BATTERY_LEARNING_ENABLED: Final = "battery_learning_enabled"
 DEFAULT_BATTERY_LEARNING_ENABLED: Final = True
 
+# Whether a load's forecast follows the temperature ahead, by what the load's
+# own history shows it uses for cooling and heating (ml/weather_load.py):
+# switch.nimbus_load_weather_enabled.
+CONF_LOAD_WEATHER_ENABLED: Final = "load_weather_enabled"
+DEFAULT_LOAD_WEATHER_ENABLED: Final = True
+
 # nimbus issue #485 (Mark Purcell, Loads spec 9/10): household modes.
 #
 # "Specific modes of operation for the electric household." Away for a

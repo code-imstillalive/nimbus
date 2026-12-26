@@ -2802,6 +2802,10 @@ SETTINGS: dict[str, tuple[str, str]] = {
         "Learns what 1 % of the battery really gives, and shows it under Performance.",
         "On by default. No plan uses it.",
     ),
+    "load_weather_enabled": (
+        "Load forecasts follow the temperature: cooling on hot days, heating on cold nights, learned from each load.",
+        "On by default. A load it doesn't help keeps its forecast as it is.",
+    ),
     "solver_offer_curve_enabled": (
         "Publishes how the plan's grid use responds to price.",
         "7 extra re-solves per direction, every cycle.",

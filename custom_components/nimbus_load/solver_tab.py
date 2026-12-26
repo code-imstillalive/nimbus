@@ -268,6 +268,7 @@ _FEATURES: _Card = (
         ("solver_calibrated_objective_enabled", "Calibrated objective"),
         ("solver_nowcast_measurement_enabled", "Nowcast measurement"),
         ("battery_learning_enabled", "Battery learning"),
+        ("load_weather_enabled", "Load follows weather"),
         ("solver_offer_curve_enabled", "Offer curve"),
         ("solver_flex_signals_enabled", "Flex signals (slower)"),
         ("solver_score_controllable_loads_enabled", "Score controllable loads"),
@@ -284,6 +285,10 @@ _FEATURES: _Card = (
         (
             "section",
             "Battery learning: shows what 1 % of the battery really gives; the plan doesn't use it.",
+        ),
+        (
+            "section",
+            "Load follows weather: more on hot days and cold nights, by what each load has shown.",
         ),
         ("section", "Offer curve: publishes how the plan responds to price."),
         (
@@ -842,10 +847,10 @@ _BASIC_ROW_SIZE = {"rows": 16}
 # the test box in the household's Chrome (cards 458 px wide): More settings
 # 552-583 px, so one height of 10 rows (632 px); Advanced settings 1,080-
 # 1,313 px (Reserve and price spikes the tallest; Costs and stability about
-# 1,275 with Hold minimum saving); 22 rows (1,400 px) since the settings added
-# in 0.144.0 and 0.146.0.
+# 1,275 with Hold minimum saving); 24 rows (1,528 px) since the settings added
+# in 0.144.0, 0.146.0 and 0.147.0.
 _MORE_ROW_SIZE = {"rows": 10}
-_ADVANCED_ROW_SIZE = {"rows": 22}
+_ADVANCED_ROW_SIZE = {"rows": 24}
 # Money row: tallest card ("Battery, now") measured 474 px at 2 columns; 8 rows = 504 px.
 _MONEY_ROW_SIZE = {"rows": 8}
 _ADVANCED_ROW = (_COSTS, _FEATURES, _SCORING, _RESERVE)
