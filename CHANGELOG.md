@@ -17,7 +17,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
   - Measured by replaying one real house (kWh used 17:00-06:00, forecast at 17:00, 31 warm nights, average miss): 3.4 to 2.7 with every circuit forecast, 3.6 to 3.0 from one whole-house meter. No change over 27 milder nights (1.9). With fixed export blocks it earned no more: the forecast is truer, not the evening richer. A real winter and a second real house are not proven yet.
   - **Load Forecast Follows Weather** (`switch.nimbus_load_weather_enabled`, new, on by default) switches it off for every load. On the Solver tab's Features card, which is two rows taller.
   - What was learned is on each forecast sensor, under `pattern`, `weather`.
-- Install shapes (#2394): every install whose hub has a Temperature sensor (°C or °F) and about nine days of history. Without one, forecasts are exactly as before. Mark Purcell's and the tester's installs: unseen live.
+- Install shapes (#2394): every install whose hub has a Temperature sensor (°C or °F) and about nine days of history; beyond the days the recorder keeps, it learns from Home Assistant's hourly statistics. Without one, forecasts are exactly as before. Mark Purcell's and the tester's installs: unseen live.
 - Internal: tests 1020 -> 1020 (named parts in existing tests).
 
 ## [0.146.1] - 2026-12-26
