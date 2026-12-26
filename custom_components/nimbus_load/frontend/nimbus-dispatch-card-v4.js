@@ -1566,14 +1566,16 @@ class NimbusDispatchCardV4 extends HTMLElement {
           '<span><span class="dot" style="background:#ffffff"></span>Actual (measured, last 18h)</span>' +
           '<span><span class="dot" style="background:#ffb340"></span>Planned SoC %</span>' +
           '<span><span class="dot" style="background:#ff4d8d"></span>Now</span>' +
-          '<span><span class="dot" style="background:#ffd54f"></span>P2P active</span>' +
+          (this._noP2p ? '' : '<span><span class="dot" style="background:#ffd54f"></span>P2P active</span>') +
         '</div>' +
       '</div>' + // .chart-col
       '<div class="table-col">' +
         '<div class="section-label" style="margin-top:0;">Forecast Intervals -- now until midnight (' + FT_ROWS + ' periods shown)</div>' +
         '<div class="ftable-note">' +
           '<span class="source-bar" style="display:inline-flex; vertical-align:middle; width:28px;"><span class="seg seg-a" style="width:60%"></span><span class="seg seg-b" style="width:40%"></span></span> Source = Solar (orange) / Grid (blue) share &middot; ' +
-          'Buy&cent; = raw commodity price &middot; Fees&cent; = network TOU/certificates on top &middot; Cons&cent; = how far price consolidation moved Buy&cent; (violet, blank when it did not) &middot; P2P&cent; = real total P2P rate (Sell&cent; + bonus, gold when active, 0 otherwise) &middot; &#9889; = period counts toward tonight\'s matched P2P volume' +
+          ('Buy&cent; = raw commodity price &middot; Fees&cent; = network TOU/certificates on top &middot; Cons&cent; = how far price consolidation moved Buy&cent; (violet, blank when it did not)' +
+            (this._noP2p ? '' : ' &middot; P2P&cent; = real total P2P rate (Sell&cent; + bonus, gold when active, 0 otherwise) &middot; &#9889; = period counts toward tonight\'s matched P2P volume')
+          ).replace(/&cent;/g, money.centSign === '\u00a2' ? '&cent;' : ' ' + money.centSign) +
         '</div>' +
         this._batteryChips(fcEnt) +
         '<div class="ftable-wrap"><table class="ftable' + (this._noP2p ? ' no-p2p' : '') + '">' +

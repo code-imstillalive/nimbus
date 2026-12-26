@@ -99,6 +99,8 @@ def test_renamed_and_pathless_tabs_are_the_households_own():
 
     # test_the_control_panel_hides_p2p_abroad_unless_used (nimbus #2872)
     text = (CARD.parent / "nimbus-dispatch-card-v4.js").read_text(encoding="utf-8")
+    assert "(this._noP2p ? '' : '<span><span class=\"dot\"" in text  # the legend
+    assert "(this._noP2p ? '' : ' &middot; P2P&cent;" in text  # the table's note
     start = text.index("function nimbusDispatchNoP2p(")
     body = text[start : text.index("\n}\n", start) + 3]
     plan = "{attributes: {forecast: [{p2p_rate: %s, bonus_price: 0}]}}"
