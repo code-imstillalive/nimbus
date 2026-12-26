@@ -8,6 +8,25 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.149.0] - 2026-12-27
+
+**Who is home is in the load forecast, and a full review of the code: what it found is fixed.**
+
+- **Household members (new).** Add the people who live or stay with you: a name, their usual nights, and if you like what says they are home (a phone, a calendar, a schedule, a helper). Nobody has to be a Home Assistant user. Nimbus learns what each one adds to each load and forecasts it for the hours they are expected. Each has a **Home** switch (`switch.nimbus_<name>_home`) that follows their usual nights and can be tapped. It needs 3 nights home and 3 away.
+  - Measured by replaying one real house (31 nights, energy used 17:00-06:00, forecast at 17:00, average miss): 3.0 to 2.3-2.4 kWh. One house and one summer, and the nights someone was home were taken from the nights the air conditioner in their room ran, not from anyone's word. A second house and a winter are not proven.
+- **Blocks.** A P2P block bigger than the inverter can carry over the house now shows how far short it is; it was planned as delivered. A block may run over midnight, up to 12 hours; it was dropped without a word. A block that starts or ends off the half hour carries its own energy.
+- **A battery under its minimum** is charged back at the cheapest time within a day, not at once at any price.
+- **Selling.** Battery Sell Margin also counts what the battery covers in the house so that more solar can be sold.
+- **Battery dispatch blueprint: import it again.** With *keep a P2P block going when the plan is out of date* on, it sent the block's rate plus the house through every block and never looked at the plan, so a price-spike sale or a charge planned inside a block was not carried out. It follows the plan now and falls back to the block only when there is no usable plan. A mode held for its minimum time no longer runs at the power of the opposite plan. A change of plan while the battery holds is followed, and a manual charge follows a change in the allowed power at once. The allowed charge stands for 2 minutes when a meter drops out.
+- **Switched loads.** The cap on switch-ons a day also counts the ones it had held back. A blank setting stays blank (*unknown*) instead of getting a default; loads set up before keep their values. The latest edit wins, wherever it is made. Renaming a load or a car keeps its settings.
+- **Start-up and files.** The first plan waits until every setting is restored. Backups no longer fail because a Nimbus file was replaced meanwhile. Two settings saved together are both kept, and a settings file that can't be read for a moment is not overwritten. A leftover planning lock clears itself. Deleting Nimbus removes its files.
+- **Forecasts.** A car that has gone to sleep is off, not charging at its last power. How long a load has been running counts to now.
+- **Clock changes.** The plan's hours and the night's record are right when summer time starts or ends.
+- **Cards.** Power Flow, Topology and Dispatch follow the grid meter's sign setting. "Value left at end" no longer includes the cost of a short block.
+- Price Spike Discharge Rate goes to 1000 kW.
+- Install shapes (#2394): household members: any install, once one is added (the *+ Add household member* button on the integration page); without one, forecasts are exactly as before. The block, minimum-level, sell-margin and daily-cap changes: installs with a P2P block, a battery that slips under its minimum, a sell margin, or a capped switched load. The grid meter's sign on the cards: installs that set *positive is export*. The backup fix: every install. Seen live on the test box; Mark Purcell's and the tester's installs: unseen live.
+- Internal: tests 1020 -> 1020 (named parts in existing tests).
+
 ## [0.148.0] - 2026-12-26
 
 **A big load that is running is in the plan.**
@@ -20,6 +39,12 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
   - A car set up as a Battery Participant is planned on its own, as before.
 - Install shapes (#2394): every install with a load forecast. Seen live on the test box; Mark Purcell's and the tester's installs: unseen live.
 - Internal: tests 1020 -> 1020 (named parts in existing tests).
+
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at 6a8cbda0** (`release/0.148.0`; installed untagged from the release PR's branch, whose `custom_components/` is identical, and restarted at about 12:17 AEST, 26 Dec; read through 12:29).
+  - 127 of the 131 Nimbus entities carrying a version read 0.148.0; the other four are the daily reports. Plan `optimal`, all 149 settings unchanged, no Nimbus ERROR line and no Nimbus repair.
+  - **A real car charge, on the build just before this one (same forecast code):** the charger stopped at 12:04:30, and at 12:09 the house forecast came down from 12.8 to the 7.4 kW the house was using, and the charger's from 6.7 to 0.
+  - Not exercised on devhub: a load marked part of the house (none is on the test box), a heat pump, a load Nimbus switches itself. Covered by the tests and by replaying recorded charges.
+- Consumer check: no new setting, entity or card. Load forecasts, and the plans made from them, change while a big load runs and when it stops.
 
 ## [0.147.0] - 2026-12-26
 

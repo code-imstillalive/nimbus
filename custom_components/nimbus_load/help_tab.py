@@ -225,6 +225,31 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.149.0",
+        "27 Dec 2026",
+        (
+            (
+                "Household members: add who lives or stays with you (+ Add "
+                "household member on the integration page). Nimbus learns what "
+                "each one uses and forecasts it for the nights they are home. "
+                "Each has a Home switch."
+            ),
+            (
+                "Using the battery dispatch blueprint? Import it again: it "
+                "follows the plan inside P2P blocks too, where it sent the "
+                "block's rate whatever the plan said."
+            ),
+            (
+                "A P2P block may run over midnight, up to 12 hours, and one "
+                "bigger than the inverter can carry shows what is short."
+            ),
+            (
+                "A battery under its minimum is charged back at the cheapest "
+                "time within a day, not at once at any price."
+            ),
+        ),
+    ),
+    (
         "0.148.0",
         "26 Dec 2026",
         (
