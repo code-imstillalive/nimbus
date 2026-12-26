@@ -24,6 +24,11 @@
       "device_setup_mode": {
         "default": "mdi:file-tree"
       }
+    },
+    "switch": {
+      "household_member_home": {
+        "default": "mdi:account-check"
+      }
     }
   },
   "services": {

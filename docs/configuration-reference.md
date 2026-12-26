@@ -213,6 +213,29 @@ its own target — same engine as a Load, different intent.
 These three exist purely as wiring metadata for the topology dashboard
 card — none of them are forecast targets.
 
+**Household member** — someone who lives here, comes and goes, or stays as a
+guest. They need not be a Home Assistant user. Nimbus learns what each load uses
+more of when they are home, at night, by day, in the afternoon and in the
+evening, with the temperature allowed for, and forecasts it on the nights they
+are expected. You get a switch, `switch.nimbus_<name>_home`: tap it when they
+come or go. It learns once it knows at least 3 nights with them home and 3
+without, and only where the difference is clear; a load they don't touch is left
+as it was. What was learned is on each forecast sensor, under `pattern`,
+`members` (kW).
+
+| Field | Purpose |
+|---|---|
+| Name | For example "Alex", or just "Guests". |
+| Nights they usually stay (optional) | The switch follows these nights by itself. A tap overrides them until their usual nights next change over; without usual nights a tap stands until the next one. |
+| Something in their room that shows they were here (optional) | Their air conditioner, a light or a TV. Used only to look back: a night it was on for an hour or more counts as a night they were home, so Nimbus can learn from the history you already have. |
+| What says they are home (optional) | Their phone, a calendar, a schedule or a helper that is on while they are here. The switch then follows it. |
+
+A stay is counted by the night, from 16:00 to 16:00. What the switch says at
+04:00 settles the night, so leaving in the morning doesn't undo it: a tap from
+then on is about the coming night. While a phone or calendar says they aren't
+home yet, Nimbus goes by their usual nights, or by last night, until 22:00.
+Their usual nights before you added them teach it nothing; the room does.
+
 **Power Source** — one real hardware unit (inverter, hybrid battery/inverter,
 or battery-only unit):
 

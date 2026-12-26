@@ -34,6 +34,7 @@ PLATFORM_OF_FILE = {
     "number.py": "number",
     "select.py": "select",
     "switch.py": "switch",
+    "member_switch.py": "switch",
     "time.py": "time",
     "weather.py": "weather",
     "sensor.py": "sensor",

@@ -36,6 +36,7 @@ from .const import (
     SUBENTRY_TYPE_BATTERY_PARTICIPANT,
     SUBENTRY_TYPE_BATTERY_TOWER,
     SUBENTRY_TYPE_CONTROLLABLE_LOAD,
+    SUBENTRY_TYPE_HOUSEHOLD_MEMBER,
     SUBENTRY_TYPE_LOAD,
     SUBENTRY_TYPE_POWER_SOURCE,
     SUBENTRY_TYPE_PV_STRING,
@@ -47,6 +48,9 @@ from .flows.battery_participant_subentry import (
 from .flows.battery_tower_subentry import NimbusBatteryTowerSubentryFlowHandler
 from .flows.controllable_load_subentry import (
     NimbusControllableLoadSubentryFlowHandler,
+)
+from .flows.household_member_subentry import (
+    NimbusHouseholdMemberSubentryFlowHandler,
 )
 from .flows.hub_options import NimbusHubOptionsFlow
 from .flows.load_subentry import NimbusLoadSubentryFlowHandler
@@ -315,6 +319,7 @@ class NimbusConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]  # 
             SUBENTRY_TYPE_BATTERY_TOWER: NimbusBatteryTowerSubentryFlowHandler,
             SUBENTRY_TYPE_CONTROLLABLE_LOAD: NimbusControllableLoadSubentryFlowHandler,
             SUBENTRY_TYPE_BATTERY_PARTICIPANT: NimbusBatteryParticipantSubentryFlowHandler,
+            SUBENTRY_TYPE_HOUSEHOLD_MEMBER: NimbusHouseholdMemberSubentryFlowHandler,
         }
 
     @staticmethod
