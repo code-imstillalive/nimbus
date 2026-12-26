@@ -495,6 +495,15 @@ def _the_nightly_record_from_plan_to_store():
             assert round(sum(h["cars_outside"] for h in hours), 3) == -14.0
             left = sum(nr.ledger.remainder_of(h) for h in hours)
             assert abs(left) < 0.01
+        # One car, two chargers: what the one inside the meter took is in the
+        # house's reading already.
+        meters(car_kw=7.0)
+        power["sensor.wallbox"] = dict(power["sensor.car"])
+        car.data[nr.CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SENSOR] = "sensor.wallbox"
+        hours, _levels, _d = _run(nr._async_readings(hass, entry, start, end))
+        assert round(sum(h["cars_outside"] for h in hours), 3) == 0.0
+        del car.data[nr.CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SENSOR]
+        meters(car_kw=-7.0)
         # Charging somewhere else is no part of this night.
         away = [(start, True), (start + timedelta(hours=9), False)]
 

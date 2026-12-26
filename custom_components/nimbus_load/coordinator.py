@@ -45,6 +45,7 @@ from . import car_home, device_observation, forecast_hold, temp_forecast_store
 from .anomaly import ResidualDriftStatus, detect_residual_drift, residual_drift_status
 from .const import (
     CONF_BATTERY_PARTICIPANT_CHARGER_METERING,
+    CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SENSOR,
     CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE,
     CONF_BATTERY_PARTICIPANT_POWER_SENSOR,
     CONF_BATTERY_SENSOR,
@@ -90,6 +91,7 @@ from .const import (
     LAG_LONG_STEPS,
     MIN_FORECAST_HORIZON_HOURS,
     MIN_TRAINING_POINTS,
+    PARTICIPANT_CHARGER_METERING_INSIDE,
     PARTICIPANT_CHARGER_METERING_OUTSIDE,
     RESAMPLE_MINUTES,
     SIGNAL_ROLE_HUMIDITY,
@@ -618,6 +620,12 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 continue
             sensor = sub.data.get(CONF_BATTERY_PARTICIPANT_POWER_SENSOR)
             metering = sub.data.get(CONF_BATTERY_PARTICIPANT_CHARGER_METERING)
+            charger = sub.data.get(CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SENSOR)
+            if charger:
+                # The charger's own reading, once however many cars share it.
+                sensor, metering = charger, PARTICIPANT_CHARGER_METERING_INSIDE
+                if any(charger == taken for taken, _p, _m in out):
+                    continue
             if (
                 not sensor
                 or sensor == self._load_sensor
@@ -629,7 +637,8 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 warn_ignored_once(sensor, unit, "battery participant power")
                 continue
             positive = bool(
-                sub.data.get(CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE)
+                charger
+                or sub.data.get(CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE)
             )
             out.append((sensor, positive, metering))
         return out

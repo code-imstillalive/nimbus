@@ -510,6 +510,13 @@ CONF_BATTERY_PARTICIPANT_CHARGER_METERING: Final = (
 PARTICIPANT_CHARGER_METERING_AUTO: Final = "auto"
 PARTICIPANT_CHARGER_METERING_INSIDE: Final = "inside"
 PARTICIPANT_CHARGER_METERING_OUTSIDE: Final = "outside"
+# nimbus-issues #43 (Mark Purcell): one car, two chargers, one inside the
+# whole-house meter and one outside it. The power sensor of the one inside:
+# what it reads comes off the meter, whatever the car's own sensor and the
+# setting above say.
+CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SENSOR: Final = (
+    "battery_participant_metered_charger_sensor"
+)
 
 # #563 item 3 (2026-09-08): the shared-charger power constraint, the
 # other half deferred out of #566. An optional free-text group name --

@@ -47,6 +47,7 @@ from ..const import (
     CONF_BATTERY_PARTICIPANT_MAX_CHARGE_KW,
     CONF_BATTERY_PARTICIPANT_MAX_DISCHARGE_KW,
     CONF_BATTERY_PARTICIPANT_MAX_SOC_PERCENT,
+    CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SENSOR,
     CONF_BATTERY_PARTICIPANT_MIN_SOC_PERCENT,
     CONF_BATTERY_PARTICIPANT_MUST_HAVE_SOC_BY_DEPARTURE_PERCENT,
     CONF_BATTERY_PARTICIPANT_NAME,
@@ -422,6 +423,14 @@ def _schema(defaults: dict[str, Any], currency: str | None = None) -> vol.Schema
                 ],
                 translation_key=CONF_BATTERY_PARTICIPANT_CHARGER_METERING,
             )
+        ),
+    )
+    _optional_field(
+        schema_dict,
+        CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SENSOR,
+        defaults.get(CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SENSOR),
+        selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="sensor", device_class="power")
         ),
     )
     # #563 item 3: the shared-charger power constraint -- a free-text

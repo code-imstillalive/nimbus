@@ -28,6 +28,7 @@ from . import car_home, night_range
 from . import energy_ledger as ledger
 from .const import (
     CONF_BATTERY_PARTICIPANT_CHARGER_METERING,
+    CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SENSOR,
     CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE,
     CONF_BATTERY_PARTICIPANT_POWER_SENSOR,
     CONF_GRID_SENSOR,
@@ -288,6 +289,9 @@ def _participants(entry: Any) -> tuple[list, list]:
             continue
         sensor = sub.data.get(CONF_BATTERY_PARTICIPANT_POWER_SENSOR)
         where = sub.data.get(CONF_BATTERY_PARTICIPANT_CHARGER_METERING)
+        if sensor and sub.data.get(CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SENSOR):
+            # What its charger inside the meter took comes off (_chargers).
+            where = PARTICIPANT_CHARGER_METERING_OUTSIDE
         if not sensor or where == PARTICIPANT_CHARGER_METERING_INSIDE:
             continue
         row = (
@@ -299,6 +303,15 @@ def _participants(entry: Any) -> tuple[list, list]:
             row
         )
     return outside, unsaid
+
+
+def _chargers(cars: list) -> set[str]:
+    """The chargers inside the meter that `cars` name, each once."""
+    return {
+        c
+        for _s, _p, data in cars
+        if (c := data.get(CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SENSOR))
+    }
 
 
 async def _async_statistics(
@@ -355,7 +368,7 @@ async def _async_readings(
     level = sensor(CONF_SOLVER_BATTERY_SOC_SENSOR)
     outside, unsaid = _participants(entry)
     ids = {s for s in (house, solar, battery, grid, level) if s}
-    ids |= {s for s, _positive, _data in outside + unsaid}
+    ids |= {s for s, _positive, _data in outside + unsaid} | _chargers(outside)
     home = {
         s: await car_home.async_spans(hass, data, start, end)
         for s, _positive, data in outside + unsaid
@@ -392,6 +405,8 @@ async def _async_readings(
             ]
             kwh = sum(v for v, h in zip(got, here, strict=True) if h) / len(got)
             total += kwh if positive else -kwh
+        for key in _chargers(cars):
+            total -= split(key, hour, True)[0] or 0.0
         return total
 
     battery_charge_positive = bool(

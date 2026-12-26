@@ -216,6 +216,13 @@ def _the_cars_charging_is_not_learned_as_house_load(tmp_path, monkeypatch):
     where["is"] = "home"
     assert morning("home", **away)[0] < 1.0
 
+    # One car, two chargers: the one inside the meter is named, and its
+    # reading comes off, not the car's (which says it is somewhere else).
+    named = {const.CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SENSOR: car}
+    where["is"] = "not_home"
+    twin = {**away, const.CONF_BATTERY_PARTICIPANT_POWER_SENSOR: "sensor.car_itself"}
+    assert morning("two_chargers", **twin, **named)[0] < 1.0
+
     # The rule on its own: one point wherever either sensor changed.
     t = [NOW + timedelta(minutes=m) for m in range(8)]
     nan = float("nan")
