@@ -2074,6 +2074,9 @@
       },
       "solver_stochastic_dispatch": {
         "name": "Stochastic Dispatch"
+      },
+      "household_member_home": {
+        "name": "Home"
       }
     },
     "time": {
