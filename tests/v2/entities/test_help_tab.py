@@ -23,7 +23,7 @@ def _text() -> str:
 
 
 def _solver_rows() -> list[str]:
-    return [k for _block, _card, keys in help_tab._settings_by_card() for k in keys]
+    return [k for *_card, keys in help_tab._settings_by_card() for k, _hide in keys]
 
 
 def test_the_start_here_steps_cover_every_tab_with_a_live_tick():

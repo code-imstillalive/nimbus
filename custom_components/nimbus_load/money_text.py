@@ -9,6 +9,7 @@ Assistant's currency code.
 from __future__ import annotations
 
 import re
+from typing import Any
 
 #: code -> (sign before an amount, name of its hundredth). A currency not listed
 #: is shown by its code, and its hundredth as `¢`.
@@ -66,6 +67,15 @@ _DOLLARS = frozenset(
 _MAJOR = re.compile(r"(?<!_forecast)\$(?!\{@)(?!23\.20|5,000/MWh|5/kWh\. )")
 _MINOR = re.compile(r"¢|\bc(?=/kWh)")
 _WORD = re.compile(r"\bdollars\b")
+
+
+def placeholders(hass: Any) -> dict[str, str]:
+    """`{money}` and `{cent}` in the setup forms' texts (strings.json)."""
+    currency = getattr(getattr(hass, "config", None), "currency", None)
+    return {
+        "money": localise("$/", currency).removesuffix("/"),
+        "cent": localise("c/kWh", currency).removesuffix("/kWh"),
+    }
 
 
 def localise(text: str, currency: str | None) -> str:

@@ -143,6 +143,7 @@ from ..const import (
     TRAINING_SOURCE_CHOICES,
 )
 from ..energy_prefs import energy_sources
+from ..money_text import placeholders as money_placeholders
 from ..power_input_check import energy_unit_field_errors
 from ..price_input_check import (
     PRICE_FIELDS,
@@ -1987,6 +1988,7 @@ class NimbusHubOptionsFlow(
         return self.async_show_form(
             step_id="solver_grid",
             errors=errors,
+            description_placeholders=money_placeholders(self.hass),
             # nimbus #1067/#448: the price sources stay visible (household,
             # 20 Oct 2026: sources 1-4); the event-test and envelope fields
             # collapse. Nothing removed.
@@ -2087,6 +2089,7 @@ class NimbusHubOptionsFlow(
         return self.async_show_form(
             step_id="solver_sources",
             errors=errors,
+            description_placeholders=money_placeholders(self.hass),
             # nimbus #1067/#448: 2 required sources stay visible, the 14
             # optional ones collapse behind "Advanced". #1067 names this step
             # as the one with the most fields and "the highest chance of being

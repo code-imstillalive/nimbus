@@ -244,6 +244,31 @@ def test_the_sliders_are_sliders():
     krona = written("SEK", solver_tab.template)
     assert "earns kr {{" in krona and "Net kr |" in krona and "öre/kWh" in krona
 
+    # test_help_leaves_out_what_the_solver_tab_leaves_out (nimbus #2872)
+    def abroad(key):
+        return "yes" if key.startswith("hide:") else _lookup_all(key)
+
+    def help_words(lookup):
+        view = solver_tab.resolve(help_tab.template(), lookup)
+        return json.dumps(view, ensure_ascii=False)
+
+    here, there = help_words(_lookup_all), help_words(abroad)
+    assert "⟦" not in here and "⟦" not in there
+    for gone in (
+        "solver_p2p_block_1_rate_kw",
+        "solver_p5min_false_spike_threshold_mwh",
+        "**P2P block**",
+        "**7. P2P",
+        "False spikes.",
+        "transmission node (TNI)",
+    ):
+        assert gone in here and gone not in there, gone
+    assert "solver_charge_cost" in there and "**Charge By**" in there
+    # The forms' texts take the currency from their placeholders, never `$`.
+    forms = (Path(solver_tab.__file__).parent / "strings.json").read_text("utf-8")
+    assert "$/kWh" not in forms.replace("$23.20/kWh", "")
+    assert "{money}" not in here and "{cent}" not in here
+
     # test_every_settings_card_fits_its_box (household, 26 Dec 2026: two rows
     # added to Features left scrollbars). The estimate reads up to 9 % under
     # what their Chrome measured, so a card needs that much room.

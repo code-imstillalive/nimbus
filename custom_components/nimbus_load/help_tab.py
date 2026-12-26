@@ -26,9 +26,10 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from . import solver_tab
+    from . import solver_tab, used_here
 except ImportError:  # pragma: no cover - loaded as a top-level module in tests
     import solver_tab  # type: ignore[no-redef]
+    import used_here  # type: ignore[no-redef]
 
 ISSUES_URL = "https://github.com/code-imstillalive/nimbus/issues"
 NEW_ISSUE_URL = f"{ISSUES_URL}/new"
@@ -119,13 +120,16 @@ _START_HERE = (
     + _TICK % "stoch.get('solar_band') == 'calibrated'"
     + " | **6. Solar band calibrated** | Stochastic | Nothing to do: needs "
     "some days of solar history; until then it says why it is waiting. |\n"
-    + "| "
-    + _TICK % "states('number.nimbus_solver_p2p_export_bias_kw') | float(0) > 0"
-    + " | **7. P2P: check what reaches the meter** (if you sell P2P) | Solver | "
-    "While a block sells, compare the grid meter with the block amount. If the "
-    "meter reads short (e.g. 13.6 kW for a 14 kW block), set **Solver tab → P2P "
-    "→ Export bias** to the gap (e.g. 0.4 kW); the battery dispatch blueprint "
-    "adds it while selling. 0 = off. |\n"
+    + solver_tab.only_for(
+        "p2p",
+        "| "
+        + _TICK % "states('number.nimbus_solver_p2p_export_bias_kw') | float(0) > 0"
+        + " | **7. P2P: check what reaches the meter** (if you sell P2P) | Solver | "
+        "While a block sells, compare the grid meter with the block amount. If the "
+        "meter reads short (e.g. 13.6 kW for a 14 kW block), set **Solver tab → P2P "
+        "→ Export bias** to the gap (e.g. 0.4 kW); the battery dispatch blueprint "
+        "adds it while selling. 0 = off. |\n",
+    )
     + "\n{% if plan %}Nimbus {{ plan.attributes.get('nimbus_version') }} · "
     "plan {{ plan.attributes.get('status') }}{% endif %}"
 )
@@ -2399,13 +2403,15 @@ def features_markdown() -> str:
     """Every feature, collapsible, with its picture where there is one."""
     parts = ["**Every feature, explained**\n"]
     for title, body, images in FEATURES:
-        parts.append(f"<details><summary><b>{title}</b></summary>\n")
-        parts.append(body)
+        text = [f"<details><summary><b>{title}</b></summary>\n", body]
         for image in feature_images(images):
-            parts.append(
+            text.append(
                 f'\n<img src="{IMAGES_URL}/{image}" alt="{title}" width="100%">\n'
             )
-        parts.append("\n</details>")
+        text.append("\n</details>")
+        # Both halves of Price safety work from AEMO's prices.
+        what = "aemo" if title.startswith("Price safety") else None
+        parts.append(solver_tab.only_for(what, "\n".join(text)))
     return "\n".join(parts)
 
 
@@ -3177,12 +3183,21 @@ def wizard_step(title: str, path: tuple[str, ...]) -> str:
     ]
     if data:
         lines += ["| Field | What to put |", "|:---|:---|"]
-        lines += [
-            f"| {_cell(label)} | {_cell(help_text.get(key, ''))} |"
+        rows = [
+            (key, f"| {_cell(label)} | {_cell(help_text.get(key, ''))} |")
             for key, label in data.items()
         ]
+        # A row and its line break go together, so none is left blank.
+        lines[-1] += "".join(
+            solver_tab.only_for(
+                next((w for w, keys in used_here.FIELDS.items() if key in keys), None),
+                f"\n{row}",
+            )
+            for key, row in rows
+        )
     lines.append("\n</details>")
-    return "\n".join(lines)
+    # What Home Assistant fills in on the form; `resolve()` puts the currency in.
+    return "\n".join(lines).replace("{money}", "$").replace("{cent}", "c")
 
 
 # ---- assembly ---------------------------------------------------------------
@@ -3216,23 +3231,26 @@ def _banner_name(section: Any) -> str | None:
     return content.split('title="', 1)[1].split('"', 1)[0]
 
 
-def _settings_by_card() -> list[tuple[str, str, list[str]]]:
-    """The Solver tab's entities cards in its own order: (block, card, keys)."""
-    out: list[tuple[str, str, list[str]]] = []
+def _settings_by_card() -> list[tuple[str, str, str | None, list[tuple[str, Any]]]]:
+    """The Solver tab's entities cards in its own order: (block, card, what
+    hides it, [(key, what hides that row)])."""
+    out: list[tuple[str, str, str | None, list[tuple[str, Any]]]] = []
     block = ""
 
     def walk(node: Any) -> None:
         if isinstance(node, dict):
             if node.get("type") == "entities":
-                keys: list[str] = []
+                keys: list[tuple[str, Any]] = []
                 for row in node.get("entities", []):
                     for ref in (
                         row.get("entity"),
                         (row.get("row") or {}).get("entity"),
                     ):
                         if isinstance(ref, str) and ref.startswith("@"):
-                            keys.append(ref[1:])
-                out.append((block, str(node.get("title", "")), keys))
+                            keys.append((ref[1:], row.get("nimbus_hide")))
+                out.append(
+                    (block, str(node.get("title", "")), node.get("nimbus_hide"), keys)
+                )
             for value in node.values():
                 walk(value)
         elif isinstance(node, list):
@@ -3248,22 +3266,33 @@ def _settings_by_card() -> list[tuple[str, str, list[str]]]:
 def settings_markdown() -> str:
     """Every Solver-tab row, grouped by the card it sits on."""
     parts = ["**Every figure and setting on the Solver tab, with its formula**\n"]
-    for block, title, keys in _settings_by_card():
-        parts.append(
-            f"<details><summary><b>{title}</b> · Solver tab → {block} → "
-            f"{title} card</summary>\n"
+    for block, title, hide, keys in _settings_by_card():
+        rows = "".join(
+            solver_tab.only_for(
+                row_hide, f"\n| `{key}` | {SETTINGS[key][0]} | {SETTINGS[key][1]} |"
+            )
+            for key, row_hide in keys
         )
-        parts.append("| | What it is | Formula / example |\n|:---|:---|:---|")
-        for key in keys:
-            what, formula = SETTINGS[key]
-            parts.append(f"| `{key}` | {what} | {formula} |")
-        parts.append("\n</details>")
-    return "\n".join(parts)
+        parts.append(
+            solver_tab.only_for(
+                hide,
+                f"\n<details><summary><b>{title}</b> · Solver tab → {block} → "
+                f"{title} card</summary>\n\n| | What it is | Formula / example |"
+                f"\n|:---|:---|:---|{rows}\n\n</details>",
+            )
+        )
+    return "".join(parts)
 
 
 def glossary_markdown() -> str:
-    rows = "\n".join(f"| **{t}** | {m} | {f} |" for t, m, f in GLOSSARY)
-    return f"**Glossary**\n\n| Term | Meaning | Formula / example |\n|:---|:---|:---|\n{rows}"
+    rows = "".join(
+        solver_tab.only_for(
+            "p2p" if t in ("P2P block", "Short block") else None,
+            f"\n| **{t}** | {m} | {f} |",
+        )
+        for t, m, f in GLOSSARY
+    )
+    return f"**Glossary**\n\n| Term | Meaning | Formula / example |\n|:---|:---|:---|{rows}"
 
 
 def _banner(name: str, kind: str, line: str) -> dict[str, Any]:
