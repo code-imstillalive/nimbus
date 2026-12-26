@@ -109,9 +109,10 @@ def _inject(base: np.ndarray, start: int, end: int, value) -> np.ndarray:
     return out
 
 
-def solve(scenario: Scenario, site: dict | None = None):
+def solve(scenario: Scenario, site: dict | None = None, start_kwh: float | None = None):
     """Solve the reference day with the scenario's event injected. Returns
-    (plan, inputs) where inputs holds what the checks need."""
+    (plan, inputs) where inputs holds what the checks need. `start_kwh`: the
+    battery's level at the start, instead of the reference day's."""
     site = site or build_reference_scenario()
     grid = site["grid"]
     solar_kw = np.array(site["solar_forecast_kw"], dtype=float)
@@ -133,6 +134,8 @@ def solve(scenario: Scenario, site: dict | None = None):
         ),
     )
     battery = site["battery"]
+    if start_kwh is not None:
+        battery = dataclasses.replace(battery, initial_soc_kwh=start_kwh)
     plan = build_plan(
         periods=site["periods"],
         grid=grid,
@@ -163,7 +166,20 @@ def evaluate(scenario: Scenario, plan, inputs: dict) -> list[str]:
             fails.append(
                 f"{scenario.key}: import and export together in periods {both.tolist()}"
             )
-        if soc.min() < bat.min_soc_kwh - 1e-6 or soc.max() > bat.max_soc_kwh + 1e-6:
+        # From under the minimum the plan may take a day to get back to it, never
+        # going lower meanwhile. Once back, the minimum applies.
+        back = np.flatnonzero(soc >= bat.min_soc_kwh - 1e-6)
+        first = int(back[0]) if back.size else len(soc)
+        if bat.initial_soc_kwh >= bat.min_soc_kwh:
+            first = 0
+        if first and soc[:first].min() < bat.initial_soc_kwh - 1e-6:
+            fails.append(f"{scenario.key}: SoC falls further under the minimum")
+        if first == len(soc):
+            fails.append(f"{scenario.key}: SoC never gets back to the minimum")
+        elif (
+            soc[first:].min() < bat.min_soc_kwh - 1e-6
+            or soc.max() > bat.max_soc_kwh + 1e-6
+        ):
             fails.append(
                 f"{scenario.key}: SoC outside {bat.min_soc_kwh}-{bat.max_soc_kwh} kWh"
             )
@@ -197,10 +213,12 @@ def evaluate(scenario: Scenario, plan, inputs: dict) -> list[str]:
     return fails
 
 
-def run_scenarios(site: dict | None = None) -> dict[str, list[str]]:
+def run_scenarios(
+    site: dict | None = None, start_kwh: float | None = None
+) -> dict[str, list[str]]:
     """Every scenario solved and checked: {key: failures}."""
     out = {}
     for sc in SCENARIOS:
-        plan, inputs = solve(sc, site)
+        plan, inputs = solve(sc, site, start_kwh)
         out[sc.key] = evaluate(sc, plan, inputs)
     return out
