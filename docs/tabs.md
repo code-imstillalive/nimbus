@@ -36,6 +36,7 @@ country set in Home Assistant (Settings → System → General); with none set, 
 is shown. Anything you do use stays: set a P2P block, a bonus price or a P2P or AEMO
 sensor (the entities are on the Nimbus device page), then **Help → Check for updates**
 gives you the tab with it.
+The Control Panel card and the setup forms leave the same things out.
 
 More on each card, and how to build your own dashboard instead:
 [Dashboards and cards](dashboards.md). Every setting, field by field:

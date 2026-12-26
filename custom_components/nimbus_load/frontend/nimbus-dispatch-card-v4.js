@@ -18,6 +18,17 @@ function nimbusDispatchMoney(hass) {
   };
 }
 
+// Outside Australia a home that has no P2P isn't shown P2P (nimbus #2872). With no
+// country set in Home Assistant, or any P2P in the plan, everything is shown.
+function nimbusDispatchNoP2p(hass, plan) {
+  const country = hass && hass.config && hass.config.country;
+  if (!country || country === "AU") return false;
+  const a = (plan && plan.attributes) || {};
+  const rows = Array.isArray(a.forecast) ? a.forecast : [];
+  return !(parseFloat(a.p2p_match_fraction) > 0)
+    && !rows.some((p) => parseFloat(p.p2p_rate) > 0 || parseFloat(p.bonus_price) > 0);
+}
+
 class NimbusDispatchCardV4 extends HTMLElement {
   // nimbus issue #551 (Mark Purcell): this card's own setConfig() below
   // already tolerates a missing/empty config -- every field degrades
@@ -363,7 +374,7 @@ class NimbusDispatchCardV4 extends HTMLElement {
     if (bonus > 0.01) {
       return total.toFixed(1) + m.cent + '/kWh (spot ' + (spot * 100).toFixed(1) + m.cent + ' + P2P ' + (bonus * 100).toFixed(1) + m.cent + ')';
     }
-    return total.toFixed(1) + m.cent + '/kWh (spot only, no P2P this period)';
+    return total.toFixed(1) + m.cent + (this._noP2p ? '/kWh' : '/kWh (spot only, no P2P this period)');
   }
 
   _render(force) {
@@ -419,6 +430,7 @@ class NimbusDispatchCardV4 extends HTMLElement {
     const minSoc = this._num('number.nimbus_solver_battery_min_soc_percent', 2);
     const maxSoc = this._num('number.nimbus_solver_battery_max_soc_percent', 100);
     const fcEnt = hass.states['sensor.nimbus_solver_battery_forecast'];
+    this._noP2p = nimbusDispatchNoP2p(hass, fcEnt);
     const fc = this._viewRows(fcEnt);
     const p0 = fc[0];
     const solverStatus = fcEnt ? (fcEnt.attributes.status || '?') : '?';
@@ -808,7 +820,7 @@ class NimbusDispatchCardV4 extends HTMLElement {
     if (this._p2pThresholdEntity) {
       econStats.push(["Tonight's P2P Threshold", thOk ? parseFloat(thEnt.state).toFixed(1) + ' kWh' : '—']);
     }
-    const econItems = econStats.map(([label, value]) =>
+    const econItems = econStats.filter(([label]) => !(this._noP2p && label.includes('P2P'))).map(([label, value]) =>
       '<div class="tuning-item"><span class="label">' + label + '</span><span class="value">' + value + '</span></div>'
     ).join('');
 
@@ -907,7 +919,7 @@ class NimbusDispatchCardV4 extends HTMLElement {
             // content. The heading already says "now until midnight".
             '<td colspan="2" style="font-weight:700;">Total</td>' +
             '<td class="num"></td><td class="num"></td><td class="num"></td>' +
-            '<td class="num"><span class="p2p-pill">+' + money.amount + ftDayP2p.toFixed(2) + '</span></td>' +
+            '<td class="num col-p2p-total"><span class="p2p-pill">+' + money.amount + ftDayP2p.toFixed(2) + '</span></td>' +
             '<td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td>' +
             '<td class="num ' + totalNetClass + '" style="font-weight:700;">' + money.amount + ftDayNet.toFixed(2) + '</td>' +
           '</tr>'
@@ -1287,6 +1299,7 @@ class NimbusDispatchCardV4 extends HTMLElement {
         'table.ftable tr.now-row td:first-child { border-left: 2px solid #ff4d8d; }' +
         'table.ftable tr.total-row td { background: rgba(255,213,79,0.06); border-top: 1px solid rgba(255,213,79,0.25); border-bottom: 1px solid rgba(255,213,79,0.25); }' +
         '.now-tag { font-size: 0.78em; text-transform: uppercase; letter-spacing: 0.06em; color: #ff4d8d; opacity: 0.85; margin-left: 4px; }' +
+        'table.no-p2p .col-p2p, table.no-p2p .col-p2p-total { display: none; }' +
         '.p2p-pill { display: inline-block; background: rgba(255,213,79,0.16); color: #ffd54f; border: 1px solid rgba(255,213,79,0.35);' +
           ' border-radius: 10px; padding: 1px 9px; font-weight: 700; font-size: 0.92em; }' +
         // nimbus issue #456: 56px gave the SOURCE indicator noticeably
@@ -1563,7 +1576,7 @@ class NimbusDispatchCardV4 extends HTMLElement {
           'Buy&cent; = raw commodity price &middot; Fees&cent; = network TOU/certificates on top &middot; Cons&cent; = how far price consolidation moved Buy&cent; (violet, blank when it did not) &middot; P2P&cent; = real total P2P rate (Sell&cent; + bonus, gold when active, 0 otherwise) &middot; &#9889; = period counts toward tonight\'s matched P2P volume' +
         '</div>' +
         this._batteryChips(fcEnt) +
-        '<div class="ftable-wrap"><table class="ftable">' +
+        '<div class="ftable-wrap"><table class="ftable' + (this._noP2p ? ' no-p2p' : '') + '">' +
           '<thead><tr>' +
             // nimbus #459: each header cell carries a .hdr-name and .hdr-unit
             // span. Wide format shows both inline ("Buy\u00a2" reads as one

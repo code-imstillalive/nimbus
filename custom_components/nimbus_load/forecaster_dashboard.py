@@ -39,30 +39,11 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 
 try:
-    from . import help_tab, solver_tab
-    from .const import (
-        CONF_SOLVER_AEMO_FORECAST_SENSOR,
-        CONF_SOLVER_P2P_BLOCK_1_RATE_KW,
-        CONF_SOLVER_P2P_BLOCK_2_RATE_KW,
-        CONF_SOLVER_P2P_BLOCK_3_RATE_KW,
-        CONF_SOLVER_P2P_BONUS_PRICE,
-        CONF_SOLVER_P2P_MATCHED_RATE_FORECAST_SENSOR,
-        CONF_SOLVER_P2P_MATCHED_RATE_FORECAST_SENSOR_2,
-        CONF_SOLVER_P2P_SETTLEMENT_HISTORY_SENSOR,
-    )
+    from . import help_tab, solver_tab, used_here
 except ImportError:  # pragma: no cover - loaded as a top-level module in tests
     import help_tab  # type: ignore[no-redef]
     import solver_tab  # type: ignore[no-redef]
-    from const import (  # type: ignore[no-redef]
-        CONF_SOLVER_AEMO_FORECAST_SENSOR,
-        CONF_SOLVER_P2P_BLOCK_1_RATE_KW,
-        CONF_SOLVER_P2P_BLOCK_2_RATE_KW,
-        CONF_SOLVER_P2P_BLOCK_3_RATE_KW,
-        CONF_SOLVER_P2P_BONUS_PRICE,
-        CONF_SOLVER_P2P_MATCHED_RATE_FORECAST_SENSOR,
-        CONF_SOLVER_P2P_MATCHED_RATE_FORECAST_SENSOR_2,
-        CONF_SOLVER_P2P_SETTLEMENT_HISTORY_SENSOR,
-    )
+    import used_here  # type: ignore[no-redef]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -228,52 +209,6 @@ def _has_mushroom(hass: HomeAssistant) -> bool:
         return False
 
 
-#: What only an Australian home can use, and what shows it is in use anyway.
-_P2P_NUMBERS = (
-    CONF_SOLVER_P2P_BLOCK_1_RATE_KW,
-    CONF_SOLVER_P2P_BLOCK_2_RATE_KW,
-    CONF_SOLVER_P2P_BLOCK_3_RATE_KW,
-    CONF_SOLVER_P2P_BONUS_PRICE,
-)
-_P2P_SENSORS = (
-    CONF_SOLVER_P2P_SETTLEMENT_HISTORY_SENSOR,
-    CONF_SOLVER_P2P_MATCHED_RATE_FORECAST_SENSOR,
-    CONF_SOLVER_P2P_MATCHED_RATE_FORECAST_SENSOR_2,
-)
-
-
-def _unused_abroad(hass: HomeAssistant, entry: Any, by_uid: dict[str, str]) -> set[str]:
-    """What the Solver tab leaves out: "p2p" and "aemo", each only on an install
-    outside Australia that doesn't use it (nimbus #2872, noosso). With no
-    country set in Home Assistant nothing is left out. The entities stay on the
-    device page; once one is used, the tab from the Help tab's *Check for
-    updates* shows it."""
-    country = getattr(getattr(hass, "config", None), "country", None)
-    if not country or str(country).upper() == "AU":
-        return set()
-    options = entry.options
-
-    def number(key: str) -> float:
-        # The live entity, and the setting it starts from where that is unread.
-        state = hass.states.get(by_uid.get(f"{entry.entry_id}_{key}", ""))
-        for value in (getattr(state, "state", None), options.get(key)):
-            try:
-                return float(value)  # type: ignore[arg-type]
-            except (TypeError, ValueError):
-                continue
-        return 0.0
-
-    hidden = set()
-    if not any(options.get(k) for k in _P2P_SENSORS) and not any(
-        number(k) > 0 for k in _P2P_NUMBERS
-    ):
-        hidden.add("p2p")
-    aemo_named = any("aemo" in str(v).lower() for v in options.values() if v)
-    if not aemo_named and not options.get(CONF_SOLVER_AEMO_FORECAST_SENSOR):
-        hidden.add("aemo")
-    return hidden
-
-
 def _solver_resolver(hass: HomeAssistant) -> Any:
     """`solver_tab.resolve` bound to this install: `@<key>` is the entity
     whose unique id is `<nimbus entry id>_<key>`, `@option:<name>` the
@@ -298,7 +233,7 @@ def _solver_resolver(hass: HomeAssistant) -> Any:
         name_by_uid[e.unique_id] = e.name or e.original_name or e.entity_id
 
     mushroom = _has_mushroom(hass)
-    hidden = _unused_abroad(hass, entry, by_uid)
+    hidden = used_here.unused_abroad(hass, entry)
 
     def lookup(key: str) -> str | None:
         if key == "card:mushroom":

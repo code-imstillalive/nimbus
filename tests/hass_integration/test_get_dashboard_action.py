@@ -123,6 +123,42 @@ async def test_the_action_returns_every_tab_resolved_against_this_install(
     assert "Block 1 amount" in words("Solver"), "in use, so shown"
     assert "P5MIN" not in words("Solver")
 
+    # The setup forms follow the same rule (used_here.py), and hiding a field
+    # never costs a saved one.
+    from custom_components.nimbus_load import used_here
+
+    p2p, aemo = used_here.FIELDS["p2p"], used_here.FIELDS["aemo"]
+
+    async def fields(step: str) -> set[str]:
+        form = await hass.config_entries.options.async_init(nimbus_entry.entry_id)
+        flow = hass.config_entries.options._progress[form["flow_id"]]
+        shown = (await getattr(flow, f"async_step_{step}")())["data_schema"].schema
+        names = {str(m) for m in shown}
+        for part in shown.values():
+            names |= {
+                str(m) for m in getattr(getattr(part, "schema", None), "schema", ())
+            }
+        hass.config_entries.options.async_abort(form["flow_id"])
+        return names
+
+    assert p2p <= await fields("solver_sources"), "P2P in use, so shown"
+    assert not aemo & await fields("solver_grid")
+    hass.states.async_set(rate, "0")
+    assert not p2p & await fields("solver_sources")
+    assert "solver_import_price_sensor" in await fields("solver_grid")
+    hass.config.country = "AU"
+    assert p2p <= await fields("solver_sources")
+    assert aemo <= await fields("solver_grid")
+    hass.config.country = "DE"
+    for key, group, step in (
+        ("solver_loss_factor_tni_sensor", aemo, "solver_grid"),
+        ("solver_p2p_settlement_history_sensor", p2p, "solver_sources"),
+    ):
+        hass.config_entries.async_update_entry(
+            nimbus_entry, options={**nimbus_entry.options, key: "sensor.saved"}
+        )
+        assert group <= await fields(step), "one saved, so the whole group is shown"
+
 
 @pytest.mark.parametrize(
     "lovelace",

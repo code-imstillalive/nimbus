@@ -115,7 +115,7 @@
       },
       "solver_grid": {
         "title": "Solver: Grid Prices (2 of 3)",
-        "description": "Your price sources, numbered as the Price sources table shows them. Source 1 is your provider (required). Source 2 is AEMO's regional price, made into your retail price with your site's loss factors (NEM only). Sources 3 and 4 are any other forecasts to compare. Your grid import/export power limits live on their own dashboard number entities. 🔴 = required.",
+        "description": "Your price sources, numbered as the Price sources table shows them. Source 1 is your provider (required). Source 2 is AEMO's regional price, made into your retail price with your site's loss factors (Australia's NEM only, so not shown elsewhere). Sources 3 and 4 are any other forecasts to compare. Your grid import/export power limits live on their own dashboard number entities. 🔴 = required.",
         "data": {
           "solver_import_price_sensor": "🔴 Source 1, buy: your provider's live import price sensor ($/kWh)",
           "solver_export_price_sensor": "🔴 Source 1, sell: your provider's live export price sensor ($/kWh)",

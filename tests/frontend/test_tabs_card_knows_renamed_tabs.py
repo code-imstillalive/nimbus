@@ -97,6 +97,25 @@ def test_renamed_and_pathless_tabs_are_the_households_own():
     # so a tab added a minute earlier and renamed reads up to date.
     assert got["control-panel"]["mine"] == 6 and got["control-panel"]["same"] is True
 
+    # test_the_control_panel_hides_p2p_abroad_unless_used (nimbus #2872)
+    text = (CARD.parent / "nimbus-dispatch-card-v4.js").read_text(encoding="utf-8")
+    start = text.index("function nimbusDispatchNoP2p(")
+    body = text[start : text.index("\n}\n", start) + 3]
+    plan = "{attributes: {forecast: [{p2p_rate: %s, bonus_price: 0}]}}"
+    cases = [("AU", 0), (None, 0), ("DE", 0), ("DE", 0.2)]
+    calls = ",".join(
+        f"nimbusDispatchNoP2p({{config: {{country: {json.dumps(c)}}}}}, {plan % r})"
+        for c, r in cases
+    )
+    run = subprocess.run(
+        ["node", "-e", f"{body}console.log(JSON.stringify([{calls}]))"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    assert json.loads(run.stdout) == [False, False, True, False]
+
     # test_the_cards_show_the_homes_own_currency (nimbus #2872): each card's
     # helper, run with Home Assistant's currency.
     for name, helper in (
