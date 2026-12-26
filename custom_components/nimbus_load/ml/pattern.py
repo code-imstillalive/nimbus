@@ -639,6 +639,7 @@ def adapt_forecast(
     past_bases: dict[datetime, list[float]] | None = None,
     weather: bool = True,
     local_offset_steps: int = 0,
+    older: dict[datetime, float] | None = None,
     _debug: bool = False,
 ) -> tuple[list[float], dict]:
     """The model's forecast `base` (one value per stamp; the first stamp may
@@ -659,6 +660,10 @@ def adapt_forecast(
                 before learning, and add it back for the temperatures ahead.
     local_offset_steps  local time minus the stamps' own, in 15-minute steps:
                 people cool and heat by the local time of day.
+    older       the load's hourly means, on the same grid, from before `series`
+                begins: Home Assistant keeps readings for 10 days unless told
+                otherwise, too few hot and cold days to learn the weather from.
+                Only the weather's part is learned from them.
 
     With too little history (under 3 days, or the last 24 h mostly missing)
     `base` is returned unchanged and info["pattern"] says why.
@@ -711,8 +716,11 @@ def adapt_forecast(
     weather_load = None
     weather_note = "off"
     if temp_arr is not None and weather:
+        seen = y
+        if older:
+            seen = np.where(np.isfinite(y), y, _dense(older, anchor, n))
         weather_load, weather_note = _split_weather(
-            y, temp_arr, (tod_first + local_offset_steps - n) % STEPS_PER_DAY
+            seen, temp_arr, (tod_first + local_offset_steps - n) % STEPS_PER_DAY
         )
     lift = 0.0
     if weather_load is not None:
