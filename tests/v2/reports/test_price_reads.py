@@ -445,6 +445,14 @@ def test_a_spot_older_than_five_days_is_dropped(spot_store, monkeypatch):
         mp.setattr(sw, "ha_get", down)
         assert price_blend.price_unit_scale_of_history("sensor.price") == 1.0
 
+    # test_cents_by_their_local_names (nimbus #2872, noosso): ct/kWh was read
+    # as whole euros, 100 times too dear.
+    for unit in ("ct/kWh", "Ct / kWh", "€ct/kWh", "cent/kWh", "p/kWh", "øre/kWh"):
+        assert pi.price_unit_scale(unit) == 0.01, unit
+    assert pi.price_unit_scale("ct/MWh") == pytest.approx(1e-5)
+    for unit in ("€/kWh", "EUR/kWh", "GBP/kWh", "kr/kWh", "$/kWh", None):
+        assert pi.price_unit_scale(unit) == 1.0, unit
+
 
 MARKUP_START = datetime(2026, 10, 10, 9, 5, tzinfo=UTC)  # 19:05 local
 RETAIL = [(MARKUP_START + timedelta(seconds=20), 0.40)]

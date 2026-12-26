@@ -1,4 +1,34 @@
 
+// The home's own currency sign and the name of its hundredth, from Home
+// Assistant's currency (nimbus #2872): "$" and "c" for every dollar, "€" and
+// "ct" for the euro. `amount` is the sign as it stands before a number.
+function nimbusDispatchMoney(hass) {
+  const code = (hass && hass.config && hass.config.currency) || "AUD";
+  let sign = "$";
+  try {
+    const parts = new Intl.NumberFormat("en", { style: "currency", currency: code, currencyDisplay: "narrowSymbol" }).formatToParts(0);
+    sign = parts.find((p) => p.type === "currency").value;
+  } catch (e) { /* not a currency code: the dollar sign, as before */ }
+  const cent = { EUR: "ct", GBP: "p", INR: "p", CHF: "Rp", SEK: "öre", NOK: "øre", DKK: "øre", PLN: "gr" }[code];
+  return {
+    sign,
+    amount: /[A-Za-zł]$/.test(sign) && sign !== "R" ? sign + " " : sign,
+    cent: cent || "c",
+    centSign: cent || "\u00a2",
+  };
+}
+
+// Outside Australia a home that has no P2P isn't shown P2P (nimbus #2872). With no
+// country set in Home Assistant, or any P2P in the plan, everything is shown.
+function nimbusDispatchNoP2p(hass, plan) {
+  const country = hass && hass.config && hass.config.country;
+  if (!country || country === "AU") return false;
+  const a = (plan && plan.attributes) || {};
+  const rows = Array.isArray(a.forecast) ? a.forecast : [];
+  return !(parseFloat(a.p2p_match_fraction) > 0)
+    && !rows.some((p) => parseFloat(p.p2p_rate) > 0 || parseFloat(p.bonus_price) > 0);
+}
+
 class NimbusDispatchCardV4 extends HTMLElement {
   // nimbus issue #551 (Mark Purcell): this card's own setConfig() below
   // already tolerates a missing/empty config -- every field degrades
@@ -340,13 +370,15 @@ class NimbusDispatchCardV4 extends HTMLElement {
     const spot = parseFloat(p.export_price) || 0;
     const bonus = parseFloat(p.bonus_price) || 0;
     const total = (spot + bonus) * 100;
+    const m = nimbusDispatchMoney(this._hass);
     if (bonus > 0.01) {
-      return total.toFixed(1) + 'c/kWh (spot ' + (spot * 100).toFixed(1) + 'c + P2P ' + (bonus * 100).toFixed(1) + 'c)';
+      return total.toFixed(1) + m.cent + '/kWh (spot ' + (spot * 100).toFixed(1) + m.cent + ' + P2P ' + (bonus * 100).toFixed(1) + m.cent + ')';
     }
-    return total.toFixed(1) + 'c/kWh (spot only, no P2P this period)';
+    return total.toFixed(1) + m.cent + (this._noP2p ? '/kWh' : '/kWh (spot only, no P2P this period)');
   }
 
   _render(force) {
+    const money = nimbusDispatchMoney(this._hass);
     const hass = this._hass;
     if (!hass) return;
     // Real root cause of "scroll takes a million clicks to move a line"
@@ -398,6 +430,7 @@ class NimbusDispatchCardV4 extends HTMLElement {
     const minSoc = this._num('number.nimbus_solver_battery_min_soc_percent', 2);
     const maxSoc = this._num('number.nimbus_solver_battery_max_soc_percent', 100);
     const fcEnt = hass.states['sensor.nimbus_solver_battery_forecast'];
+    this._noP2p = nimbusDispatchNoP2p(hass, fcEnt);
     const fc = this._viewRows(fcEnt);
     const p0 = fc[0];
     const solverStatus = fcEnt ? (fcEnt.attributes.status || '?') : '?';
@@ -507,10 +540,10 @@ class NimbusDispatchCardV4 extends HTMLElement {
         isIdle = false;
         if (gridExportKw > 0.05) {
           dir = 'PLANNED DISCHARGE'; dirColor = '#3ddc84';
-          reasoning = 'Battery discharging ' + dischargeKw.toFixed(1) + ' kW plus ' + solarKw.toFixed(1) + ' kW solar covers the ' + loadKw.toFixed(1) + ' kW load with ' + gridExportKw.toFixed(1) + ' kW left to export at ' + sellLabel + ' - worth more now than buying it back later at ' + imp.toFixed(1) + 'c/kWh.';
+          reasoning = 'Battery discharging ' + dischargeKw.toFixed(1) + ' kW plus ' + solarKw.toFixed(1) + ' kW solar covers the ' + loadKw.toFixed(1) + ' kW load with ' + gridExportKw.toFixed(1) + ' kW left to export at ' + sellLabel + ' - worth more now than buying it back later at ' + imp.toFixed(1) + money.cent + '/kWh.';
         } else if (gridImportKw > 0.05) {
           dir = 'PLANNED DISCHARGE'; dirColor = '#3ddc84';
-          reasoning = 'Battery discharging ' + dischargeKw.toFixed(1) + ' kW plus ' + solarKw.toFixed(1) + ' kW solar still leaves ' + gridImportKw.toFixed(1) + ' kW of the ' + loadKw.toFixed(1) + ' kW load coming from the grid at ' + imp.toFixed(1) + 'c/kWh - the plan still prefers discharging over holding charge here.';
+          reasoning = 'Battery discharging ' + dischargeKw.toFixed(1) + ' kW plus ' + solarKw.toFixed(1) + ' kW solar still leaves ' + gridImportKw.toFixed(1) + ' kW of the ' + loadKw.toFixed(1) + ' kW load coming from the grid at ' + imp.toFixed(1) + money.cent + '/kWh - the plan still prefers discharging over holding charge here.';
         } else {
           // Real household finding, 2026-09-11: this branch (battery
           // discharging, but grid_export_kw ~0 -- the discharge exactly
@@ -550,15 +583,15 @@ class NimbusDispatchCardV4 extends HTMLElement {
           const solarNote = solarInvolved ? (solarKw.toFixed(1) + ' kW solar plus ') : '';
           if (bestSellC !== null && bestSellC > imp) {
             const hoursAhead = (bestIdx >= 0 && fc[bestIdx].time) ? Math.round((new Date(fc[bestIdx].time).getTime() - new Date(p0.time).getTime()) / 3600000) : null;
-            reasoning = solarNote + gridImportKw.toFixed(1) + ' kW of grid import at ' + imp.toFixed(1) + 'c/kWh is charging the battery to store energy the plan expects to sell for up to ' + bestSellLabel + (hoursAhead !== null ? ' around +' + hoursAhead + 'h' : '') + ' - the spread covers the round trip.';
+            reasoning = solarNote + gridImportKw.toFixed(1) + ' kW of grid import at ' + imp.toFixed(1) + money.cent + '/kWh is charging the battery to store energy the plan expects to sell for up to ' + bestSellLabel + (hoursAhead !== null ? ' around +' + hoursAhead + 'h' : '') + ' - the spread covers the round trip.';
           } else {
-            reasoning = solarNote + gridImportKw.toFixed(1) + ' kW of grid import at ' + imp.toFixed(1) + 'c/kWh is charging the battery - current export value (' + sellLabel + ') doesn\'t justify this on price alone, so the solver is likely holding reserve rather than chasing an arbitrage.';
+            reasoning = solarNote + gridImportKw.toFixed(1) + ' kW of grid import at ' + imp.toFixed(1) + money.cent + '/kWh is charging the battery - current export value (' + sellLabel + ') doesn\'t justify this on price alone, so the solver is likely holding reserve rather than chasing an arbitrage.';
           }
         }
       } else {
         dir = 'PLANNED SELF-CONSUME'; dirColor = '#9aa0ac'; isIdle = true;
         if (gridImportKw > 0.05) {
-          reasoning = 'Solar (' + solarKw.toFixed(1) + ' kW) covers part of the ' + loadKw.toFixed(1) + ' kW load, with ' + gridImportKw.toFixed(1) + ' kW topped up from the grid at ' + imp.toFixed(1) + 'c/kWh - battery is idle, neither charging nor discharging.';
+          reasoning = 'Solar (' + solarKw.toFixed(1) + ' kW) covers part of the ' + loadKw.toFixed(1) + ' kW load, with ' + gridImportKw.toFixed(1) + ' kW topped up from the grid at ' + imp.toFixed(1) + money.cent + '/kWh - battery is idle, neither charging nor discharging.';
         } else if (gridExportKw > 0.05) {
           reasoning = 'Solar (' + solarKw.toFixed(1) + ' kW) exceeds the ' + loadKw.toFixed(1) + ' kW load with ' + gridExportKw.toFixed(1) + ' kW exported at ' + sellLabel + ' - battery is idle, neither charging nor discharging.';
         } else {
@@ -724,7 +757,7 @@ class NimbusDispatchCardV4 extends HTMLElement {
       const pct = known ? clamp(val, 0, 1) * 100 : 0;
       const hasEffect = typeof effect === 'number';
       const effectStr = hasEffect
-        ? (unit === 'kW' ? effect.toFixed(2) + ' kW' : (effect >= 0 ? '+' : '') + (effect * 100).toFixed(2) + 'c/kWh')
+        ? (unit === 'kW' ? effect.toFixed(2) + ' kW' : (effect >= 0 ? '+' : '') + (effect * 100).toFixed(2) + money.cent + '/kWh')
         : 'no data yet';
       const effectColor = hasEffect && Math.abs(effect) > 1e-6 ? '#3ddc84' : '#9aa0ac';
       return '<div class="risk-item' + (known ? '' : ' risk-item-unknown') + '">' +
@@ -772,7 +805,7 @@ class NimbusDispatchCardV4 extends HTMLElement {
       // undefined` is true), then parseFloat(null) is NaN and
       // NaN.toFixed(2) renders the literal string "$NaN". `!= null`
       // (loose equality) catches both null and undefined in one check.
-      ['Plan Cost (horizon)', totalCost != null ? '$' + parseFloat(totalCost).toFixed(2) : '—'],
+      ['Plan Cost (horizon)', totalCost != null ? money.amount + parseFloat(totalCost).toFixed(2) : '—'],
       ['P2P Match', p2pMatchFrac !== undefined ? (parseFloat(p2pMatchFrac) * 100).toFixed(0) + '%' : '—'],
       // nimbus issue #411 (Mark Purcell): sensor.nimbus_solver_quality_
       // report's own `state` is already expressed as a percent (e.g.
@@ -781,13 +814,13 @@ class NimbusDispatchCardV4 extends HTMLElement {
       // rendering -576% instead of -5.8%. toFixed(1) (not toFixed(0))
       // to keep the same one-decimal precision the Regret card shows.
       ['EPR (yesterday)', qrOk ? parseFloat(qrEnt.state).toFixed(1) + '%' : '—'],
-      ['Real P2P (yesterday)', qrOk ? '$' + parseFloat(qrEnt.attributes.real_p2p_dollars || 0).toFixed(2) + ' / ' + parseFloat(qrEnt.attributes.real_p2p_volume_kwh || 0).toFixed(1) + 'kWh' : '—'],
+      ['Real P2P (yesterday)', qrOk ? money.amount + parseFloat(qrEnt.attributes.real_p2p_dollars || 0).toFixed(2) + ' / ' + parseFloat(qrEnt.attributes.real_p2p_volume_kwh || 0).toFixed(1) + 'kWh' : '—'],
       ['Tracking Fidelity', qrOk ? (parseFloat(qrEnt.attributes.tracking_fidelity || 0) * 100).toFixed(0) + '%' : '—']
     ];
     if (this._p2pThresholdEntity) {
       econStats.push(["Tonight's P2P Threshold", thOk ? parseFloat(thEnt.state).toFixed(1) + ' kWh' : '—']);
     }
-    const econItems = econStats.map(([label, value]) =>
+    const econItems = econStats.filter(([label]) => !(this._noP2p && label.includes('P2P'))).map(([label, value]) =>
       '<div class="tuning-item"><span class="label">' + label + '</span><span class="value">' + value + '</span></div>'
     ).join('');
 
@@ -886,9 +919,9 @@ class NimbusDispatchCardV4 extends HTMLElement {
             // content. The heading already says "now until midnight".
             '<td colspan="2" style="font-weight:700;">Total</td>' +
             '<td class="num"></td><td class="num"></td><td class="num"></td>' +
-            '<td class="num"><span class="p2p-pill">+$' + ftDayP2p.toFixed(2) + '</span></td>' +
+            '<td class="num col-p2p-total"><span class="p2p-pill">+' + money.amount + ftDayP2p.toFixed(2) + '</span></td>' +
             '<td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td>' +
-            '<td class="num ' + totalNetClass + '" style="font-weight:700;">$' + ftDayNet.toFixed(2) + '</td>' +
+            '<td class="num ' + totalNetClass + '" style="font-weight:700;">' + money.amount + ftDayNet.toFixed(2) + '</td>' +
           '</tr>'
         );
         ftDone = true;
@@ -1008,7 +1041,7 @@ class NimbusDispatchCardV4 extends HTMLElement {
           '<td class="num col-batt" style="color:' + battColor + '; font-weight:600;">' + bkwRow.toFixed(1) + (bonusKwActive ? ' &#9889;' : '') + '</td>' +
           '<td class="num col-grid' + gridSignClass + '" style="color:' + gridColor + ';">' + gridKwRow.toFixed(1) + '</td>' +
           '<td class="num col-soc">' + (parseFloat(p.soc_pct) || 0).toFixed(0) + '%</td>' +
-          '<td class="num col-net ' + netClass + '">$' + net.toFixed(2) + '</td>' +
+          '<td class="num col-net ' + netClass + '">' + money.amount + net.toFixed(2) + '</td>' +
         '</tr>'
       );
     }
@@ -1266,6 +1299,7 @@ class NimbusDispatchCardV4 extends HTMLElement {
         'table.ftable tr.now-row td:first-child { border-left: 2px solid #ff4d8d; }' +
         'table.ftable tr.total-row td { background: rgba(255,213,79,0.06); border-top: 1px solid rgba(255,213,79,0.25); border-bottom: 1px solid rgba(255,213,79,0.25); }' +
         '.now-tag { font-size: 0.78em; text-transform: uppercase; letter-spacing: 0.06em; color: #ff4d8d; opacity: 0.85; margin-left: 4px; }' +
+        'table.no-p2p .col-p2p, table.no-p2p .col-p2p-total { display: none; }' +
         '.p2p-pill { display: inline-block; background: rgba(255,213,79,0.16); color: #ffd54f; border: 1px solid rgba(255,213,79,0.35);' +
           ' border-radius: 10px; padding: 1px 9px; font-weight: 700; font-size: 0.92em; }' +
         // nimbus issue #456: 56px gave the SOURCE indicator noticeably
@@ -1532,17 +1566,19 @@ class NimbusDispatchCardV4 extends HTMLElement {
           '<span><span class="dot" style="background:#ffffff"></span>Actual (measured, last 18h)</span>' +
           '<span><span class="dot" style="background:#ffb340"></span>Planned SoC %</span>' +
           '<span><span class="dot" style="background:#ff4d8d"></span>Now</span>' +
-          '<span><span class="dot" style="background:#ffd54f"></span>P2P active</span>' +
+          (this._noP2p ? '' : '<span><span class="dot" style="background:#ffd54f"></span>P2P active</span>') +
         '</div>' +
       '</div>' + // .chart-col
       '<div class="table-col">' +
         '<div class="section-label" style="margin-top:0;">Forecast Intervals -- now until midnight (' + FT_ROWS + ' periods shown)</div>' +
         '<div class="ftable-note">' +
           '<span class="source-bar" style="display:inline-flex; vertical-align:middle; width:28px;"><span class="seg seg-a" style="width:60%"></span><span class="seg seg-b" style="width:40%"></span></span> Source = Solar (orange) / Grid (blue) share &middot; ' +
-          'Buy&cent; = raw commodity price &middot; Fees&cent; = network TOU/certificates on top &middot; Cons&cent; = how far price consolidation moved Buy&cent; (violet, blank when it did not) &middot; P2P&cent; = real total P2P rate (Sell&cent; + bonus, gold when active, 0 otherwise) &middot; &#9889; = period counts toward tonight\'s matched P2P volume' +
+          ('Buy&cent; = raw commodity price &middot; Fees&cent; = network TOU/certificates on top &middot; Cons&cent; = how far price consolidation moved Buy&cent; (violet, blank when it did not)' +
+            (this._noP2p ? '' : ' &middot; P2P&cent; = real total P2P rate (Sell&cent; + bonus, gold when active, 0 otherwise) &middot; &#9889; = period counts toward tonight\'s matched P2P volume')
+          ).replace(/&cent;/g, money.centSign === '\u00a2' ? '&cent;' : ' ' + money.centSign) +
         '</div>' +
         this._batteryChips(fcEnt) +
-        '<div class="ftable-wrap"><table class="ftable">' +
+        '<div class="ftable-wrap"><table class="ftable' + (this._noP2p ? ' no-p2p' : '') + '">' +
           '<thead><tr>' +
             // nimbus #459: each header cell carries a .hdr-name and .hdr-unit
             // span. Wide format shows both inline ("Buy\u00a2" reads as one
@@ -1550,17 +1586,17 @@ class NimbusDispatchCardV4 extends HTMLElement {
             // width down to the number width itself.
             '<th class="time-col col-time"><span class="hdr-name">Time</span></th>' +
             '<th class="source-col col-source"><span class="hdr-name">Source</span></th>' +
-            '<th class="num col-buy buy-color"><span class="hdr-name">Buy</span><span class="hdr-unit">\u00a2</span></th>' +
-            '<th class="num col-fees"><span class="hdr-name">Fees</span><span class="hdr-unit">\u00a2</span></th>' +
-            '<th class="num col-cons cons-color"><span class="hdr-name">Cons</span><span class="hdr-unit">\u00a2</span></th>' +
-            '<th class="num col-sell sell-color"><span class="hdr-name">Sell</span><span class="hdr-unit">\u00a2</span></th>' +
-            '<th class="num col-p2p"><span class="hdr-name">P2P</span><span class="hdr-unit">\u00a2</span></th>' +
+            '<th class="num col-buy buy-color"><span class="hdr-name">Buy</span><span class="hdr-unit">' + money.centSign + '</span></th>' +
+            '<th class="num col-fees"><span class="hdr-name">Fees</span><span class="hdr-unit">' + money.centSign + '</span></th>' +
+            '<th class="num col-cons cons-color"><span class="hdr-name">Cons</span><span class="hdr-unit">' + money.centSign + '</span></th>' +
+            '<th class="num col-sell sell-color"><span class="hdr-name">Sell</span><span class="hdr-unit">' + money.centSign + '</span></th>' +
+            '<th class="num col-p2p"><span class="hdr-name">P2P</span><span class="hdr-unit">' + money.centSign + '</span></th>' +
             '<th class="num col-load"><span class="hdr-name">Load</span><span class="hdr-unit">kW</span></th>' +
             '<th class="num col-pv"><span class="hdr-name">PV</span><span class="hdr-unit">kW</span></th>' +
             '<th class="num col-batt"><span class="hdr-name">Batt</span><span class="hdr-unit">kW</span></th>' +
             '<th class="num col-grid"><span class="hdr-name">Grid</span><span class="hdr-unit">kW</span></th>' +
             '<th class="num col-soc"><span class="hdr-name">SoC</span><span class="hdr-unit">%</span></th>' +
-            '<th class="num col-net"><span class="hdr-name">Net</span><span class="hdr-unit">$</span></th>' +
+            '<th class="num col-net"><span class="hdr-name">Net</span><span class="hdr-unit">' + money.sign + '</span></th>' +
           '</tr></thead>' +
           '<tbody>' + forecastRows + '</tbody>' +
         '</table></div>' +

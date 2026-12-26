@@ -206,7 +206,7 @@ its own target — same engine as a Load, different intent.
 | Field | Purpose |
 |---|---|
 | Power sensor to forecast | A real, measured whole-system sensor — e.g. total battery power, total DC/solar power, or total grid meter power. Never an optimizer's own plan/forecast entity. |
-| Role (optional) | Battery / Solar / Grid / Whole house / Other (plus Temperature / Humidity for weather) — a labelling hint for the dashboard cards, no effect on forecasting itself. **Whole house** marks a second meter of the whole house's own total (for example a "Total Load" sensor beside a "Consumed Power" one), so the Power Flow card does not draw House a second time as a circuit. |
+| Role (optional) | Battery / Solar / Grid / Whole house / Other (plus Temperature / Humidity for weather) — a labelling hint for the dashboard cards, no effect on forecasting itself. **Whole house** marks a second meter of the whole house's own total (for example a "Total Load" sensor beside a "Consumed Power" one), so the Power Flow card does not draw House a second time as a circuit. The pattern learner (what the load has been doing lately) runs on role **Other** only: leave the signal the Solver plans with on Other. |
 
 ## Topology-only subentries
 

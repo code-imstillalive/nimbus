@@ -33,15 +33,17 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 from typing import Any
 
 from homeassistant.core import HomeAssistant
 
 try:
-    from . import help_tab, solver_tab
+    from . import help_tab, solver_tab, used_here
 except ImportError:  # pragma: no cover - loaded as a top-level module in tests
     import help_tab  # type: ignore[no-redef]
     import solver_tab  # type: ignore[no-redef]
+    import used_here  # type: ignore[no-redef]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -182,8 +184,16 @@ def design_of(spec: dict[str, Any]) -> str:
     return _fingerprint(_view_for(spec))
 
 
-def _has_lovelace_resource(hass: HomeAssistant, name: str) -> bool:
-    """Whether a dashboard resource whose URL contains `name` is installed
+#: Mushroom's own file or HACS folder. Another card with "mushroom" in its name
+#: (power-flow-card-plus-mushroom-bubble.js) doesn't bring its sliders, and the
+#: Solver tab showed "Configuration error" for them (nimbus #2872, noosso).
+_MUSHROOM_RESOURCE = re.compile(
+    r"/(?:lovelace-)?mushroom/|/mushroom(?:\.min)?\.js(?:\?|$)", re.IGNORECASE
+)
+
+
+def _has_mushroom(hass: HomeAssistant) -> bool:
+    """Whether the mushroom cards are installed as a dashboard resource
     (read only). The Solver tab uses the household's mushroom sliders where
     mushroom is installed and HA's own tile slider everywhere else."""
     try:
@@ -192,7 +202,9 @@ def _has_lovelace_resource(hass: HomeAssistant, name: str) -> bool:
         if resources is None and isinstance(lovelace, dict):
             resources = lovelace.get("resources")
         items = resources.async_items() if resources is not None else []
-        return any(name in str(item.get("url", "")) for item in items)
+        return any(
+            _MUSHROOM_RESOURCE.search(str(item.get("url", ""))) for item in items
+        )
     except Exception:  # noqa: BLE001 -- the tile slider is always a safe answer
         return False
 
@@ -220,11 +232,14 @@ def _solver_resolver(hass: HomeAssistant) -> Any:
         by_uid[e.unique_id] = e.entity_id
         name_by_uid[e.unique_id] = e.name or e.original_name or e.entity_id
 
-    mushroom = _has_lovelace_resource(hass, "mushroom")
+    mushroom = _has_mushroom(hass)
+    hidden = used_here.unused_abroad(hass, entry)
 
     def lookup(key: str) -> str | None:
         if key == "card:mushroom":
             return "custom:mushroom-number-card" if mushroom else None
+        if key.startswith("hide:"):
+            return "yes" if key.split(":", 1)[1] in hidden else None
         if key.startswith("name:"):
             # `${@name:<key>}`: that entity's name, for a chart series
             # labelled per install (one SoC line per battery).
@@ -234,7 +249,8 @@ def _solver_resolver(hass: HomeAssistant) -> Any:
             return value if isinstance(value, str) and value else None
         return by_uid.get(f"{entry.entry_id}_{key}")
 
-    return lambda view: solver_tab.resolve(view, lookup)
+    currency = getattr(getattr(hass, "config", None), "currency", None)
+    return lambda view: solver_tab.resolve(view, lookup, currency)
 
 
 def dashboard_config(resolve: Any = None) -> dict[str, Any]:

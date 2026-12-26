@@ -95,8 +95,69 @@ async def test_the_action_returns_every_tab_resolved_against_this_install(
             raise RuntimeError("storage not loaded")
 
     broken = SimpleNamespace(data={"lovelace": SimpleNamespace(resources=Broken())})
-    assert dash._has_lovelace_resource(broken, "mushroom") is False
-    assert dash._has_lovelace_resource(SimpleNamespace(data={}), "mushroom") is False
+    assert dash._has_mushroom(broken) is False
+    assert dash._has_mushroom(SimpleNamespace(data={})) is False
+    # Another card with "mushroom" in its name brings no sliders (#2872, noosso).
+    bubble = "/local/power-flow-card-plus-mushroom-bubble.js?v=1"
+    other = SimpleNamespace(data={"lovelace": {"resources": _resources(bubble)}})
+    assert dash._has_mushroom(other) is False
+
+    # test_outside_australia_what_only_australia_uses_is_left_out (#2872)
+    def words(tab: str) -> str:
+        return json.dumps(next(v for v in board["views"] if v["title"] == tab))
+
+    assert "Block 1 amount" in words("Solver"), "no country set: nothing left out"
+    hass.config.country = "AU"
+    board = await _get(hass)
+    assert "Block 1 amount" in words("Solver")
+    assert "P5MIN false spike" in words("Solver")
+    hass.config.country = "DE"
+    board = await _get(hass)
+    for gone in ("Block 1 amount", "P2P¢", "P2P matched", "P5MIN", "False-spike"):
+        assert gone not in words("Solver"), gone
+    rate = er.async_get(hass).async_get_entity_id(
+        "number", DOMAIN, f"{nimbus_entry.entry_id}_solver_p2p_block_1_rate_kw"
+    )
+    hass.states.async_set(rate, "5.0")
+    board = await _get(hass)
+    assert "Block 1 amount" in words("Solver"), "in use, so shown"
+    assert "P5MIN" not in words("Solver")
+
+    # The setup forms follow the same rule (used_here.py), and hiding a field
+    # never costs a saved one.
+    from custom_components.nimbus_load import used_here
+
+    p2p, aemo = used_here.FIELDS["p2p"], used_here.FIELDS["aemo"]
+
+    async def fields(step: str) -> set[str]:
+        form = await hass.config_entries.options.async_init(nimbus_entry.entry_id)
+        flow = hass.config_entries.options._progress[form["flow_id"]]
+        shown = (await getattr(flow, f"async_step_{step}")())["data_schema"].schema
+        names = {str(m) for m in shown}
+        for part in shown.values():
+            names |= {
+                str(m) for m in getattr(getattr(part, "schema", None), "schema", ())
+            }
+        hass.config_entries.options.async_abort(form["flow_id"])
+        return names
+
+    assert p2p <= await fields("solver_sources"), "P2P in use, so shown"
+    assert not aemo & await fields("solver_grid")
+    hass.states.async_set(rate, "0")
+    assert not p2p & await fields("solver_sources")
+    assert "solver_import_price_sensor" in await fields("solver_grid")
+    hass.config.country = "AU"
+    assert p2p <= await fields("solver_sources")
+    assert aemo <= await fields("solver_grid")
+    hass.config.country = "DE"
+    for key, group, step in (
+        ("solver_loss_factor_tni_sensor", aemo, "solver_grid"),
+        ("solver_p2p_settlement_history_sensor", p2p, "solver_sources"),
+    ):
+        hass.config_entries.async_update_entry(
+            nimbus_entry, options={**nimbus_entry.options, key: "sensor.saved"}
+        )
+        assert group <= await fields(step), "one saved, so the whole group is shown"
 
 
 @pytest.mark.parametrize(
