@@ -228,6 +228,7 @@ def test_training_fetch_marks_unavailable_and_unknown_as_gaps(caplog):
     coord._pattern_grid_end = q
     coord._pattern_tails = {"sensor.x": (q - timedelta(minutes=5), 2.0)}
     coord._pattern_cache, coord._pattern_older = None, {}
+    coord._pattern_home = ()
     _states([])
     calls = []
 
