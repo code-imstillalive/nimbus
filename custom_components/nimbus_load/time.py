@@ -49,6 +49,7 @@ from .const import (
     DOMAIN,
     SUBENTRY_TYPE_BATTERY_PARTICIPANT,
 )
+from .store_write import async_put
 
 PARALLEL_UPDATES = 0
 
@@ -165,6 +166,18 @@ class NimbusSolverTime(RestoreEntity, TimeEntity):
             sw_version=sw_version,
         )
 
+    async def _saved_after(self, when: float) -> float | None:
+        """The hours in this entity's own Store when they were saved after
+        `when` (number.py's #342 rule): Home Assistant saves its restore states
+        only every 15 minutes, so after a crash the Store has the newer edit."""
+        try:
+            entry = (await self._own_store.async_load() or {}).get(self._key)
+            if float(entry["written_at"]) > when:
+                return float(entry["value"])
+        except Exception:  # noqa: BLE001 -- no newer saved value, for any reason
+            return None
+        return None
+
     async def _read_hours(self, store: Store[dict[str, Any]]) -> float | None:
         try:
             data = await store.async_load()
@@ -179,14 +192,10 @@ class NimbusSolverTime(RestoreEntity, TimeEntity):
             return None
 
     async def _write_hours(self, hours: float) -> None:
-        try:
-            data = await self._own_store.async_load() or {}
-        except Exception:  # noqa: BLE001
-            data = {}
-        prev = data.get(self._key)
+        prev = await async_put(
+            self._own_store, self._key, {"value": hours, "written_at": _time.time()}
+        )
         old = prev.get("value") if isinstance(prev, dict) else prev
-        data[self._key] = {"value": hours, "written_at": _time.time()}
-        await self._own_store.async_save(data)
         # nimbus #2656: a Solver-tab change goes in the settings history.
         from . import settings_history
 
@@ -202,7 +211,8 @@ class NimbusSolverTime(RestoreEntity, TimeEntity):
         await super().async_added_to_hass()
         last = await self.async_get_last_state()
         if last is not None and (hours := state_to_hours(last.state)) is not None:
-            self._attr_native_value = hours_to_time(hours)
+            newer = await self._saved_after(last.last_updated.timestamp())
+            self._attr_native_value = hours_to_time(hours if newer is None else newer)
             return
         for store in (self._own_store, self._number_store):
             hours = await self._read_hours(store)
@@ -272,15 +282,17 @@ class NimbusParticipantDeparture(TimeEntity):
             saved.get(self._key), form, participant_live.DEFAULT_DEPARTURE_HOURS
         )
         self._attr_native_value = hours_to_time(float(value))
-        await self._save(saved)
+        await self._save()
 
-    async def _save(self, saved: dict[str, Any] | None = None) -> None:
-        saved = saved if saved is not None else ((await self._store.async_load()) or {})
-        saved[self._key] = {
-            "value": time_to_hours(self._attr_native_value or time(0, 0)),
-            "form": self._form,
-        }
-        await self._store.async_save(saved)
+    async def _save(self) -> None:
+        await async_put(
+            self._store,
+            self._key,
+            {
+                "value": time_to_hours(self._attr_native_value or time(0, 0)),
+                "form": self._form,
+            },
+        )
 
     async def async_set_value(self, value: time) -> None:
         self._attr_native_value = value

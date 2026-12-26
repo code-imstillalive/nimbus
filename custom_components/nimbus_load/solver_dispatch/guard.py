@@ -1408,8 +1408,28 @@ def apply_commanded_state_guard(
                     climate_on_hvac_mode = data.get(
                         CONF_CONTROLLABLE_LOAD_CLIMATE_ON_HVAC_MODE
                     )
-                    if device_entity and new.commanded_state != prev.commanded_state:
+                    changed = new.commanded_state != prev.commanded_state
+                    # An ON the cap held back, or that failed to go out, is
+                    # still an activation: the same check and the same count,
+                    # not a re-send. A failed one keeps #875's retry rules.
+                    pending_on = (
+                        new.commanded_state
+                        and new.activation_pending
+                        and (
+                            not new.last_dispatch_failed
+                            or load_run_state.reaffirm_allowed(
+                                new,
+                                now_ts=now.timestamp(),
+                                reaffirm_after_seconds=(
+                                    _resolve_reaffirm_after_seconds(data)
+                                ),
+                                day_key=day_key,
+                            )
+                        )
+                    )
+                    if device_entity and (changed or pending_on):
                         if new.commanded_state:
+                            new = replace(new, activation_pending=True)
                             max_activations_raw = data.get(
                                 CONF_CONTROLLABLE_LOAD_MAX_ACTIVATIONS_PER_DAY
                             )
@@ -1433,7 +1453,11 @@ def apply_commanded_state_guard(
                                     new = load_run_state.record_activation(
                                         new, day_key=day_key
                                     )
-                                    new = replace(new, last_dispatch_failed=False)
+                                    new = replace(
+                                        new,
+                                        last_dispatch_failed=False,
+                                        activation_pending=False,
+                                    )
                                 except Exception:  # noqa: BLE001 -- exc_info logged below; ruff's logger-objects can't trace _LOGGER through this file's dual-mode try/except import (nimbus issue #1301)
                                     solver_shared._LOGGER.warning(
                                         "Nimbus: dispatch ON failed for "
@@ -1451,15 +1475,16 @@ def apply_commanded_state_guard(
                                     # transition and never tried again. One
                                     # transient failure cost the load its window.
                                     new = replace(new, last_dispatch_failed=True)
-                            else:
+                            elif changed:
                                 solver_shared._LOGGER.warning(
                                     "Nimbus: controllable load '%s' wants ON but "
-                                    "is capped at %s activations/day -- not "
-                                    "dispatched this cycle",
+                                    "is capped at %s activations/day -- "
+                                    "waiting until the cap allows it",
                                     subentry_id,
                                     max_activations,
                                 )
                         else:
+                            new = replace(new, activation_pending=False)
                             try:
                                 await dispatch_commanded_state(
                                     solver_shared.NATIVE.hass, device_entity, False

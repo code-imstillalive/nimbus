@@ -194,6 +194,7 @@ from .const import (
     SUBENTRY_TYPE_BATTERY_PARTICIPANT,
     SUBENTRY_TYPE_CONTROLLABLE_LOAD,
 )
+from .store_write import async_put
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -1632,12 +1633,14 @@ class NimbusParticipantRequiredCharge(NumberEntity):
         form = self._subentry.data.get(participant_live.REQUIRED_KEY)
         value, self._form = participant_live.initial(saved.get(self._key), form, 0.0)
         self._attr_native_value = float(value)
-        await self._save(saved)
+        await self._save()
 
-    async def _save(self, saved: dict[str, Any] | None = None) -> None:
-        saved = saved if saved is not None else ((await self._store.async_load()) or {})
-        saved[self._key] = {"value": self._attr_native_value, "form": self._form}
-        await self._store.async_save(saved)
+    async def _save(self) -> None:
+        await async_put(
+            self._store,
+            self._key,
+            {"value": self._attr_native_value, "form": self._form},
+        )
 
     async def async_set_native_value(self, value: float) -> None:
         self._attr_native_value = value
@@ -1682,9 +1685,7 @@ class NimbusParticipantStartCost(NumberEntity):
     async def async_set_native_value(self, value: float) -> None:
         self._attr_native_value = value
         self.async_write_ha_state()
-        saved = (await self._store.async_load()) or {}
-        saved[self._key] = {"value": value}
-        await self._store.async_save(saved)
+        await async_put(self._store, self._key, {"value": value})
 
 
 class NimbusParticipantChargerMinimum(NumberEntity):
@@ -1722,9 +1723,7 @@ class NimbusParticipantChargerMinimum(NumberEntity):
     async def async_set_native_value(self, value: float) -> None:
         self._attr_native_value = value
         self.async_write_ha_state()
-        saved = (await self._store.async_load()) or {}
-        saved[self._key] = {"value": value}
-        await self._store.async_save(saved)
+        await async_put(self._store, self._key, {"value": value})
 
 
 class NimbusParticipantAwakeDraw(NumberEntity):
@@ -1763,6 +1762,4 @@ class NimbusParticipantAwakeDraw(NumberEntity):
     async def async_set_native_value(self, value: float) -> None:
         self._attr_native_value = value
         self.async_write_ha_state()
-        saved = (await self._store.async_load()) or {}
-        saved[self._key] = {"value": value}
-        await self._store.async_save(saved)
+        await async_put(self._store, self._key, {"value": value})

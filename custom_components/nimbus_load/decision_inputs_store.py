@@ -44,6 +44,7 @@ import gzip
 import json
 import logging
 import os
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -80,6 +81,8 @@ class _EntryState:
     root: Path
     open: dict[str, _Segment] = field(default_factory=dict)  # kind -> segment
     dirty: set[str] = field(default_factory=set)
+    #: Ended hours that could not be written yet (a backup, a failed write).
+    waiting: list[tuple[str, str, dict[str, Any]]] = field(default_factory=list)
     last_flush: datetime | None = None
     last_horizon_at: datetime | None = None
     previous_class: str | None = None
@@ -92,6 +95,27 @@ class _EntryState:
 
 
 _STATE: dict[str, _EntryState] = {}
+
+#: While a backup is packed no file here is written or deleted (backup.py).
+#: The time limit is for a backup whose end was never announced.
+PAUSE_MAX_S = 3 * 3600.0
+#: Ended hours kept in memory at most: a pause's worth, of both kinds.
+WAITING_MAX = 8
+_paused_at: float | None = None
+
+
+def pause() -> None:
+    global _paused_at
+    _paused_at = time.monotonic()
+
+
+def resume() -> None:
+    global _paused_at
+    _paused_at = None
+
+
+def paused() -> bool:
+    return _paused_at is not None and time.monotonic() - _paused_at < PAUSE_MAX_S
 
 
 def _root(hass: HomeAssistant, entry_id: str) -> Path:
@@ -251,7 +275,11 @@ async def _async_capture(hass: HomeAssistant, entry_id: str) -> str | None:
     if any(s.key != key for s in st.open.values()):
         await async_flush(hass, entry_id)
         for k in [k for k, s in st.open.items() if s.key != key]:
-            del st.open[k]
+            ended = st.open.pop(k)
+            if k in st.dirty:  # not written: a backup is running, or it failed
+                st.waiting.append((k, ended.key, _file_body(ended)))
+                del st.waiting[:-WAITING_MAX]
+                st.dirty.discard(k)
     # A full horizon makes the head redundant for the same solve, so it is
     # filed only under `horizon`; `async_export` trims it back to a head when
     # only heads are asked for, so every solve still appears.
@@ -344,26 +372,34 @@ def _comparison_sources(hass: HomeAssistant, entry_id: str) -> list[str]:
     return [e for e in value or [] if isinstance(e, str)]
 
 
-async def async_flush(hass: HomeAssistant, entry_id: str) -> None:
-    """Write any unwritten records now. Never raises."""
+def _file_body(seg: _Segment) -> dict[str, Any]:
+    # A file with no series (every head file) keeps #1676's shape.
+    return {"records": seg.records, "configs": seg.configs} | (
+        {"series": seg.series} if seg.series else {}
+    )
+
+
+async def async_flush(
+    hass: HomeAssistant, entry_id: str, *, even_paused: bool = False
+) -> None:
+    """Write any unwritten records now, unless a backup is being packed
+    (`even_paused`: the entry is going, so it is now or never). Never raises."""
     st = _STATE.get(entry_id)
-    if st is None:
+    if st is None or (paused() and not even_paused):
         return
     try:
         segments = [
-            (
-                kind,
-                seg.key,
-                # A file with no series (every head file) keeps #1676's shape.
-                {"records": seg.records, "configs": seg.configs}
-                | ({"series": seg.series} if seg.series else {}),
-            )
-            for kind, seg in st.open.items()
-            if kind in st.dirty
+            *st.waiting,
+            *(
+                (kind, seg.key, _file_body(seg))
+                for kind, seg in st.open.items()
+                if kind in st.dirty
+            ),
         ]
         now = dt_util.utcnow()
         await hass.async_add_executor_job(_flush_and_prune, st.root, segments, now)
         st.dirty.clear()
+        st.waiting.clear()
         st.last_flush = now
     except Exception:
         _LOGGER.debug("Nimbus: decision-input flush failed", exc_info=True)

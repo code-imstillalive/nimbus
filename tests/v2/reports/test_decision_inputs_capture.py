@@ -205,3 +205,54 @@ def test_heads_go_after_48_hours_and_horizons_after_7_days(env, monkeypatch):
         mp.setattr(store, "_state", lambda *_: (_ for _ in ()).throw(OSError("disk")))
         hass.set("sensor.nimbus_solver_battery_forecast", 1.0, _plan(T0, 1.0), T0)
         assert asyncio.run(store.async_capture(hass, "E")) is None
+
+
+def test_no_file_changes_while_a_backup_is_packed(env, monkeypatch, tmp_path):
+    """26 Dec 2026: Home Assistant fails the whole backup when a file it has
+    listed is gone. Records made meanwhile are kept and written afterwards."""
+    from custom_components.nimbus_load import backup
+
+    hass, clock, _ = env
+    root = store._root(hass, "E")
+
+    def names():
+        return sorted(str(p.relative_to(root)) for p in root.rglob("*"))
+
+    clock["now"] = T0
+    _solve(hass, clock, T0, -5.0)
+    asyncio.run(store.async_flush(hass, "E"))
+    before = names()
+    asyncio.run(backup.async_pre_backup(hass))
+    # Over the hour, and long enough that the first file has expired.
+    later = [T0 + timedelta(minutes=50), T0 + timedelta(minutes=70)]
+    for at in [*later, T0 + timedelta(days=9)]:
+        _solve(hass, clock, at, 5.0)
+        assert names() == before
+    asyncio.run(backup.async_post_backup(hass))
+    asyncio.run(store.async_flush(hass, "E"))
+    after = names()
+    assert after != before
+    assert store._STATE["E"].waiting == [] and not store._STATE["E"].dirty
+
+    # The end is never announced: writing starts again by itself.
+    store.pause()
+    assert store.paused()
+    monkeypatch.setattr(
+        store, "_paused_at", store.time.monotonic() - store.PAUSE_MAX_S - 1
+    )
+    assert not store.paused()
+    store.resume()
+
+    # test_deleting_the_hub_takes_its_files_along_and_no_others
+    import custom_components.nimbus_load as hub
+
+    storage = tmp_path / ".storage"
+    (storage / "nimbus_load_SUB.pkl").write_bytes(b"x")
+    (storage / "nimbus_load.settings_history.e").write_text("{}")
+    (storage / "core.config_entries").write_text("{}")
+    (storage / "nimbus_solar_lab").write_text("{}")
+    hub._remove_own_files(storage)
+    assert sorted(p.name for p in storage.iterdir()) == [
+        "core.config_entries",
+        "nimbus_solar_lab",
+    ]

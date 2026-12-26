@@ -195,7 +195,7 @@ def test_switching_stores_the_value_and_solve_on_price_change_rewires_the_watche
         assert tm.state_to_hours(state) == hours
 
     # test_a_time_comes_back_from_its_state_then_its_store_then_the_old_number
-    t, key = _time(last=SimpleNamespace(state="02:45:00"))
+    t, key = _time(last=_last("02:45:00"))
     _run(t.async_added_to_hass())
     assert t._attr_native_value == time(2, 45)
     own, key = _time(own={tm.TIME_SETTINGS[0][0]: {"value": 6.5}})
@@ -272,3 +272,44 @@ def _time(key=None, *, last=None, own=None, number=None, options=None):
     t.writes = []
     t.async_write_ha_state = lambda: t.writes.append(t._attr_native_value)
     return t, key
+
+
+def test_an_edit_survives_a_crash_and_another_setting_saved_beside_it():
+    """26 Dec 2026. Home Assistant saves its restore states every 15 minutes,
+    so after a crash the Store holds the newer edit (number.py's #342 rule,
+    which the times never had)."""
+    key = tm.TIME_SETTINGS[0][0]
+    for written_at, hour in ((200.0, 20), (50.0, 17)):
+        own = {key: {"value": 20.0, "written_at": written_at}}
+        t, _ = _time(last=_last("17:00:00", at=100.0), own=own)
+        _run(t.async_added_to_hass())
+        assert t._attr_native_value.hour == hour
+
+    # Two writers of one file at the same moment: each used to save the file as
+    # it had read it, and the second save dropped the first change.
+    from custom_components.nimbus_load import store_write
+
+    disk: dict = {}
+
+    class SlowStore:
+        key = "one_file"
+
+        async def async_load(self):
+            await asyncio.sleep(0)
+            return dict(disk)
+
+        async def async_save(self, data):
+            await asyncio.sleep(0)
+            disk.clear()
+            disk.update(data)
+
+    async def both():
+        # Two Store objects, as the time and number platforms each make one.
+        return await asyncio.gather(
+            store_write.async_put(SlowStore(), "from", 1),
+            store_write.async_put(SlowStore(), "until", 2),
+            store_write.async_put(SlowStore(), "from", 3),
+        )
+
+    assert _run(both()) == [None, None, 1]
+    assert disk == {"from": 3, "until": 2}

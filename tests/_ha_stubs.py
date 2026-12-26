@@ -762,6 +762,7 @@ def install_ha_stubs() -> None:
         # this at module scope, so it must exist on the stub even for
         # tests that never actually enable the feature.
         async_track_state_change_event=MagicMock(return_value=MagicMock()),
+        async_call_later=MagicMock(return_value=MagicMock()),
     )
     module(
         "homeassistant.helpers.update_coordinator",
