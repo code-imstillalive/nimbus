@@ -271,6 +271,13 @@ def test_training_fetch_marks_unavailable_and_unknown_as_gaps(caplog):
         recent = [(q, 2.0), (q + timedelta(minutes=3), 9.0)]
         asyncio.run(coord._async_pattern_adjust(stamps, res, at, recent=recent))
         assert len(calls) == 2
+        # What it could not explain then is no reason to make it again...
+        for later in (4, 5):
+            at = q + timedelta(minutes=6 + later)
+            asyncio.run(coord._async_pattern_adjust(stamps, res, at, recent=recent))
+        assert len(calls) == 2
+        # ...and a reading too old says nothing.
+        assert coordinator_module._held(recent, q + timedelta(minutes=30)) is None
         calls.pop()
 
         def _boom(*a, **k):

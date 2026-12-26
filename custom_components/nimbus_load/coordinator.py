@@ -23,7 +23,7 @@ import logging
 import math
 import pickle
 from bisect import bisect_right
-from collections.abc import Awaitable, Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
@@ -53,6 +53,7 @@ from .const import (
     CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE,
     CONF_BATTERY_PARTICIPANT_POWER_SENSOR,
     CONF_BATTERY_SENSOR,
+    CONF_CONTROLLABLE_LOAD_POWER_SENSOR,
     CONF_CURTAILMENT_SENSOR,
     CONF_EXPECTED_LOAD_KW,
     CONF_FORECAST_HORIZON_HOURS,
@@ -103,6 +104,7 @@ from .const import (
     SIGNAL_ROLE_TEMPERATURE,
     STALE_MODEL_WARN_DAYS,
     SUBENTRY_TYPE_BATTERY_PARTICIPANT,
+    SUBENTRY_TYPE_CONTROLLABLE_LOAD,
     SUBENTRY_TYPE_SIGNAL,
     TRAINING_SOURCE_HYBRID,
     TRAINING_SOURCE_LTS,
@@ -294,7 +296,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._pattern_older: dict[datetime, float] = {}
         self._pattern_tails: dict[str, tuple[datetime, float] | None] = {}
         self._pattern_state = "empty"  # empty / filling / ready
-        # (quarter hour, forecast, summary, which big loads were running)
+        # (quarter hour, forecast, summary, (big loads' power, level) it saw)
         self._pattern_cache: tuple[datetime, list[float], dict, tuple] | None = None
         # The quarter hour whose finished forecast is kept, and when the one in
         # use was made while an earlier one is held (forecast_hold.py).
@@ -2303,10 +2305,27 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._pattern_tails[sensor] = tail
         self._pattern_grid_end = quarter
 
+    def _planned_elsewhere_now(self) -> float:
+        """What the loads Nimbus switches itself draw of this load now, kW: the
+        plan has them already. For the whole-house meter all of them, for any
+        other load the one it is."""
+        sensors = {
+            sub.data.get(CONF_CONTROLLABLE_LOAD_POWER_SENSOR)
+            for sub in (getattr(self.entry, "subentries", None) or {}).values()
+            if sub.subentry_type == SUBENTRY_TYPE_CONTROLLABLE_LOAD
+        } - {None, "", *self._pattern_sub_meters}
+        if not self._is_whole_house:
+            sensors &= {self._load_sensor}
+        return sum(max(kw, 0.0) for kw in self._drawn_now(sensors).values())
+
     def _pattern_sub_now(self) -> dict[str, float]:
         """What each load marked part of this one draws now, kW."""
+        return self._drawn_now(self._pattern_sub_meters)
+
+    def _drawn_now(self, sensors: Iterable[str]) -> dict[str, float]:
+        """The present reading of each sensor that has one, kW."""
         out = {}
-        for sensor in self._pattern_sub_meters:
+        for sensor in sensors:
             state = self.hass.states.get(sensor)
             if state is None:
                 continue
@@ -2425,20 +2444,9 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         cache = self._pattern_cache
         sub_now = self._pattern_sub_now()
         held = _held(recent or [], now_utc)
-        running = tuple(
-            sorted(k for k, v in sub_now.items() if v > load_pattern.SUB_ON_KW)
-        )
-        moved = (
-            cache is not None
-            and bool(cache[1])
-            and held is not None
-            and not (
-                held[0] - load_pattern.JUMP_KW
-                <= cache[1][0]
-                <= held[1] + load_pattern.JUMP_KW
-            )
-        )
-        if cache is None or cache[0] != quarter or cache[3] != running or moved:
+        planned = self._planned_elsewhere_now()
+        seen = (sub_now, held)
+        if cache is None or cache[0] != quarter or _big_change(cache, seen):
             try:
                 await self._async_pattern_extend(quarter)
                 lookup = getattr(self._trained, "seasonal_lookup", {}) or {}
@@ -2474,6 +2482,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         older=older,
                         sub_now=sub_now,
                         held_now=held,
+                        planned_now=planned,
                     )
 
                 adjusted, info = await self.hass.async_add_executor_job(job)
@@ -2490,12 +2499,12 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     )
                     if k in info
                 }
-                self._pattern_cache = (quarter, list(adjusted), summary, running)
+                self._pattern_cache = (quarter, list(adjusted), summary, seen)
             except Exception:
                 _LOGGER.debug(
                     "%s: pattern adjustment skipped", self.subentry.title, exc_info=True
                 )
-                self._pattern_cache = (quarter, [], {"pattern": "error"}, running)
+                self._pattern_cache = (quarter, [], {"pattern": "error"}, seen)
         cached = self._pattern_cache
         learned = cached[1] if cached is not None else []
         if not learned:
@@ -3082,12 +3091,37 @@ def _held(
     recent: list[tuple[datetime, float]], now_utc: datetime
 ) -> tuple[float, float] | None:
     """The lowest and highest reading in force over the last few minutes
-    (load_pattern.HELD_MINUTES), or None when there is none."""
+    (load_pattern.HELD_MINUTES), or None when the newest is too old to say."""
+    good = sorted((t, v) for t, v in recent if math.isfinite(v))
+    if not good or good[-1][0] < now_utc - 3 * timedelta(
+        minutes=load_pattern.HELD_MINUTES
+    ):
+        return None
     since = now_utc - timedelta(minutes=load_pattern.HELD_MINUTES)
-    before = [v for t, v in recent if t <= since and math.isfinite(v)]
-    inside = [v for t, v in recent if t > since and math.isfinite(v)]
-    values = before[-1:] + inside
-    return (min(values), max(values)) if values else None
+    before = [v for t, v in good if t <= since]
+    values = before[-1:] + [v for t, v in good if t > since]
+    return min(values), max(values)
+
+
+def _big_change(cache: tuple, seen: tuple) -> bool:
+    """Whether a big load started or stopped since the forecast in `cache` was
+    made. Each change counts once: what that forecast had already seen and
+    could not explain is not a reason to make it again."""
+    _quarter, learned, _summary, (subs, band) = cache
+    sub_now, held = seen
+    if any(
+        abs(kw - subs.get(sensor, 0.0)) > load_pattern.SUB_ON_KW
+        for sensor, kw in sub_now.items()
+    ):
+        return True
+    if not learned or held is None:
+        return False
+    jump = load_pattern.JUMP_KW
+    if held[0] - jump <= learned[0] <= held[1] + jump:
+        return False
+    return band is None or any(
+        abs(a - b) > jump for a, b in zip(held, band, strict=True)
+    )
 
 
 def _last_before(

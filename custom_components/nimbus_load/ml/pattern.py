@@ -346,28 +346,51 @@ def _band_index(steps: int) -> np.ndarray:
 # --------------------------------------------------------------------------
 # sub-meters and bursts
 # --------------------------------------------------------------------------
-def _steps_left(longer: list[int], elapsed: int) -> int:
+def _runs(on: np.ndarray) -> list[tuple[int, int]]:
+    """(start, end) of every stretch that is on."""
+    edges = np.flatnonzero(np.diff(np.r_[0, on.astype(int), 0]))
+    return [(int(a), int(b)) for a, b in zip(edges[0::2], edges[1::2], strict=True)]
+
+
+def _steps_left(earlier: list[int], elapsed: int) -> int:
     """How many more steps a run that has lasted `elapsed` goes on: as the
-    typical earlier run that lasted longer did, or, with none to go by, as
-    long again as it has lasted, and an hour at least."""
+    typical earlier run that lasted longer did, or an hour when none did."""
+    longer = [r for r in earlier if r > elapsed]
     if longer:
         return max(1, round(float(np.median(longer)) - elapsed))
-    return max(STEPS_PER_DAY // 24, elapsed)
+    return STEPS_PER_DAY // 24
+
+
+def _runs_like(c: np.ndarray, kw: float) -> list[int]:
+    """Lengths of the earlier runs in c of about this power, in steps. A run
+    shorter than its quarter hours shows less than its power there."""
+    out = []
+    for a, b in _runs(c > SUB_ON_KW):
+        low = 0.25 if b - a <= 2 else 0.6
+        if b < len(c) and low * kw <= float(c[a:b].max()) <= 1.6 * kw:
+            out.append(b - a)
+    return out
 
 
 def _cycles(c: np.ndarray) -> bool:
     """Whether a load has been going on and off by itself over the last three
-    hours (a heat pump, a thermostat). One reading of it then says little."""
-    last = c[-12:]
-    on = last > SUB_ON_KW
-    if np.count_nonzero(np.diff(on.astype(int))) >= 3:
+    hours (a heat pump, a thermostat): one reading of it then says little. A
+    charger that now and then changes its power has not."""
+    last = c[-STEPS_PER_DAY // 8 :]
+    if np.count_nonzero(np.diff((last > SUB_ON_KW).astype(int))) >= 3:
         return True
-    inside = last[1:-1]
-    return bool(on.all() and inside.min() < 0.75 * inside.max())
+    return bool(
+        np.count_nonzero(np.abs(np.diff(last)) > 0.25 * last.max())
+        >= STEPS_PER_DAY // 19
+    )
 
 
 def _sub_forecast(
-    c: np.ndarray, steps: int, tod_now: int, now_kw: float | None = None
+    c: np.ndarray,
+    steps: int,
+    tod_now: int,
+    now_kw: float | None = None,
+    metered: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, str]:
     """(forecast, expected, note) for one burst load from its history c[:n].
 
@@ -386,33 +409,34 @@ def _sub_forecast(
     a car that has not charged by mid-afternoon rarely starts.)
     `tod_now` is the time-of-day step (0..95) of the first forecast step.
     `now_kw`, when given, is its power at this moment: it settles whether it
-    is running, and at what power, unless the load goes on and off by itself.
+    is running, and at what power, unless the load goes on and off by itself
+    (told only for one with its own meter, `metered`).
     """
     n = len(c)
     out: np.ndarray = np.zeros(steps)
     expected: np.ndarray = np.zeros(steps)
     on = np.nan_to_num(c) > SUB_ON_KW
     note = "off"
-    if not on.any():
+    if not on.any() and (now_kw is None or now_kw <= SUB_ON_KW):
         return out, expected, "never ran"
     # run lengths of earlier sessions
-    edges = np.flatnonzero(np.diff(np.concatenate([[0], on.astype(int), [0]])))
-    starts, ends = edges[0::2], edges[1::2]
-    runs = [int(e - s0) for s0, e in zip(starts, ends) if e < n]
-    cycling = _cycles(c)
-    running = bool(on[-1]) if now_kw is None else now_kw > SUB_ON_KW
+    every = _runs(on)
+    runs = [e - s0 for s0, e in every if e < n]
+    cycling = metered and _cycles(c)
+    # One that was on stays on down to half the threshold, so a load that
+    # hovers around it doesn't flicker.
+    running = bool(on[-1]) and (now_kw is None or now_kw > SUB_ON_KW / 2)
+    running = running or (now_kw is not None and now_kw > SUB_ON_KW)
     if cycling:
         # Its average, for the next hour; its habit below says the rest.
         running = False
         note = "on and off"
     if running:
-        elapsed = int(n - starts[-1]) if on[-1] else 0
-        longer = [r for r in runs if r > elapsed]
-        left = _steps_left(longer, elapsed)
+        begun = every[-1][0] if on[-1] else n
+        elapsed = n - begun if on[-1] else 0
+        left = _steps_left(runs, elapsed)
         out[: min(left, steps)] = (
-            now_kw
-            if now_kw is not None
-            else float(np.mean(c[max(int(starts[-1]), n - 2) : n]))
+            now_kw if now_kw is not None else float(np.mean(c[max(begun, n - 2) : n]))
         )
         note = f"running, about {left * STEP_MINUTES} min left"
     # days like today
@@ -451,8 +475,7 @@ def _sub_forecast(
                 out = np.where(habit, expected if cycling else usual, out)
                 note += ", habit on days like today"
     if cycling:
-        soon = np.arange(steps) < STEPS_PER_DAY // 24
-        out = np.where(soon & (out == 0), float(np.mean(c[-12:])), out)
+        out[: STEPS_PER_DAY // 24] = float(np.mean(c[-STEPS_PER_DAY // 8 :]))
     expected = np.where(out > 0, out, expected)
     return out, expected, note
 
@@ -682,6 +705,7 @@ def adapt_forecast(
     older: dict[datetime, float] | None = None,
     sub_now: dict[str, float] | None = None,
     held_now: tuple[float, float] | None = None,
+    planned_now: float = 0.0,
     _debug: bool = False,
 ) -> tuple[list[float], dict]:
     """The model's forecast `base` (one value per stamp; the first stamp may
@@ -712,6 +736,8 @@ def adapt_forecast(
     held_now    optional (lowest, highest) kW of the load itself over the last
                 HELD_MINUTES: a big load without a meter of its own shows as
                 a level the forecast can't explain.
+    planned_now what loads that are planned on their own draw of it now, kW:
+                explained, so never carried on here.
 
     With too little history (under 3 days, or the last 24 h mostly missing)
     `base` is returned unchanged and info["pattern"] says why.
@@ -748,14 +774,15 @@ def adapt_forecast(
     sub_fc = np.zeros(steps)
     sub_exp = np.zeros(steps)
     sub_notes = {}
+    sub_more = 0.0  # what metered loads draw now beyond their forecast
     if sub_meters:
         sub_hist = np.zeros(n)
         for name, sm in sub_meters.items():
             c = np.nan_to_num(_dense(sm, anchor, n))
             sub_hist += c
-            f, ex_kw, note = _sub_forecast(
-                c, steps, tod_first, (sub_now or {}).get(name)
-            )
+            drawn = (sub_now or {}).get(name)
+            f, ex_kw, note = _sub_forecast(c, steps, tod_first, drawn, metered=True)
+            sub_more += max((drawn or 0.0) - float(f[0]), 0.0)
             sub_fc += f
             sub_exp += ex_kw
             sub_notes[name] = note
@@ -1016,16 +1043,28 @@ def adapt_forecast(
 
     out = list(base)
     final = np.where(np.isfinite(house_c), house_c + sub_fc, base_arr)
-    if held_now is not None and held_now[0] - final[0] > JUMP_KW:
+    explained = float(final[0]) + sub_more
+    if held_now is not None and held_now[0] - planned_now - explained > JUMP_KW:
         # Something big is running that nothing above accounts for: it has no
         # meter of its own, or started since the last full quarter hour. It
-        # goes on for as long as this load's earlier bursts did.
-        jump = float(held_now[0] - final[0])
-        edges = np.flatnonzero(np.diff(np.r_[0, sub_hist > SUB_ON_KW, 0]))
-        lengths = [int(b - a) for a, b in zip(edges[0::2], edges[1::2]) if b < n]
-        left = min(_steps_left(lengths, 0), steps)
+        # goes on for as long as this load's earlier runs of that size did.
+        jump = float(held_now[0] - planned_now - explained)
+        # An hour at most: a shower and a car look alike for the first minutes,
+        # and the next quarter hours tell them apart.
+        left = min(_steps_left(_runs_like(sub_hist, jump), 0), STEPS_PER_DAY // 24)
+        left = min(left, steps)
         final[:left] += jump
-        sub_notes["now"] = f"{jump:.1f} kW more than forecast, about {15 * left} min"
+        sub_notes["now"] = (
+            f"{jump:.1f} kW more than forecast, about {left * STEP_MINUTES} min"
+        )
+    elif held_now is not None and explained - max(held_now[1], 0.0) > JUMP_KW:
+        # The other way: something the forecast carries on has stopped, or
+        # draws less now. Nothing is taken below what the load draws.
+        now_kw = max(held_now[1], 0.0)
+        soon = final[: STEPS_PER_DAY // 24]
+        drop = float(final[0]) - now_kw
+        soon[:] = np.minimum(soon, np.maximum(soon - drop, now_kw))
+        sub_notes["now"] = f"{drop:.1f} kW less than forecast"
     for k in range(steps):
         out[offset + k] = float(final[k])
     if offset > 0:
