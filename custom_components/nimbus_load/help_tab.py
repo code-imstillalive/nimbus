@@ -3090,6 +3090,10 @@ WIZARD_STEPS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "Integration page → + Add battery participant",
         ("config_subentries", "battery_participant", "step", "user"),
     ),
+    (
+        "Integration page → + Add household member",
+        ("config_subentries", "household_member", "step", "user"),
+    ),
 )
 
 
