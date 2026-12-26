@@ -23,6 +23,14 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - Install shapes (#2394): the currency and what is left out: installs outside Australia, unseen live there. The price spellings: a price sensor in one of them. The forecast fix: installs with a load marked part of another. The database rows: installs with a Site Import Limit. Seen live on the test box, which is in Australia; Mark Purcell's and the testers' installs: unseen live.
 - Internal: tests 1020 -> 1020 (named parts in existing tests).
 
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at 8b8331fe** (`release/0.150.0`; installed untagged from the release PR's branch, whose `custom_components/` is identical, and restarted at about 09:02 AEST, 27 Dec; read through 09:16).
+  - 127 of the 131 Nimbus entities carrying a version read 0.150.0; the other four are the daily reports. Plan `optimal`, all 149 settings unchanged, no Nimbus ERROR line and no Nimbus repair.
+  - **In Australia nothing moves:** every tab but Help is the same as in 0.149.0, and all the Solver tab's fixed-height cards fit their boxes.
+  - **Database rows of the allowed charge sensor, measured over about 40 minutes of each:** 9.4 a minute before and 2.8 after, or 70 % fewer. That is less than the day worked out above.
+  - **The Control Panel card for a German home** was drawn with the test box's figures and the country and currency switched: `€` and `ct` throughout, no P2P.
+  - Not exercised on devhub: a home outside Australia (the setup forms there are covered by a test on a real Home Assistant), a price in `ct/kWh`, a small load marked part of another, another card with "mushroom" in its name. Covered by the tests, and the forecast by replaying one house.
+- Consumer check: no new setting and no entity id changes. `sensor.nimbus_battery_allowed_charge_kw` is in steps of 0.1 kW and can be up to 0.2 kW under the real room. House forecasts change where a load is marked part of another. Outside Australia the Solver tab, the setup forms and the Control Panel leave P2P and AEMO out until they are used; for the new Solver tab use Help, *Check for updates*, *Add updated tabs beside mine*.
+
 ## [0.149.0] - 2026-12-27
 
 **Who is home is in the load forecast, and a full review of the code: what it found is fixed.**
