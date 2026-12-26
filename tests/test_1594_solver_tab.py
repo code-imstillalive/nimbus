@@ -220,6 +220,30 @@ def test_the_sliders_are_sliders():
             total = re.sub(r"{{.*?}}", "", total)
             assert total.count("|") == columns + 1, hidden
 
+    # test_money_is_in_the_homes_own_currency (nimbus #2872): the tabs had `$`
+    # and `¢` written in, so a home on the euro read "$2.50" for 2.50 euros.
+    from custom_components.nimbus_load import help_tab
+
+    def written(currency, build):
+        view = solver_tab.resolve(build(), _lookup_all, currency)
+        return json.dumps(view, ensure_ascii=False)
+
+    help_tab._strings()
+    for build in (solver_tab.template, help_tab.template):
+        dollars = written(None, build)
+        for currency in ("AUD", "USD", "NZD"):
+            assert written(currency, build) == dollars  # as it always was
+        euros = written("EUR", build)
+        # What is left is code, and three Australian market figures.
+        left = re.findall(r"(?<!_forecast)(?<!ha-markdown)\$.{0,8}", euros)
+        assert all(x.startswith(("$23.20", "$5,000/M", "$5/kWh")) for x in left), left
+        assert "¢" not in euros and " c/kWh" not in euros
+    euros = written("EUR", solver_tab.template)
+    for text in ("| Buy ct | Fees ct |", "Net€ |", "earns €{{", "'€' + v.toFixed("):
+        assert text in euros, text
+    krona = written("SEK", solver_tab.template)
+    assert "earns kr {{" in krona and "Net kr |" in krona and "öre/kWh" in krona
+
     # test_every_settings_card_fits_its_box (household, 26 Dec 2026: two rows
     # added to Features left scrollbars). The estimate reads up to 9 % under
     # what their Chrome measured, so a card needs that much room.

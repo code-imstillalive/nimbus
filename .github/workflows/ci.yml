@@ -250,6 +250,7 @@ jobs:
             custom_components/nimbus_load/p5min.py \
             custom_components/nimbus_load/p5min_guard.py \
             custom_components/nimbus_load/power_input_check.py \
+            custom_components/nimbus_load/money_text.py \
             custom_components/nimbus_load/power_units.py \
             custom_components/nimbus_load/price_intervals.py \
             custom_components/nimbus_load/sensor_discovery.py \

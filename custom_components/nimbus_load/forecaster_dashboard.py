@@ -314,7 +314,8 @@ def _solver_resolver(hass: HomeAssistant) -> Any:
             return value if isinstance(value, str) and value else None
         return by_uid.get(f"{entry.entry_id}_{key}")
 
-    return lambda view: solver_tab.resolve(view, lookup)
+    currency = getattr(getattr(hass, "config", None), "currency", None)
+    return lambda view: solver_tab.resolve(view, lookup, currency)
 
 
 def dashboard_config(resolve: Any = None) -> dict[str, Any]:

@@ -27,6 +27,9 @@ rate in gold with the matched share beside it (for example **20.1 · 31%**) in
 every period with P2P matched, also when spot pays more; **0** where none is
 matched ([#2540](https://github.com/code-imstillalive/nimbus/pull/2540)).
 
+Money is shown in the currency set in Home Assistant (Settings → System → General): `$`
+and `¢`, `€` and `ct`, `£` and `p`, and so on.
+
 **Outside Australia** the Solver tab leaves out what only an Australian home can use:
 the two P2P cards, figures and column, and the AEMO and P5MIN settings. It goes by the
 country set in Home Assistant (Settings → System → General); with none set, everything

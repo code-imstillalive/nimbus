@@ -52,8 +52,10 @@ from collections.abc import Callable
 from typing import Any
 
 try:
+    from .money_text import localise
     from .power_units import POWER_TO_KW, power_scale_to_kw
 except ImportError:  # loaded standalone (tests)
+    from money_text import localise  # type: ignore[no-redef]
     from power_units import POWER_TO_KW, power_scale_to_kw  # type: ignore[no-redef]
 
 # A card is (title, rows, note). A row is (key, name), or
@@ -2263,7 +2265,11 @@ _WITHOUT: dict[str, tuple[tuple[str, str], ...]] = {
 _TEXT_REF = re.compile(r"\$\{@([a-z0-9_:]+)\}")
 
 
-def resolve(value: Any, lookup: Callable[[str], str | None]) -> Any:
+def resolve(
+    value: Any,
+    lookup: Callable[[str], str | None],
+    currency: str | None = None,
+) -> Any:
     """`value` with every `@key` replaced by this install's entity_id.
 
     `lookup("nimbus_solver_lp_status")` returns the entity_id or None;
@@ -2271,6 +2277,7 @@ def resolve(value: Any, lookup: Callable[[str], str | None]) -> Any:
     `lookup("option:battery_sensor")` the hub option. Anything unresolved is
     dropped: a card whose `entity` is missing, or one entry of an
     `entities` list. An `entities` card left empty is dropped with it.
+    `currency` is Home Assistant's: the signs in the texts follow it.
     """
     value = copy.deepcopy(value)
     hidden = [what for what in _WITHOUT if lookup(f"hide:{what}") == "yes"]
@@ -2296,7 +2303,8 @@ def resolve(value: Any, lookup: Callable[[str], str | None]) -> Any:
             # `${@key}` inside text (a markdown card's live values).
             for old, new in replaced:
                 node = node.replace(old, new)
-            return _TEXT_REF.sub(lambda m: lookup(m.group(1)) or "", node)
+            node = _TEXT_REF.sub(lambda m: lookup(m.group(1)) or "", node)
+            return localise(node, currency)
         if not isinstance(node, dict):
             return node
         # `nimbus_hide: "p2p"`: not for an install that can't use it (nimbus

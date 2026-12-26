@@ -96,3 +96,40 @@ def test_renamed_and_pathless_tabs_are_the_households_own():
     # NUC1, 4 Nov: the view editor's empty "cards"/"badges" are not a change,
     # so a tab added a minute earlier and renamed reads up to date.
     assert got["control-panel"]["mine"] == 6 and got["control-panel"]["same"] is True
+
+    # test_the_cards_show_the_homes_own_currency (nimbus #2872): each card's
+    # helper, run with Home Assistant's currency.
+    for name, helper in (
+        ("nimbus-dispatch-card-v4.js", "nimbusDispatchMoney"),
+        ("nimbus-regret-card.js", "nimbusRegretMoney"),
+        ("nimbus-topology-card.js", "nimbusTopologyMoney"),
+    ):
+        text = (CARD.parent / name).read_text(encoding="utf-8")
+        start = text.index(f"function {helper}(")
+        body = text[start : text.index("\n}\n", start) + 3]
+        code = "\n".join(
+            x
+            for x in text.replace(body, "").splitlines()
+            if not x.strip().startswith("//")
+        )
+        assert not any(bare in code for bare in ("'$'", '"$"', ">$<", ">$'")), name
+        run = subprocess.run(
+            [
+                "node",
+                "-e",
+                body + "console.log(JSON.stringify([undefined, 'AUD', 'USD', 'EUR',"
+                f" 'GBP', 'SEK', 'nonsense'].map((c) => {helper}("
+                "{ config: { currency: c } }))));",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+            timeout=30,
+        )
+        dollar = {"sign": "$", "amount": "$", "cent": "c", "centSign": "\u00a2"}
+        none, aud, usd, eur, gbp, sek, nonsense = json.loads(run.stdout)
+        assert none == aud == usd == nonsense == dollar, name  # as it always was
+        assert (eur["amount"], eur["cent"], eur["centSign"]) == ("€", "ct", "ct")
+        assert (gbp["amount"], gbp["cent"]) == ("£", "p")
+        assert (sek["amount"], sek["sign"], sek["cent"]) == ("kr ", "kr", "öre")
