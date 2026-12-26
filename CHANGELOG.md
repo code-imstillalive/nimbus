@@ -8,6 +8,19 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.148.0] - 2026-12-26
+
+**A big load that is running is in the plan.**
+
+- **A car charger, spa, oven or any other big load that is running now is counted while it runs.** Since 0.137.0 the load forecast looked at the quarter hour just begun, still empty, and took a running load for off. The plan then expected it to be gone within a minute: it planned battery charging the grid connection had no room for, and waited for cheaper prices it had no time for.
+  - A load marked part of the whole house is read live, so starting, stopping and slowing down count at the next update. One that goes on and off by itself, like a heat pump, counts by its average.
+  - A load without a meter of its own counts once the house has held 3 kW more than the forecast for 5 minutes, and is dropped again once it has held 3 kW less. A kettle doesn't.
+  - Between quarter hours the forecast no longer moves with every reading.
+  - Measured on 19 real car charges at one house (forecast against use, average miss over the next 45 minutes, 6 minutes after the start): 7.0 to 1.1 kWh with the charger's own meter, 7.3 to 3.4 with only the house meter. How long a run goes on is still a guess from earlier ones: over three hours the miss is 9 to 13 kWh. An oven at the same time every day, seen only by the house meter, is forecast very slightly worse (0.39 to 0.44 kWh).
+  - A car set up as a Battery Participant is planned on its own, as before.
+- Install shapes (#2394): every install with a load forecast. Seen live on the test box; Mark Purcell's and the tester's installs: unseen live.
+- Internal: tests 1020 -> 1020 (named parts in existing tests).
+
 ## [0.147.0] - 2026-12-26
 
 **Load forecasts follow the weather: cooling on hot days, heating on cold nights.**
@@ -19,6 +32,14 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
   - What was learned is on each forecast sensor, under `pattern`, `weather`.
 - Install shapes (#2394): every install whose hub has a Temperature sensor (°C or °F) and about nine days of history; beyond the days the recorder keeps, it learns from Home Assistant's hourly statistics. Without one, forecasts are exactly as before. Mark Purcell's and the tester's installs: unseen live.
 - Internal: tests 1020 -> 1020 (named parts in existing tests).
+
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at 18d61eae** (`release/0.147.0`; installed untagged from the release PR's branch and restarted at about 10:08 AEST, 26 Dec; the code since then differs by one comment in `const.py`; read through 10:30).
+  - 127 of the 131 Nimbus entities carrying a version read 0.147.0; the other four are the daily reports. Plan `optimal`, the settings from before unchanged and the new switch on, no Nimbus ERROR line and no Nimbus repair.
+  - **The weather's part:** the test box keeps about 10 days of readings. With the hourly statistics it is used on 4 of its 18 load forecasts: the whole house and the three air conditioning circuits. The other 14 are left as they were.
+  - **The switch:** turned off (on an earlier build of this change), every load read `off` at the next quarter hour; it was turned on again after.
+  - **Card heights:** all 18 fixed-height cards of the Solver tab fit. 17 are unchanged since they were measured in a browser with cards 457 px wide. Features was not measured again: its earlier height plus an upper bound for the new row and note is 1,509 px in a 1,528 px box.
+  - Not exercised on devhub: heating (it is summer there), a Fahrenheit sensor, an install without hourly statistics. Covered by the tests.
+- Consumer check: one new switch, listed above. Load forecasts of loads that cool or heat change, and the plans made from them. No entity id, name or other setting changes. An existing Solver tab gets the switch's row from the Help tab: *Check for updates*, then *Add updated tabs beside mine*.
 
 ## [0.146.1] - 2026-12-26
 
