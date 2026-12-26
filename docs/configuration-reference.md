@@ -321,7 +321,7 @@ tune these directly, no need to re-run the wizard. Every entry in
 | `number.nimbus_solver_proximal_weight_kw` | Cross-Solve Proximal Weight: Penalty on changing the plan from the last solve | 0.005 | 0-0.1 | $/kWh |
 | `number.nimbus_solver_battery_charge_earliness_budget_kw` | Battery Charge Earliness Weight: Tie-break toward charging earlier when two plans cost the same | 0.005 | 0-0.1 | $/kWh |
 | `number.nimbus_solver_price_spike_threshold` | Price Spike Threshold: A price at or above this is a spike | 0.0 | 0-20 | $/kWh |
-| `number.nimbus_solver_price_spike_discharge_kw` | Price Spike Discharge Rate: How hard to sell into a spike when armed | 0.0 | 0-100 | kW |
+| `number.nimbus_solver_price_spike_discharge_kw` | Price Spike Discharge Rate: How hard to sell into a spike when armed | 0.0 | 0-1000 | kW |
 
 **Charge start on a provisional price** (two switches on the Solver tab, next to Mode Change Minimum Gain). Some retailers show their forecast for an interval as the current price for its first seconds (LocalVolts: a `Fcst` row, then the firm price 12–36 s in).
 

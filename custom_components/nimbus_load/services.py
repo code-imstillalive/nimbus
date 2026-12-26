@@ -360,14 +360,16 @@ def _service_schema_from_wizard() -> vol.Schema:
     stripped: dict[Any, Any] = {}
     for key, value in _controllable_load_schema({}).schema.items():
         name = getattr(key, "schema", key)
-        stripped[vol.Optional(name)] = value
+        # None clears a field on an update (see the handler); the form's own
+        # field types refused it.
+        stripped[vol.Optional(name)] = vol.Any(None, value)
     stripped.update(
         {
             vol.Optional("subentry_id"): str,
-            vol.Optional(CONF_CONTROLLABLE_LOAD_POWER_SENSOR): str,
-            vol.Optional(CONF_THERMAL_TEMPERATURE_ENTITY): str,
-            vol.Optional(CONF_DEFERRABLE_DONE_ENTITY): str,
-            vol.Optional(CONF_DEFERRABLE_VALUE_PER_KWH_ENTITY): str,
+            vol.Optional(CONF_CONTROLLABLE_LOAD_POWER_SENSOR): vol.Any(None, str),
+            vol.Optional(CONF_THERMAL_TEMPERATURE_ENTITY): vol.Any(None, str),
+            vol.Optional(CONF_DEFERRABLE_DONE_ENTITY): vol.Any(None, str),
+            vol.Optional(CONF_DEFERRABLE_VALUE_PER_KWH_ENTITY): vol.Any(None, str),
         }
     )
     return vol.Schema(stripped)
@@ -1090,6 +1092,7 @@ async def _async_handle_set_controllable_load(
         result_subentry_id = existing.subentry_id
         created = False
     else:
+        data = {k: v for k, v in data.items() if v is not None}
         new_subentry = ConfigSubentry(
             data=data,
             subentry_type=SUBENTRY_TYPE_CONTROLLABLE_LOAD,

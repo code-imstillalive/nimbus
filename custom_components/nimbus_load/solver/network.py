@@ -502,19 +502,20 @@ def excess_and_short_rates(
 ) -> tuple[float, float]:
     """($/kWh for importing over the limit, $/kWh a P2P block falls short).
 
-    The excess (#390) is ten times the dearest import, at least $5. A short
-    kWh (#1761) costs more than anything it could earn or save elsewhere, so a
-    block is delivered whenever something real can. It costs LESS than the
-    excess: until 26 Dec 2026 it cost more, and a block bigger than the
-    inverter can carry over the house was planned as delivered in full, the
-    house "imported" beside the export, which one meter can't show."""
+    A short kWh (#1761) costs ten times the dearest import (at least $5) and
+    more than it could earn or save anywhere else, so a block is delivered
+    whenever something real can. The excess (#390) costs more still, also after
+    the sale it would pay for: until 26 Dec 2026 it cost less, and a block
+    bigger than the inverter can carry over the house was planned as delivered
+    in full, the house "imported" beside the export, which one meter can't
+    show."""
 
     def largest(prices: Any) -> float:
         return 0.0 if prices is None else float(np.max(np.abs(prices)))
 
     real = largest(import_price) + largest(export_price) + largest(bonus_price)
-    excess = max(10.0 * float(np.max(import_price)), 5.0, 4.0 * real)
-    return excess, 0.5 * excess + real
+    base = max(10.0 * float(np.max(import_price)), 5.0)
+    return 1.1 * base + 2.0 * real, base + real
 
 
 #: A battery that starts under its minimum has this long to get back to it.
@@ -6532,17 +6533,33 @@ def _deliver_short_blocks_first(plan: Plan, kwargs: dict[str, Any]) -> Plan:
     hours = np.asarray(periods.hours, dtype=np.float64)[:n]
     fixed = np.asarray(grid.fixed_export_kw, dtype=np.float64)[:n]
     under_way = _block_under_way_is_short(periods, kwargs["previous_plan"])
+    # The most that can leave the site in each period: the batteries at full
+    # power and the solar, less the house.
+    carry = np.full(n, sum(float(bt.max_discharge_kw) for bt in kwargs["batteries"]))
+    carry += np.asarray(kwargs["solar"].forecast_kw, dtype=np.float64)[:n]
+    for load in kwargs["loads"] or []:
+        carry -= np.asarray(load.forecast_kw, dtype=np.float64)[:n]
+    carry = np.maximum(carry, 0.0)
+    floor_kwh = sum(float(bt.min_soc_kwh) for bt in kwargs["batteries"])
+
+    def lacks_energy(a: int, b: int) -> bool:
+        """Short because the battery runs out, which is what this pass is for. A
+        block the inverter can't carry over the house is short too, with energy
+        to spare: that one is delivered as far as it goes, never weighed
+        against its sale price and dropped (26 Dec 2026)."""
+        beyond = np.maximum(fixed[a:b] - carry[a:b], 0.0)
+        short = np.maximum(plan.p2p_block_short_kw[a:b] - beyond, 0.0)
+        short_kwh = float(np.sum(short * hours[a:b]))
+        left_kwh = float(plan.battery_soc_kwh[b - 1]) - floor_kwh
+        return short_kwh > P2P_SHORT_BLOCK_MIN_KWH and left_kwh < short_kwh
+
     short_runs = [
         (a, b)
         for a, b in _committed_runs(fixed)
         # A period-0 price-spike override (#694) exports above the pin: that
         # block is the override's this solve.
         if not (a == 0 and plan.grid_export_kw[0] > fixed[0] + 1e-6)
-        and (
-            (a == 0 and under_way)
-            or float(np.sum(plan.p2p_block_short_kw[a:b] * hours[a:b]))
-            > P2P_SHORT_BLOCK_MIN_KWH
-        )
+        and ((a == 0 and under_way) or lacks_energy(a, b))
     ]
     if not short_runs:
         return plan
@@ -6565,15 +6582,11 @@ def _deliver_short_blocks_first(plan: Plan, kwargs: dict[str, Any]) -> Plan:
     if worth.status != "optimal":
         return plan
     front = np.asarray(grid.fixed_export_kw, dtype=np.float64).copy()
-    # The most that can leave the site in each period: laid out faster than this,
-    # what doesn't fit was lost instead of following in the next period.
-    carry = np.full(n, sum(float(bt.max_discharge_kw) for bt in kwargs["batteries"]))
-    carry += np.asarray(kwargs["solar"].forecast_kw, dtype=np.float64)[:n]
-    for load in kwargs["loads"] or []:
-        carry -= np.asarray(load.forecast_kw, dtype=np.float64)[:n]
     for a, b in short_runs:
         left = float(np.sum(worth.grid_export_kw[a:b] * hours[a:b]))
         for t in range(a, b):
+            # Laid out faster than it can leave, the rest was lost instead of
+            # following in the next period.
             rate = min(
                 float(fixed[t]), float(carry[t]), max(left, 0.0) / float(hours[t])
             )

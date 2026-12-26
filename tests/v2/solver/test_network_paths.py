@@ -315,6 +315,27 @@ def test_a_circuit_naming_an_unknown_load_is_refused_by_name():
     assert big.p2p_block_short_kw[:2] == pytest.approx([2.0, 2.0], abs=1e-4)
     assert big.grid_import_excess_kw.sum() == pytest.approx(0.0, abs=1e-6)
 
+    # Short by a little for that reason and nearly full: still delivered as far
+    # as it goes, at a sale price too low to be worth a block for itself.
+    nearly = build_plan(
+        periods=PeriodGrid(np.full(4, 0.5)),
+        grid=GridConfig(
+            import_price=np.full(4, 0.30),
+            export_price=np.full(4, 0.02),
+            import_limit_kw=40.0,
+            export_limit_kw=40.0,
+            fixed_export_kw=np.array([19.5, 19.5, np.nan, np.nan]),
+        ),
+        batteries=[_battery(initial_soc_kwh=50.0, salvage_value=0.12)],
+        solar=SolarConfig(forecast_kw=np.zeros(4)),
+        loads=[LoadConfig(name="house", forecast_kw=np.ones(4))],
+    )
+    assert nearly.grid_export_kw[:2] == pytest.approx([19.0, 19.0], abs=1e-4)
+    for prices in ([0.3], [20.0], [0.01], [-1.0]):
+        for sale in ([0.1], [25.0]):
+            excess, short = network.excess_and_short_rates(prices, sale, [0.2])
+            assert excess - sale[0] - 0.2 > short > abs(prices[0]) + sale[0] + 0.2
+
     # test_a_battery_under_its_minimum_waits_for_a_cheap_hour (#328's own words;
     # 26 Dec 2026): 0.1 kWh under it at the evening peak was bought at once.
     evening = [0.60] * 6 + [0.15] * 6 + [0.30] * 6

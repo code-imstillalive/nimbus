@@ -1065,7 +1065,7 @@ _DESCRIPTIONS: tuple[_SolverNumberDescription, ...] = (
         "Price Spike Discharge Rate",
         DEFAULT_SOLVER_PRICE_SPIKE_DISCHARGE_KW,
         0,
-        100,
+        1000,
         0.1,
         "kW",
         device_class=NumberDeviceClass.POWER,
