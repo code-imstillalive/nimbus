@@ -294,7 +294,8 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._pattern_older: dict[datetime, float] = {}
         self._pattern_tails: dict[str, tuple[datetime, float] | None] = {}
         self._pattern_state = "empty"  # empty / filling / ready
-        self._pattern_cache: tuple[datetime, list[float], dict] | None = None
+        # (quarter hour, forecast, summary, which big loads were running)
+        self._pattern_cache: tuple[datetime, list[float], dict, tuple] | None = None
         # The quarter hour whose finished forecast is kept, and when the one in
         # use was made while an earlier one is held (forecast_hold.py).
         self._hold_quarter: datetime | None = None
@@ -2302,6 +2303,24 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._pattern_tails[sensor] = tail
         self._pattern_grid_end = quarter
 
+    def _pattern_sub_now(self) -> dict[str, float]:
+        """What each load marked part of this one draws now, kW."""
+        out = {}
+        for sensor in self._pattern_sub_meters:
+            state = self.hass.states.get(sensor)
+            if state is None:
+                continue
+            try:
+                kw = float(state.state)
+            except (TypeError, ValueError):
+                continue
+            unit = state.attributes.get("unit_of_measurement")
+            if self._convert_power_for_target:
+                kw = power_to_kw(kw, unit)
+            if kw is not None and math.isfinite(kw):
+                out[sensor] = kw
+        return out
+
     async def _async_pattern_older(
         self, start: datetime, end: datetime
     ) -> dict[datetime, float]:
@@ -2389,11 +2408,12 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         result: PredictionResult,
         now_utc: datetime,
         temp_forecast: list[tuple[datetime, float]] | None = None,
+        recent: list[tuple[datetime, float]] | None = None,
     ) -> PredictionResult:
         """The forecast adjusted by the house's recent usage
         (ml/pattern.py), with the model's band moved by the same amount.
-        Recomputed once per quarter hour; between, the last adjustment is
-        reused by position. Never raises: on any error the model's own
+        Recomputed once per quarter hour, and at once when a big load starts or
+        stops; between, the last forecast stands. Never raises: on any error the model's own
         forecast is returned."""
         preds = list(result.values)
         if self._pattern_state != "ready":
@@ -2403,7 +2423,22 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             minute=now_utc.minute - now_utc.minute % 15, second=0, microsecond=0
         )
         cache = self._pattern_cache
-        if cache is None or cache[0] != quarter:
+        sub_now = self._pattern_sub_now()
+        held = _held(recent or [], now_utc)
+        running = tuple(
+            sorted(k for k, v in sub_now.items() if v > load_pattern.SUB_ON_KW)
+        )
+        moved = (
+            cache is not None
+            and bool(cache[1])
+            and held is not None
+            and not (
+                held[0] - load_pattern.JUMP_KW
+                <= cache[1][0]
+                <= held[1] + load_pattern.JUMP_KW
+            )
+        )
+        if cache is None or cache[0] != quarter or cache[3] != running or moved:
             try:
                 await self._async_pattern_extend(quarter)
                 lookup = getattr(self._trained, "seasonal_lookup", {}) or {}
@@ -2437,13 +2472,11 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         temps=temps,
                         local_offset_steps=offset,
                         older=older,
+                        sub_now=sub_now,
+                        held_now=held,
                     )
 
                 adjusted, info = await self.hass.async_add_executor_job(job)
-                deltas = [a - b for a, b in zip(adjusted, preds, strict=True)]
-                # "now" (off the quarter hour) takes the first step's change.
-                if len(deltas) > 1:
-                    deltas[0] = deltas[1]
                 # Only a short summary is published (the per-step lists would
                 # pass the recorder's attribute limit).
                 summary = {
@@ -2457,19 +2490,22 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     )
                     if k in info
                 }
-                self._pattern_cache = (quarter, deltas, summary)
+                self._pattern_cache = (quarter, list(adjusted), summary, running)
             except Exception:
                 _LOGGER.debug(
                     "%s: pattern adjustment skipped", self.subentry.title, exc_info=True
                 )
-                self._pattern_cache = (quarter, [], {"pattern": "error"})
+                self._pattern_cache = (quarter, [], {"pattern": "error"}, running)
         cached = self._pattern_cache
-        deltas = cached[1] if cached is not None else []
-        if not deltas:
+        learned = cached[1] if cached is not None else []
+        if not learned:
             return result
+        # The learned forecast stands until the next one: the model's own moves
+        # with every reading, and adding a kept change to a moved model swung
+        # the forecast by the size of a car charger. Past its end the last
+        # step's change is kept.
+        deltas = [a - b for a, b in zip(learned, preds, strict=False)]
 
-        # Reused between quarter hours: step i keeps its own change; a longer
-        # forecast keeps the last one's.
         def shifted(values: list[float]) -> list[float]:
             out = []
             for i, v in enumerate(values):
@@ -2767,7 +2803,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         preds = result.values
         if self._pattern_eligible:
             result = await self._async_pattern_adjust(
-                timestamps, result, now_utc, temp_forecast
+                timestamps, result, now_utc, temp_forecast, recent_load_values
             )
             preds = result.values
         # nimbus #1847: away times take the away profile.
@@ -3040,6 +3076,18 @@ def _predict_now_then_clock(
             model_upper=list(head.model_upper) + list(tail.model_upper),
         )
     return PredictionResult(values=values)
+
+
+def _held(
+    recent: list[tuple[datetime, float]], now_utc: datetime
+) -> tuple[float, float] | None:
+    """The lowest and highest reading in force over the last few minutes
+    (load_pattern.HELD_MINUTES), or None when there is none."""
+    since = now_utc - timedelta(minutes=load_pattern.HELD_MINUTES)
+    before = [v for t, v in recent if t <= since and math.isfinite(v)]
+    inside = [v for t, v in recent if t > since and math.isfinite(v)]
+    values = before[-1:] + inside
+    return (min(values), max(values)) if values else None
 
 
 def _last_before(
