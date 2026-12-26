@@ -622,7 +622,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         own, so the forecast must not carry them too."""
         if not self._is_whole_house:
             return []
-        out = []
+        out: list[tuple[str, bool, str | None]] = []
         for sub in (getattr(self.entry, "subentries", None) or {}).values():
             if sub.subentry_type != SUBENTRY_TYPE_BATTERY_PARTICIPANT:
                 continue
