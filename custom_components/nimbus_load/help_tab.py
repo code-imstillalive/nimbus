@@ -225,6 +225,17 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.147.0",
+        "26 Dec 2026",
+        (
+            (
+                "Load forecasts follow the weather: each load learns what it uses "
+                "for cooling on hot days and heating on cold nights. It needs the "
+                "hub's Temperature sensor. The switch is on the Solver tab, Features."
+            ),
+        ),
+    ),
+    (
         "0.146.1",
         "26 Dec 2026",
         (
