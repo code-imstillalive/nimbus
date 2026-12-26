@@ -45,6 +45,7 @@ from homeassistant.loader import async_get_integration
 from . import known_sources
 from .const import (
     CONF_BATTERY_LEARNING_ENABLED,
+    CONF_LOAD_WEATHER_ENABLED,
     CONF_SOLVE_ON_PRICE_CHANGE,
     CONF_SOLVER_AUTO_INCLUDE_KNOWN_SOLAR,
     CONF_SOLVER_CALIBRATED_OBJECTIVE_ENABLED,
@@ -61,6 +62,7 @@ from .const import (
     CONF_SOLVER_SCORE_CONTROLLABLE_LOADS_ENABLED,
     CONF_SOLVER_STOCHASTIC_DISPATCH,
     DEFAULT_BATTERY_LEARNING_ENABLED,
+    DEFAULT_LOAD_WEATHER_ENABLED,
     DEFAULT_SOLVE_ON_PRICE_CHANGE,
     DEFAULT_SOLVER_AUTO_INCLUDE_KNOWN_SOLAR,
     DEFAULT_SOLVER_CALIBRATED_OBJECTIVE_ENABLED,
@@ -379,6 +381,15 @@ async def async_setup_entry(
                 CONF_BATTERY_LEARNING_ENABLED,
                 "Battery Learning",
                 DEFAULT_BATTERY_LEARNING_ENABLED,
+                sw_version,
+                shared_store,
+            ),
+            # Read by coordinator.py each quarter hour.
+            NimbusSolverSwitch(
+                entry,
+                CONF_LOAD_WEATHER_ENABLED,
+                "Load Forecast Follows Weather",
+                DEFAULT_LOAD_WEATHER_ENABLED,
                 sw_version,
                 shared_store,
             ),

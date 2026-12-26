@@ -63,7 +63,8 @@ info: "pattern" (on / off / too_little_history), "pattern_weights" (top
 experts per cell), "p10"/"p90" (an 80 % band from the blend's own recent
 misses), "sub_forecast" (the burst-load part of the values), "sub_expected"
 (chance-weighted burst load, for energy planning), "sub_meters" (notes),
-"temperature" (used / not given).
+"temperature" (used / not given), "weather" (the part that follows the
+temperature, weather_load.py: on / why not, and its strengths).
 """
 
 from __future__ import annotations
@@ -74,6 +75,11 @@ from bisect import bisect_right
 from datetime import datetime, timedelta
 
 import numpy as np
+
+try:
+    from .weather_load import split as _split_weather
+except ImportError:  # run outside the package (tests, tools)
+    from weather_load import split as _split_weather  # type: ignore[no-redef]
 
 STEP_MINUTES = 15
 STEPS_PER_DAY = 24 * 60 // STEP_MINUTES
@@ -631,6 +637,9 @@ def adapt_forecast(
     sub_meters: dict[str, dict[datetime, float]] | None = None,
     temps: dict[datetime, float] | None = None,
     past_bases: dict[datetime, list[float]] | None = None,
+    weather: bool = True,
+    local_offset_steps: int = 0,
+    older: dict[datetime, float] | None = None,
     _debug: bool = False,
 ) -> tuple[list[float], dict]:
     """The model's forecast `base` (one value per stamp; the first stamp may
@@ -647,6 +656,14 @@ def adapt_forecast(
                 grid (gaps are fine; held up to 90 minutes).
     past_bases  optional {origin: [kW per 15 min from origin]}: the model's
                 own earlier forecasts, to score the model on what it said.
+    weather     with `temps`: take the part that follows the temperature out
+                before learning, and add it back for the temperatures ahead.
+    local_offset_steps  local time minus the stamps' own, in 15-minute steps:
+                people cool and heat by the local time of day.
+    older       the load's hourly means, on the same grid, from before `series`
+                begins: Home Assistant keeps readings for 10 days unless told
+                otherwise, too few hot and cold days to learn the weather from.
+                Only the weather's part is learned from them.
 
     With too little history (under 3 days, or the last 24 h mostly missing)
     `base` is returned unchanged and info["pattern"] says why.
@@ -692,6 +709,27 @@ def adapt_forecast(
             sub_notes["bursts"] = note
     has_sub = bool(sub_hist.any())
 
+    # ---- take the weather's part out (weather_load.py) ------------------
+    # What is left is what the experts learn from; the weather's part of the
+    # hours ahead is added back to their forecast at the end.
+    temp_arr = _dense_hold(temps, anchor - step * n, n + steps) if temps else None
+    weather_load = None
+    weather_note = "off"
+    if temp_arr is not None and weather:
+        seen = y
+        if older:
+            seen = np.where(np.isfinite(y), y, _dense(older, anchor, n))
+        weather_load, weather_note = _split_weather(
+            seen, temp_arr, (tod_first + local_offset_steps - n) % STEPS_PER_DAY
+        )
+    lift = 0.0
+    if weather_load is not None:
+        # The rest can fall below zero in single hours (the strengths are one
+        # per part of the day). Lifted by a constant while it is learned, so
+        # nothing is cut off, and lowered again at the end.
+        lift = float(weather_load.past.max())
+        y = y - weather_load.past + lift
+
     # ---- the model profile on the index axis ----------------------------
     span = n + steps
     t0 = anchor - step * n
@@ -716,6 +754,16 @@ def adapt_forecast(
         )
         cnt = np.bincount(key_all[cut:n], minlength=7 * STEPS_PER_DAY)
         table = np.maximum(table - num / np.maximum(cnt, 1), 0.0)
+    if weather_load is not None:
+        # The same for the weather's average part.
+        cut = max(0, n - 45 * STEPS_PER_DAY)
+        num = np.bincount(
+            key_all[cut:n],
+            weights=weather_load.past[cut:n],
+            minlength=7 * STEPS_PER_DAY,
+        )
+        cnt = np.bincount(key_all[cut:n], minlength=7 * STEPS_PER_DAY)
+        table = table - num / np.maximum(cnt, 1) + lift
     prof = table[key_all]
 
     # ---- cells: (horizon band, time of day of the target) ---------------
@@ -736,9 +784,6 @@ def adapt_forecast(
         )
 
     # ---- the state expert, fitted now and at earlier checkpoints --------
-    temp_arr = None
-    if temps:
-        temp_arr = _dense_hold(temps, t0, span)
     state = _State(y, steps, temp_arr, bucket_of_tod, tod0, nq)
     beta_now = state.fit(n) if "reg" not in DISABLED else None
     checkpoints: list[tuple[int, np.ndarray]] = []
@@ -767,7 +812,12 @@ def adapt_forecast(
         return np.maximum(vals - cut, 0.0)
 
     if "model" not in DISABLED:
-        now["model"] = model_house(base_arr, n)
+        own = model_house(base_arr, n)
+        if weather_load is not None:
+            # The model knows the temperature ahead, so its forecast already
+            # holds the weather's part: taken out, not counted twice.
+            own = own - weather_load.ahead + lift
+        now["model"] = own
     names = list(now)
     loss = {m: np.zeros(ncell) for m in names}
     wsum = {m: np.zeros(ncell) for m in names}
@@ -792,6 +842,8 @@ def adapt_forecast(
         if "model" in now:
             if back in pb and len(pb[back]) >= h:
                 ex["model"] = model_house(np.asarray(pb[back][:h], dtype=float), e)
+                if weather_load is not None:
+                    ex["model"] = ex["model"] - weather_load.past[e : e + h] + lift
             elif not pb:
                 stand_in = ex.get(MODEL_STAND_IN)
                 if stand_in is not None:
@@ -895,6 +947,8 @@ def adapt_forecast(
         )
         corr = MISS_SHARE * miss[(tod_now + np.arange(steps)) % STEPS_PER_DAY]
     house_c = np.where(np.isfinite(house), np.maximum(house + corr, 0.0), np.nan)
+    if weather_load is not None:
+        house_c = np.maximum(house_c - lift + weather_load.ahead, 0.0)
 
     out = list(base)
     final = np.where(np.isfinite(house_c), house_c + sub_fc, base_arr)
@@ -934,6 +988,8 @@ def adapt_forecast(
         "sub_expected": [round(float(v), 3) for v in sub_exp],
         "sub_meters": sub_notes,
         "temperature": "used" if state.ta is not None else "not given",
+        "weather": {"state": weather_note}
+        | (weather_load.describe() if weather_load is not None else {}),
     }
     if _debug:
         fb = now.get("model", base_arr)

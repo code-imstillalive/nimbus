@@ -23,7 +23,7 @@ filled in.
 
 | Field | Purpose |
 |---|---|
-| Temperature sensor | Real outdoor/ambient temperature — a model input feature (e.g. "AC load rises with temperature"). |
+| Temperature sensor | Real outdoor/ambient temperature — a model input feature (e.g. "AC load rises with temperature"). Each load also learns from it what it uses for cooling and heating (see [Load forecasts and the weather](entities.md#load-forecasts-and-the-weather)). |
 | Temperature forecast sensor | A sensor exposing a forward-looking temperature forecast attribute, so predictions for *future* periods use tomorrow's forecast, not just today's reading. |
 | Humidity sensor | Real outdoor/ambient humidity — same role as temperature, for humidity-correlated loads. |
 | Home / away | An entity that says whether anyone is home: a person, a zone (home while it counts anyone), a group of people (home when anyone in it is), or a presence binary_sensor or input_boolean. A `binary_sensor` group set to `all: true` reads as home only when everyone is, so point this at the group that matches what "home" means for your load. While away, each load's forecast is the house's own base load at that time of day, then its own away pattern once it has seen 3 away days; away periods are left out of training. A load keeps this only where it forecasts its latest away day better than without it. Its `occupancy` attribute says what was used. |

@@ -225,6 +225,17 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.147.0",
+        "26 Dec 2026",
+        (
+            (
+                "Load forecasts follow the weather: each load learns what it uses "
+                "for cooling on hot days and heating on cold nights. It needs the "
+                "hub's Temperature sensor. The switch is on the Solver tab, Features."
+            ),
+        ),
+    ),
+    (
         "0.146.1",
         "26 Dec 2026",
         (
@@ -2801,6 +2812,10 @@ SETTINGS: dict[str, tuple[str, str]] = {
     "battery_learning_enabled": (
         "Learns what 1 % of the battery really gives, and shows it under Performance.",
         "On by default. No plan uses it.",
+    ),
+    "load_weather_enabled": (
+        "Load forecasts follow the temperature: cooling on hot days, heating on cold nights, learned from each load.",
+        "On by default. A load it doesn't help keeps its forecast as it is.",
     ),
     "solver_offer_curve_enabled": (
         "Publishes how the plan's grid use responds to price.",
