@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from nimbus_load.ml import blend, pattern, weather_load
+from nimbus_load.ml import blend, members, pattern, weather_load
 from nimbus_load.ml import occupancy as occ
 from nimbus_load.ml.features import build_features
 
@@ -525,6 +525,28 @@ def test_blending_is_a_weighted_mean_and_the_spread_is_the_range():
     # A kettle: high now, not held.
     over, note = house(past, held=(float(quiet[e]), float(quiet[e]) + 3.5))
     assert abs(over).max() < 0.6 and "now" not in note
+
+    # test_what_a_household_member_adds_is_learned (26 Dec 2026)
+    rng = np.random.default_rng(0)
+    n = 45 * 96
+    tod = (np.arange(n) + 64) % 96  # from 16:00
+    home = np.zeros((3, n))
+    for day in range(45):
+        home[0, day * 96 : day * 96 + 96] = day % 7 in (3, 4, 5)
+        home[1, day * 96 : day * 96 + 96] = day % 11 < 4
+    home[2] = np.nan  # a name nobody has said anything about yet
+    use = 1.0 + rng.normal(0, 0.3, n)
+    use += 0.8 * home[0] * ((tod >= 76) | (tod < 32))
+    kw = members.learn(use, home, 64)
+    assert kw[0] == pytest.approx([0.8, 0.8, 0.0, 0.0], abs=0.08)
+    assert abs(kw[1:]).max() < 0.08
+    back = members.adds(kw, np.ones((3, 96)), 0)
+    assert back[90] == pytest.approx(0.8, abs=0.15) and abs(back[70]) < 0.1
+    # Two stays are too few to learn from.
+    assert not members.learn(use, home[:1] * (np.arange(n) < 12 * 96), 64).any() or (
+        home[0, : 12 * 96].reshape(-1, 96).max(axis=1).sum() >= 3
+    )
+    assert not members.learn(use, home[:1] * (np.arange(n) < 5 * 96), 64).any()
 
     # Too few temperatures, or none: no weather part, never an error.
     assert weather_load.split(load[:n], np.full(len(load), np.nan), 0) == (

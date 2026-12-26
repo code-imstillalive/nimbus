@@ -790,6 +790,36 @@
       "error": {
         "entity_not_found": "That entity doesn't exist in Home Assistant. Check the entity ID for a typo, or pick it from the list."
       }
+    },
+    "household_member": {
+      "flow_title": "Household member",
+      "entry_type": "Household member",
+      "initiate_flow": {
+        "user": "Household member",
+        "reconfigure": "Household member"
+      },
+      "step": {
+        "user": {
+          "title": "{action} a household member",
+          "description": "Someone who lives here, comes and goes, or stays as a guest. Nimbus learns what the house uses when they are home and forecasts it on the nights they are. They need not be a Home Assistant user. You get a switch, \"<name> home\", to tap when they come or go. It learns once it knows at least 3 nights with them home and 3 without. 🔴 = required.",
+          "data": {
+            "household_member_name": "🔴 Name",
+            "household_member_usual_days": "Nights they usually stay (optional)",
+            "household_member_sign": "Something in their room that shows they were here (optional)",
+            "household_member_follows": "What says they are home (optional)"
+          },
+          "data_description": {
+            "household_member_name": "For example \"Alex\", or just \"Guests\".",
+            "household_member_usual_days": "The switch follows these nights by itself. A tap overrides them until their usual nights next change over.",
+            "household_member_sign": "Their air conditioner, a light or a TV. Used only to look back: a night it was on for an hour or more counts as a night they were home, so Nimbus can learn from the history you already have.",
+            "household_member_follows": "Their phone, a calendar, a schedule or a helper that is on while they are here. When set, the switch follows it and a tap has no effect."
+          }
+        }
+      },
+      "error": {
+        "entity_not_found": "That entity doesn't exist in Home Assistant. Check the entity ID for a typo, or pick it from the list.",
+        "name_needed": "Give them a name."
+      }
     }
   },
   "selector": {
@@ -866,6 +896,17 @@
         "forecast_only": "Forecast only (compare first; the plan does not use it)",
         "blend": "Blend it with my other solar forecasts",
         "replace": "Plan on it alone (my other forecasts only fill in where it has none)"
+      }
+    },
+    "household_member_usual_days": {
+      "options": {
+        "mon": "Monday",
+        "tue": "Tuesday",
+        "wed": "Wednesday",
+        "thu": "Thursday",
+        "fri": "Friday",
+        "sat": "Saturday",
+        "sun": "Sunday"
       }
     }
   },

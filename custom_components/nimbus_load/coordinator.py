@@ -44,6 +44,7 @@ from homeassistant.util import dt as dt_util
 from . import (
     device_observation,
     forecast_hold,
+    household_members,
     temp_forecast_store,
     temperature_history,
 )
@@ -296,6 +297,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._pattern_older: dict[datetime, float] = {}
         self._pattern_tails: dict[str, tuple[datetime, float] | None] = {}
         self._pattern_state = "empty"  # empty / filling / ready
+        self._pattern_home: tuple[bool, ...] = ()
         # (quarter hour, forecast, summary, (big loads' power, level) it saw)
         self._pattern_cache: tuple[datetime, list[float], dict, tuple] | None = None
         # The quarter hour whose finished forecast is kept, and when the one in
@@ -2305,6 +2307,27 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._pattern_tails[sensor] = tail
         self._pattern_grid_end = quarter
 
+    async def _async_pattern_people(
+        self,
+        series: dict[datetime, float],
+        quarter: datetime,
+        steps: int,
+        temps: dict[datetime, float] | None,
+    ) -> household_members.People | None:
+        """What the household members add to this load, or None when there are
+        none or nothing was learned."""
+        if not household_members.members(self.entry):
+            return None
+        try:
+            return await household_members.async_people(
+                self.hass, self.entry, series, quarter, steps, temps
+            )
+        except Exception:
+            _LOGGER.debug(
+                "%s: household members skipped", self.subentry.title, exc_info=True
+            )
+            return None
+
     def _planned_elsewhere_now(self) -> float:
         """What the loads Nimbus switches itself draw of this load now, kW: the
         plan has them already. For the whole-house meter all of them, for any
@@ -2446,6 +2469,9 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         held = _held(recent or [], now_utc)
         planned = self._planned_elsewhere_now()
         seen = (sub_now, held)
+        home = household_members.home_now(self.hass, self.entry)
+        if home != self._pattern_home:  # someone was tapped home or away
+            self._pattern_home, cache = home, None
         if cache is None or cache[0] != quarter or _big_change(cache, seen):
             try:
                 await self._async_pattern_extend(quarter)
@@ -2470,6 +2496,18 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     quarter, stamps[-1] + timedelta(minutes=15), temp_forecast or []
                 )
 
+                people = await self._async_pattern_people(
+                    series, quarter, len(stamps), temps
+                )
+                if people is not None:
+                    # What each person adds is learned apart: out of the
+                    # history, and back in for the hours they are expected.
+                    series = people.without(series)
+                    preds = people.typical_off(preds, stamps)
+                    profile = people.typical_off_profile(profile)
+                    if held is not None:
+                        held = (held[0] - people.now, held[1] - people.now)
+
                 def job() -> tuple[list[float], dict]:
                     return load_pattern.adapt_forecast(
                         preds,
@@ -2486,6 +2524,9 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     )
 
                 adjusted, info = await self.hass.async_add_executor_job(job)
+                if people is not None:
+                    adjusted = people.back_in(adjusted, stamps)
+                    info["members"] = people.summary
                 # Only a short summary is published (the per-step lists would
                 # pass the recorder's attribute limit).
                 summary = {
@@ -2496,6 +2537,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         "sub_meters",
                         "temperature",
                         "weather",
+                        "members",
                     )
                     if k in info
                 }

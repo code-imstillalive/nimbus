@@ -53,6 +53,15 @@ SUBENTRY_TYPE_BATTERY_TOWER: Final = "battery_tower"
 # the household-mode price presets reach the pool heater.
 SUBENTRY_TYPE_CONTROLLABLE_LOAD: Final = "controllable_load"
 
+# Household member (household_members.py): a person whose stays the load
+# forecasts learn. Not a Home Assistant user: a name, and what tells Nimbus
+# when they are home.
+SUBENTRY_TYPE_HOUSEHOLD_MEMBER: Final = "household_member"
+CONF_HOUSEHOLD_MEMBER_NAME: Final = "household_member_name"
+CONF_HOUSEHOLD_MEMBER_USUAL_DAYS: Final = "household_member_usual_days"
+CONF_HOUSEHOLD_MEMBER_FOLLOWS: Final = "household_member_follows"
+CONF_HOUSEHOLD_MEMBER_SIGN: Final = "household_member_sign"
+
 # Power Source fields -- one real hardware unit that connects to the
 # switchboard (an inverter, a hybrid battery/inverter unit, a battery-
 # only BMS, etc). Both sensors optional: a PV-only unit has no real
