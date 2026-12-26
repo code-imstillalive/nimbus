@@ -230,6 +230,10 @@ def test_a_setting_still_restoring_or_unreadable_is_unresolved(monkeypatch, capl
     ):  # the two fields of the 2026-08-23 incident
         assert key in sm._SOLVER_ALL_KEYS
 
+    # no_plan_is_made_from_settings_still_being_restored
+    with monkeypatch.context() as mp:
+        _no_plan_is_made_from_settings_still_being_restored(mp)
+
 
 # --- every setting the solve reads reaches it (#485, 2026-08-23) -----------------------------
 # The solver reads its settings only through this sensor's attributes. A key
@@ -241,3 +245,38 @@ _hub_options = importlib.import_module(
     "custom_components.nimbus_load.flows.hub_options"
 )
 _const = importlib.import_module("custom_components.nimbus_load.const")
+
+
+def _no_plan_is_made_from_settings_still_being_restored(monkeypatch):
+    """26 Dec 2026: only the required settings held the first plan back; a P2P
+    block or a cost still being restored read as "not set"."""
+    key = "solver_p2p_block_1_rate_kw"
+    assert key in sm._SOLVER_NUMBER_ENTITY_KEYS and key not in sm._SOLVER_REQUIRED_KEYS
+    eid = f"number.nimbus_{key}"
+    states = {**_numbers(), eid: SimpleNamespace(state="unavailable")}
+    clock = SimpleNamespace(now=100.0)
+    waits, written = [], []
+    monkeypatch.setattr(sm.time, "monotonic", lambda: clock.now)
+    monkeypatch.setattr(
+        sm, "async_call_later", lambda _h, delay, fn: waits.append(fn) or (lambda: None)
+    )
+    s = _sensor(monkeypatch, states, renamed={f"hub1_{key}": eid})
+    reg = SimpleNamespace(disabled_by=None)
+    Registry.async_get = lambda self, _eid: reg
+    s.async_write_ha_state = lambda: written.append(s.native_value)
+    asyncio.run(s.async_added_to_hass())
+    assert s.native_value == "unconfigured"
+    attrs = s.extra_state_attributes
+    assert attrs["restoring"] is True and attrs["settings_restoring"] == [key]
+    # Back: said at once, not at the next poll.
+    states[eid] = SimpleNamespace(state="14.0")
+    waits.pop()(object())  # the timer
+    assert written == ["configured"]
+    # One that never comes back, or that the user disabled, stops nothing.
+    states[eid] = SimpleNamespace(state="unknown")
+    reg.disabled_by = "user"
+    assert s.native_value == "configured"
+    reg.disabled_by = None
+    assert s.native_value == "unconfigured"
+    clock.now += sm.SETTLE_S + 1
+    assert s.native_value == "configured"

@@ -42,6 +42,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import (
+    async_call_later,
     async_track_state_change_event,
     async_track_time_interval,
 )
@@ -2441,6 +2442,10 @@ class NimbusControllableLoadTemperatureForecastSensor(
         }
 
 
+#: The longest a setting still being restored holds the first plan back (s).
+SETTLE_S = 60.0
+
+
 class NimbusSolverConfigSensor(SensorEntity):
     """Bridges the hub's own Solver settings (flows/hub_options.py's
     "Solver settings" wizard, entry.options) out to a plain sensor an
@@ -2480,6 +2485,9 @@ class NimbusSolverConfigSensor(SensorEntity):
         # with no direct signal that this sensor was the one that
         # temporarily said unconfigured. See #85 for the full trace.
         self._last_computed_state: str | None = None
+        # When this entity was added (monotonic), for _settling_keys().
+        self._added_at: float | None = None
+        self._settle_unsub: Callable[[], None] | None = None
         self._attr_unique_id = f"{entry.entry_id}_solver_config"
         # Fixed entity_id (same technique/reasoning as NimbusForecastSensor's
         # own entity_id assignment above) -- there's only ever one of these
@@ -2574,6 +2582,50 @@ class NimbusSolverConfigSensor(SensorEntity):
         never entry.options-backed (those are durable across restart).
         """
         return [k for k in _SOLVER_REQUIRED_KEYS if self._resolve(k) in (None, "")]
+
+    def _settling_keys(self) -> list[str]:
+        """Settings still being restored just after a start or reload. The
+        required ones already hold a plan back; an optional one read as "not
+        set" (a P2P block, the sell margin, a cost), and a first plan could be
+        made without it. Only for SETTLE_S, so an entity that never gets a
+        value can't stop planning, and never for one the user disabled."""
+        if self._added_at is None or time.monotonic() - self._added_at > SETTLE_S:
+            return []
+        registry = er.async_get(self.hass)
+        out = []
+        for domain, keys in _SOLVER_ENTITY_KEYS_BY_DOMAIN:
+            for key in keys:
+                eid = registry.async_get_entity_id(
+                    domain, DOMAIN, f"{self._entry.entry_id}_{key}"
+                )
+                if not isinstance(eid, str):
+                    continue
+                reg = registry.async_get(eid)
+                if reg is not None and reg.disabled_by is not None:
+                    continue
+                state = self.hass.states.get(eid)
+                if state is None or state.state in ("unknown", "unavailable"):
+                    out.append(key)
+        return sorted(out)
+
+    async def async_added_to_hass(self) -> None:
+        self._added_at = time.monotonic()
+        self._settle_check()
+
+    async def async_will_remove_from_hass(self) -> None:
+        if self._settle_unsub is not None:
+            self._settle_unsub()
+            self._settle_unsub = None
+
+    @callback
+    def _settle_check(self, _now: Any = None) -> None:
+        """Say "configured" as soon as the last setting is back, not at the
+        next 30 s poll."""
+        self._settle_unsub = None
+        if self._settling_keys():
+            self._settle_unsub = async_call_later(self.hass, 2.0, self._settle_check)
+        elif _now is not None:
+            self.async_write_ha_state()
 
     def _restoring_keys(self, unresolved: list[str]) -> bool:
         """True when every unresolved key is a setting entity that exists but
@@ -2693,7 +2745,9 @@ class NimbusSolverConfigSensor(SensorEntity):
         transition-detection/logging side effect this used to also
         perform inline, moved out per nimbus issue #362 finding 4b.
         """
-        return "configured" if not self._unresolved_required_keys() else "unconfigured"
+        if self._unresolved_required_keys() or self._settling_keys():
+            return "unconfigured"
+        return "configured"
 
     @property
     def extra_state_attributes(self) -> dict:
@@ -2712,7 +2766,11 @@ class NimbusSolverConfigSensor(SensorEntity):
         # settling -- see this class's own docstring for the full flap
         # story.
         attrs["unresolved_required_keys"] = self._unresolved_required_keys()
-        attrs["restoring"] = self._restoring_keys(attrs["unresolved_required_keys"])
+        settling = self._settling_keys()
+        attrs["restoring"] = bool(settling) or self._restoring_keys(
+            attrs["unresolved_required_keys"]
+        )
+        attrs["settings_restoring"] = settling
         # nimbus issue #495 (Signals 6/7 of #489): `region` and
         # `postcode_prefix` are both in the telemetry schema's own
         # top-level `required` array and neither existed anywhere in
@@ -4913,6 +4971,21 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
         # nimbus-issues #41: since when (monotonic) the grid and battery
         # readings have gone without a settled pair; None while paired.
         self._unsettled_since: float | None = None
+        # Since when (monotonic) a reading the allowance needs is missing.
+        self._missing_since: float | None = None
+        self._missing_unsub: Callable[[], None] | None = None
+
+    def _cancel_missing(self) -> None:
+        if self._missing_unsub is not None:
+            self._missing_unsub()
+            self._missing_unsub = None
+
+    @callback
+    def _on_missing_over(self, _now: Any) -> None:
+        # Nothing may report again while every meter is down, so time this.
+        self._missing_unsub = None
+        self._recompute()
+        self.async_write_ha_state()
 
     def _own(self, domain: str, key: str) -> str:
         # The registry's id for this hub's own number/switch (#343).
@@ -5014,6 +5087,7 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
         if self._unsub is not None:
             self._unsub()
             self._unsub = None
+        self._cancel_missing()
 
     @callback
     def _on_change(self, _event: Any) -> None:
@@ -5034,10 +5108,10 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
         positive_is_charge = bool(
             self._entry.options.get(CONF_SOLVER_BATTERY_POWER_POSITIVE_IS_CHARGE)
         )
+        # Signed: a battery discharging now stops feeding the house when it
+        # turns to charge, so that counts against the room (Mark Purcell, #2258).
         charging = (
-            None
-            if battery is None
-            else max(0.0, battery if positive_is_charge else -battery)
+            None if battery is None else (battery if positive_is_charge else -battery)
         )
         importing = (
             None if grid is None else (grid if grid_positive_is_import else -grid)
@@ -5080,6 +5154,21 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
         # the battery reading missing while the limit is on.
         state = site_limit.limit_state(limit, allowed)
         off = state == "off"
+        # 26 Dec 2026: a meter that drops out for a moment took the cap with
+        # it, and a held-back charge went to full power. The last figure stands
+        # for MISSING_HOLD_S; only then is there no number.
+        held = False
+        if state != "no reading":
+            self._missing_since = None
+            self._cancel_missing()
+        elif self._published is not None:
+            if self._missing_since is None:
+                self._missing_since = now
+                self._missing_unsub = async_call_later(
+                    self.hass, site_limit.MISSING_HOLD_S + 1, self._on_missing_over
+                )
+            if now - self._missing_since < site_limit.MISSING_HOLD_S:
+                held, allowed, state = True, self._published, "held"
         self._attr_available = state != "no reading"
         # Attributes stay live every tick (the site import guard reads them);
         # the value moves only by a step, and is held while the grid and
@@ -5090,6 +5179,7 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
             "status": {
                 "off": "off: the Site Import Limit is 0, so there is no cap",
                 "on": "on",
+                "held": "a reading is missing: the last figure stands for a moment",
             }.get(state, "no reading: the grid meter or the battery power is missing"),
             "site_import_limit_kw": limit,
             "grid_kw": grid,
@@ -5097,11 +5187,13 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
             "battery_kw": battery,
             # Sign resolved: what the battery is charging at now, so a guard
             # needs no knowledge of the inverter's convention.
-            "charging_kw": None if charging is None else round(charging, 2),
+            "charging_kw": None if charging is None else round(max(0.0, charging), 2),
             "grid_sensor": grid_id,
             "battery_power_sensor": battery_id,
             # nimbus-issues #41: how the allowance was worked out.
-            "worked_out_from": None if off else source,
+            "worked_out_from": (
+                None if off else "the last reading (held)" if held else source
+            ),
             "house_sensor": house_id,
             "house_kw": None if house is None else round(house, 2),
             "cars_outside_house_meter_kw": round(outside, 2),

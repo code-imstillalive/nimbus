@@ -1857,19 +1857,28 @@ def expected_run_hours(run_hours: tuple[float, ...], age_hours: float) -> float:
 
 
 def run_started_at(
-    readings: list[tuple[datetime, float]], threshold_kw: float
+    readings: list[tuple[datetime, float]],
+    threshold_kw: float,
+    now: datetime | None = None,
 ) -> datetime | None:
     """When the run going on now started, from raw readings: the first
     reading of the trailing stretch at or above `threshold_kw` (a dip shorter
-    than RUN_OFF_GRACE_MINUTES doesn't break it). None when not running."""
+    than RUN_OFF_GRACE_MINUTES doesn't break it). None when not running.
+
+    Home Assistant keeps only changes, so a steady load has no reading since it
+    started or stopped: how long it has been off runs from the reading that
+    said so until `now` (the last reading when not given)."""
     ordered = sorted(readings, key=lambda p: _dst_safe_key(p[0]))
     above = [p for p in ordered if p[1] >= threshold_kw]
     if not above:
         return None
     grace = timedelta(minutes=RUN_OFF_GRACE_MINUTES)
-    off_for = _dst_safe_key(ordered[-1][0]) - _dst_safe_key(above[-1][0])
-    if ordered[-1][1] < threshold_kw and off_for >= grace:
-        return None
+    last_on = _dst_safe_key(above[-1][0])
+    off_since = next((t for t, _v in ordered if _dst_safe_key(t) > last_on), None)
+    if ordered[-1][1] < threshold_kw and off_since is not None:
+        until = _dst_safe_key(now if now is not None else ordered[-1][0])
+        if until - _dst_safe_key(off_since) >= grace:
+            return None
     start = above[-1][0]
     for t, v in reversed(ordered):
         if v >= threshold_kw:
@@ -1901,6 +1910,7 @@ def predict(
     learned_when_off: bool = False,
     run_started: datetime | None = None,
     burst_stopped: bool = False,
+    now: datetime | None = None,
 ) -> PredictionResult:
     """Predict load at each of `timestamps` (must be ascending, evenly
     spaced by `resample_minutes`), given matching `temps`/`humidities`/
@@ -2069,7 +2079,10 @@ def predict(
         ordered = sorted(recent_load_values, key=lambda p: _dst_safe_key(p[0]))
         above = [p for p in ordered if p[1] >= threshold]
         if above:
-            age = _dst_safe_key(ordered[-1][0]) - _dst_safe_key(run_started)
+            # To now, not to the last reading: a steady load's last one is the
+            # moment it started, and it always looked as if it just had.
+            until = _dst_safe_key(now if now is not None else ordered[-1][0])
+            age = until - _dst_safe_key(run_started)
             total = expected_run_hours(
                 trained.run_hours, max(0.0, age.total_seconds() / 3600.0)
             )

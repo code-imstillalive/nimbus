@@ -211,6 +211,12 @@ def _the_cars_charging_is_not_learned_as_house_load(tmp_path, monkeypatch):
     # A gap in the car's reading: the meter as it is. No car: untouched.
     assert hm.without_charging(house[:2], [([(t[0], nan)], None)]) == house[:2]
     assert hm.without_charging(house, []) is house
+    # Hourly statistics, before t[4]: the hour less the car's same hour. The car
+    # reported at t[1] and then slept: it is not held on (26 Dec 2026).
+    house = [(t[1], 13.0), (t[2], 12.0), (t[3], 2.0), (t[5], 12.0)]
+    cars = [([(t[1], 11.0), (t[5], 11.0)], None)]
+    got = hm.without_charging(house, cars, t[4])
+    assert got == [(t[1], 2.0), (t[2], 12.0), (t[3], 2.0), (t[5], 1.0)]
     # The same room for the two sensors as the plan's current minute.
     live = importlib.import_module(
         "custom_components.nimbus_load.solver_inputs.extra_batteries"

@@ -39,12 +39,11 @@ already-configured household (like this one, which just finished the old
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
 import time
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Final
 
 from homeassistant.components.number import (
     NumberDeviceClass,
@@ -194,6 +193,7 @@ from .const import (
     SUBENTRY_TYPE_BATTERY_PARTICIPANT,
     SUBENTRY_TYPE_CONTROLLABLE_LOAD,
 )
+from .store_write import async_put
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -220,16 +220,17 @@ PARALLEL_UPDATES = 0
 _STORAGE_VERSION = 1
 
 
+#: No Configure form value was ever recorded beside a load's live number.
+NO_FORM: Final = object()
+
+
 @dataclass
 class _SharedNumberStore:
-    """One Store + one lock, shared by every NimbusSolverNumber instance
-    for a given config entry -- every field lives in the SAME small JSON
-    file, so writes must be serialized (read-modify-write across
-    independent entity instances would otherwise race if two fields are
-    edited back-to-back quickly)."""
+    """One Store, shared by every NimbusSolverNumber instance for a given
+    config entry. Every field lives in the SAME small JSON file, so writes take
+    turns (`store_write.async_put`)."""
 
     store: Store[dict[str, Any]]
-    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     async def async_read(self, key: str) -> float | None:
         entry = await self._async_read_entry(key)
@@ -264,19 +265,27 @@ class _SharedNumberStore:
         except (TypeError, ValueError, KeyError):
             return None
 
-    async def async_write(self, key: str, value: float) -> None:
-        async with self.lock:
-            try:
-                data = await self.store.async_load() or {}
-            except Exception:  # noqa: BLE001 -- same reasoning as async_read
-                data = {}
-            # nimbus #2656: a Solver-tab change goes in the settings history.
-            prev = data.get(key)
-            old = prev.get("value") if isinstance(prev, dict) else prev
-            # #342: record when this layer wrote, so async_added_to_hass()
-            # can keep a newer Store edit over a stale restore-state dump.
-            data[key] = {"value": value, "written_at": time.time()}
-            await self.store.async_save(data)
+    async def async_read_form(self, key: str) -> Any:
+        """What the load's Configure form held when `key` was last saved
+        (None: blank), or NO_FORM when that was never recorded."""
+        try:
+            entry = (await self.store.async_load() or {}).get(key)
+        except Exception:  # noqa: BLE001 -- as in _async_read_entry
+            return NO_FORM
+        return entry.get("form", NO_FORM) if isinstance(entry, dict) else NO_FORM
+
+    async def async_write(
+        self, key: str, value: float | None, *, form: Any = None
+    ) -> None:
+        """`form` (a load's number): what its Configure form holds."""
+        # #342: record when this layer wrote, so async_added_to_hass() can keep
+        # a newer Store edit over a stale restore-state dump.
+        entry: dict[str, Any] = {"value": value, "written_at": time.time()}
+        if form is not None:
+            entry["form"] = form[0]
+        prev = await async_put(self.store, key, entry)
+        # nimbus #2656: a Solver-tab change goes in the settings history.
+        old = prev.get("value") if isinstance(prev, dict) else prev
         from . import settings_history
 
         await settings_history.async_note(
@@ -1046,7 +1055,7 @@ _DESCRIPTIONS: tuple[_SolverNumberDescription, ...] = (
         "Price Spike Discharge Rate",
         DEFAULT_SOLVER_PRICE_SPIKE_DISCHARGE_KW,
         0,
-        100,
+        1000,
         0.1,
         "kW",
         device_class=NumberDeviceClass.POWER,
@@ -1455,8 +1464,7 @@ _CONTROLLABLE_LOAD_DESCRIPTIONS: tuple[_ControllableLoadNumberDescription, ...] 
         1,
         "min",
     ),
-    # #645: the wizard's None (no cap) can't be shown by a number entity, so
-    # the live entity defaults to 10/day; "unlimited" isn't available here.
+    # Left blank in Configure there is no cap, and this reads "unknown".
     _ControllableLoadNumberDescription(
         CONF_CONTROLLABLE_LOAD_MAX_ACTIVATIONS_PER_DAY,
         "Max Activations Per Day",
@@ -1532,10 +1540,32 @@ class NimbusControllableLoadNumber(_CurrencyUnitMixin, RestoreNumber, NumberEnti
             model="Controllable Load",
             sw_version=sw_version,
         )
-        self._attr_native_value = desc.default
+        # Blank in Configure means something (no cap, any hour, the default
+        # hold), which `desc.default` is not: until it is set, there is no
+        # number, and the Solver reads the form's blank (26 Dec 2026).
+        self._attr_native_value: float | None = None
+
+    def _form(self) -> Any:
+        return self._subentry.data.get(self._desc.key)
+
+    async def _write(self) -> None:
+        await self._shared_store.async_write(
+            self._store_key, self._attr_native_value, form=(self._form(),)
+        )
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
+        await self._async_restore()
+        await self._write()
+
+    async def _async_restore(self) -> None:
+        # The latest edit wins, as for a car's settings (participant_live.py): a
+        # Configure save, or set_controllable_load, that changed this field is
+        # newer than the live number. It used to change nothing.
+        seen = await self._shared_store.async_read_form(self._store_key)
+        if seen is not NO_FORM and seen != self._form():
+            self._take_form()
+            return
         restored = await self.async_get_last_number_data()
         if restored is not None and restored.native_value is not None:
             # Same freshness-compare-against-the-Store logic as
@@ -1553,7 +1583,6 @@ class NimbusControllableLoadNumber(_CurrencyUnitMixin, RestoreNumber, NumberEnti
                 self._attr_native_value = stored_entry[0]
                 return
             self._attr_native_value = restored.native_value
-            await self._shared_store.async_write(self._store_key, restored.native_value)
             return
         stored_value = await self._shared_store.async_read(self._store_key)
         if stored_value is not None:
@@ -1565,21 +1594,19 @@ class NimbusControllableLoadNumber(_CurrencyUnitMixin, RestoreNumber, NumberEnti
         # this platform out onto an already-configured load doesn't
         # silently reset its real values back to a generic default. A
         # genuinely fresh load (field never set in the wizard either)
-        # falls through to desc.default, set in __init__ above.
-        seeded = self._subentry.data.get(self._desc.key)
-        if seeded is not None:
-            try:
-                self._attr_native_value = float(seeded)
-            except (TypeError, ValueError):
-                return
-            await self._shared_store.async_write(
-                self._store_key, self._attr_native_value
-            )
+        # has no number.
+        self._take_form()
+
+    def _take_form(self) -> None:
+        try:
+            self._attr_native_value = float(self._form())
+        except (TypeError, ValueError):
+            self._attr_native_value = None
 
     async def async_set_native_value(self, value: float) -> None:
         self._attr_native_value = value
         self.async_write_ha_state()
-        await self._shared_store.async_write(self._store_key, value)
+        await self._write()
 
 
 # --- A car's departure time and required charge (13 Dec 2026) ---------------
@@ -1632,12 +1659,14 @@ class NimbusParticipantRequiredCharge(NumberEntity):
         form = self._subentry.data.get(participant_live.REQUIRED_KEY)
         value, self._form = participant_live.initial(saved.get(self._key), form, 0.0)
         self._attr_native_value = float(value)
-        await self._save(saved)
+        await self._save()
 
-    async def _save(self, saved: dict[str, Any] | None = None) -> None:
-        saved = saved if saved is not None else ((await self._store.async_load()) or {})
-        saved[self._key] = {"value": self._attr_native_value, "form": self._form}
-        await self._store.async_save(saved)
+    async def _save(self) -> None:
+        await async_put(
+            self._store,
+            self._key,
+            {"value": self._attr_native_value, "form": self._form},
+        )
 
     async def async_set_native_value(self, value: float) -> None:
         self._attr_native_value = value
@@ -1682,9 +1711,7 @@ class NimbusParticipantStartCost(NumberEntity):
     async def async_set_native_value(self, value: float) -> None:
         self._attr_native_value = value
         self.async_write_ha_state()
-        saved = (await self._store.async_load()) or {}
-        saved[self._key] = {"value": value}
-        await self._store.async_save(saved)
+        await async_put(self._store, self._key, {"value": value})
 
 
 class NimbusParticipantChargerMinimum(NumberEntity):
@@ -1722,9 +1749,7 @@ class NimbusParticipantChargerMinimum(NumberEntity):
     async def async_set_native_value(self, value: float) -> None:
         self._attr_native_value = value
         self.async_write_ha_state()
-        saved = (await self._store.async_load()) or {}
-        saved[self._key] = {"value": value}
-        await self._store.async_save(saved)
+        await async_put(self._store, self._key, {"value": value})
 
 
 class NimbusParticipantAwakeDraw(NumberEntity):
@@ -1763,6 +1788,4 @@ class NimbusParticipantAwakeDraw(NumberEntity):
     async def async_set_native_value(self, value: float) -> None:
         self._attr_native_value = value
         self.async_write_ha_state()
-        saved = (await self._store.async_load()) or {}
-        saved[self._key] = {"value": value}
-        await self._store.async_save(saved)
+        await async_put(self._store, self._key, {"value": value})

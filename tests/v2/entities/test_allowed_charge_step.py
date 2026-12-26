@@ -39,6 +39,10 @@ def test_no_previous_value_or_no_reading():
     assert site_limit.stepped_allowed_kw(None, 7.123) == 7.12
     assert site_limit.stepped_allowed_kw(12.0, None) is None
 
+    # the_sensor_counts_a_discharge_and_holds_through_a_dropout
+    with pytest.MonkeyPatch.context() as mp:
+        _the_sensor_counts_a_discharge_and_holds_through_a_dropout(mp)
+
 
 def test_a_stale_battery_reading_beside_a_fresh_meter_cuts_nothing():
     """nimbus-issues #41: 21 Dec 11:31:40 on the reference household's site,
@@ -93,3 +97,67 @@ def test_a_stale_battery_reading_beside_a_fresh_meter_cuts_nothing():
     assert allowance(limit_kw=0.0)[0] is None
     assert allowance(importing_kw=None)[0] is None
     assert allowance(house_kw=None, charging_kw=None)[0] is None
+
+
+def _the_sensor_counts_a_discharge_and_holds_through_a_dropout(monkeypatch):
+    """26 Dec 2026. Discharging 10 kW at 20 kW import against 44 allows 14,
+    not 24 (Mark Purcell, #2258): the sensor had clamped the discharge to 0.
+    And a meter that drops out for a moment no longer takes the cap with it."""
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    from custom_components.nimbus_load import sensor
+
+    states: dict = {}
+    timers: list = []
+    clock = SimpleNamespace(now=1000.0)
+
+    def put(entity_id, value):
+        states[entity_id] = SimpleNamespace(
+            state=str(value),
+            attributes={"unit_of_measurement": "kW"},
+            last_updated=datetime(2026, 12, 26, tzinfo=UTC),
+        )
+
+    def later(_hass, delay, action):
+        timers.append((delay, action))
+        return lambda: timers.clear()
+
+    monkeypatch.setattr(sensor, "async_call_later", later)
+    monkeypatch.setattr(sensor.time, "monotonic", lambda: clock.now)
+    cls = sensor.NimbusBatteryAllowedChargeSensor
+    monkeypatch.setattr(cls, "_own", lambda _self, domain, key: f"{domain}.{key}")
+    monkeypatch.setattr(cls, "async_write_ha_state", lambda _self: None, raising=False)
+    entry = SimpleNamespace(
+        entry_id="hub",
+        subentries={},
+        options={
+            sensor.CONF_GRID_SENSOR: "sensor.grid",
+            sensor.CONF_SOLVER_BATTERY_POWER_SENSOR: "sensor.battery",
+        },
+    )
+    limit = f"number.{sensor.CONF_SOLVER_SITE_IMPORT_LIMIT_KW}"
+    s = cls(entry, "1")
+    s.hass = SimpleNamespace(states=states)
+
+    put(limit, 44)
+    put("sensor.grid", 20)
+    put("sensor.battery", 10)  # + is discharge here
+    s._recompute()
+    assert s._attr_native_value == 14.0
+    assert s._attr_extra_state_attributes["charging_kw"] == 0.0  # not charging
+
+    put("sensor.grid", "unavailable")
+    s._recompute()
+    assert (s._attr_available, s._attr_native_value) == (True, 14.0)
+    assert "held" in s._attr_extra_state_attributes["worked_out_from"]
+    clock.now += site_limit.MISSING_HOLD_S + 1
+    timers[0][1](None)  # nothing reported again: the timer ends it
+    assert (s._attr_available, s._attr_native_value) == (False, None)
+
+    put("sensor.grid", 20)
+    s._recompute()
+    assert s._attr_native_value == 14.0
+    put(limit, 0)  # switched off is not a dropout: no cap at once
+    s._recompute()
+    assert (s._attr_available, s._attr_native_value) == (True, None)

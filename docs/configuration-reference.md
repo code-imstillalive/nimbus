@@ -276,7 +276,7 @@ tune these directly, no need to re-run the wizard. Every entry in
 |---|---|---|---|---|
 | `number.nimbus_solver_battery_capacity_kwh` | Battery Capacity | 0.1 | 0.1-2000 | kWh |
 | `number.nimbus_solver_battery_soh_percent` | Battery State of Health | 100.0 | 1-100 | % |
-| `number.nimbus_solver_battery_min_soc_percent` | Battery Min SoC | 5.0 | 0-100 | % |
+| `number.nimbus_solver_battery_min_soc_percent` | Battery Min SoC: the plan never goes below it; a battery already under it is charged back at the cheapest time within a day | 5.0 | 0-100 | % |
 | `number.nimbus_solver_battery_max_soc_percent` | Battery Max SoC | 100.0 | 0-100 | % |
 | `time.nimbus_solver_charge_by_hour` | Charge By: the time of day the battery must hold "Charge To" | 16:00 | 00:00-23:59 | clock time |
 | `number.nimbus_solver_charge_by_percent` | Charge To: SoC to hold by "Charge By" every day; 0 = off. Soft: a target it cannot reach still solves, charging as fast as it can | 0 | 0-100 | % |
@@ -294,13 +294,13 @@ tune these directly, no need to re-run the wizard. Every entry in
 | `number.nimbus_solver_p2p_bonus_volume_kwh` | P2P Bonus Volume | 0.0 | 0-10000 | kWh |
 | `number.nimbus_solver_p2p_block_1_rate_kw` | P2P Block 1 Rate | 0.0 | 0-1000 | kW |
 | `time.nimbus_solver_p2p_block_1_start_hour` | P2P Block 1 From | 00:00 | 00:00-23:59 | clock time |
-| `time.nimbus_solver_p2p_block_1_end_hour` | P2P Block 1 Until | 00:00 | 00:00-23:59 (00:00 after a later From = midnight) | clock time |
+| `time.nimbus_solver_p2p_block_1_end_hour` | P2P Block 1 Until | 00:00 | 00:00-23:59 (earlier than From = the next morning, up to 12 hours; 00:00 = midnight) | clock time |
 | `number.nimbus_solver_p2p_block_2_rate_kw` | P2P Block 2 Rate | 0.0 | 0-1000 | kW |
 | `time.nimbus_solver_p2p_block_2_start_hour` | P2P Block 2 From | 00:00 | 00:00-23:59 | clock time |
-| `time.nimbus_solver_p2p_block_2_end_hour` | P2P Block 2 Until | 00:00 | 00:00-23:59 (00:00 after a later From = midnight) | clock time |
+| `time.nimbus_solver_p2p_block_2_end_hour` | P2P Block 2 Until | 00:00 | 00:00-23:59 (earlier than From = the next morning, up to 12 hours; 00:00 = midnight) | clock time |
 | `number.nimbus_solver_p2p_block_3_rate_kw` | P2P Block 3 Rate | 0.0 | 0-1000 | kW |
 | `time.nimbus_solver_p2p_block_3_start_hour` | P2P Block 3 From | 00:00 | 00:00-23:59 | clock time |
-| `time.nimbus_solver_p2p_block_3_end_hour` | P2P Block 3 Until | 00:00 | 00:00-23:59 (00:00 after a later From = midnight) | clock time |
+| `time.nimbus_solver_p2p_block_3_end_hour` | P2P Block 3 Until | 00:00 | 00:00-23:59 (earlier than From = the next morning, up to 12 hours; 00:00 = midnight) | clock time |
 | `number.nimbus_solver_network_fee_default_rate` | Network Fee Default Rate | 0.0 | 0-10 | $/kWh |
 | `number.nimbus_solver_network_fee_1_rate` | Network Fee Block 1 Rate | 0.0 | 0-10 | $/kWh |
 | `number.nimbus_solver_network_fee_1_start_hour` | Network Fee Block 1 Start Hour | 0 | 0-23 | hour |
@@ -344,7 +344,7 @@ tune these directly, no need to re-run the wizard. Every entry in
 | `number.nimbus_solver_proximal_weight_kw` | Cross-Solve Proximal Weight: Penalty on changing the plan from the last solve | 0.005 | 0-0.1 | $/kWh |
 | `number.nimbus_solver_battery_charge_earliness_budget_kw` | Battery Charge Earliness Weight: Tie-break toward charging earlier when two plans cost the same | 0.005 | 0-0.1 | $/kWh |
 | `number.nimbus_solver_price_spike_threshold` | Price Spike Threshold: A price at or above this is a spike | 0.0 | 0-20 | $/kWh |
-| `number.nimbus_solver_price_spike_discharge_kw` | Price Spike Discharge Rate: How hard to sell into a spike when armed | 0.0 | 0-100 | kW |
+| `number.nimbus_solver_price_spike_discharge_kw` | Price Spike Discharge Rate: How hard to sell into a spike when armed | 0.0 | 0-1000 | kW |
 
 **Charge start on a provisional price** (two switches on the Solver tab, next to Mode Change Minimum Gain). Some retailers show their forecast for an interval as the current price for its first seconds (LocalVolts: a `Fcst` row, then the firm price 12–36 s in).
 

@@ -157,7 +157,14 @@ def test_no_history_or_too_little_is_no_model(caplog, house):
     ]
     assert model.run_started_at(readings, threshold) == t0
     off = [(END - timedelta(minutes=30), 1.2), (END - timedelta(minutes=20), 0.02)]
-    assert model.run_started_at(off, threshold) is None
+    assert model.run_started_at(off, threshold, END) is None
+    # Home Assistant keeps only changes, so a steady load says nothing between
+    # going on and going off (26 Dec 2026). Off 5 minutes is still a dip, off
+    # 20 is not, however long ago the last reading was.
+    steady = [(END - timedelta(hours=3), 1.2), (END, 0.02)]
+    for minutes, running in ((5, True), (20, False)):
+        said = model.run_started_at(steady, threshold, END + timedelta(minutes=minutes))
+        assert (said is not None) is running
     # Running for an hour: the learned forecast to the usual 4 hours (3 more),
     # then its usual pattern, never chained on to midnight. Only the end
     # moves: inside the run the forecast is the model's own, so a fixed
@@ -175,6 +182,13 @@ def test_no_history_or_too_little_is_no_model(caplog, house):
     ended = forecast(stamps, run_started=END - timedelta(hours=1))
     assert ended[:12] == forecast(stamps[:12])
     assert ended[12:] == forecast(stamps[12:], seasonal_anchor=True)
+    # Hot water on steadily for 5 hours, past its usual 4: the age counts to
+    # now, not to its only reading, so an hour more and not already over.
+    recent = [(END - timedelta(hours=5), 1.2)]
+    kw = {"run_started": END - timedelta(hours=5), "now": END}
+    ended = forecast(stamps, **kw)
+    assert ended[:4] == forecast(stamps[:4])
+    assert ended[4:] == forecast(stamps[4:], seasonal_anchor=True)
 
     # test_a_burst_load_that_has_just_stopped_takes_its_usual_pattern_at_once
     # #2137: off after a long run, the household's AC was still chained on

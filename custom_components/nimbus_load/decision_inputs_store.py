@@ -53,6 +53,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
+from . import backup_pause
 from . import decision_inputs as di
 from .const import CONF_SOLVER_PRICE_COMPARISON_SENSORS, DOMAIN
 
@@ -80,6 +81,8 @@ class _EntryState:
     root: Path
     open: dict[str, _Segment] = field(default_factory=dict)  # kind -> segment
     dirty: set[str] = field(default_factory=set)
+    #: Ended hours that could not be written yet (a backup, a failed write).
+    waiting: list[tuple[str, str, dict[str, Any]]] = field(default_factory=list)
     last_flush: datetime | None = None
     last_horizon_at: datetime | None = None
     previous_class: str | None = None
@@ -92,6 +95,9 @@ class _EntryState:
 
 
 _STATE: dict[str, _EntryState] = {}
+
+#: Ended hours kept in memory at most: a pause's worth, of both kinds.
+WAITING_MAX = 8
 
 
 def _root(hass: HomeAssistant, entry_id: str) -> Path:
@@ -251,7 +257,11 @@ async def _async_capture(hass: HomeAssistant, entry_id: str) -> str | None:
     if any(s.key != key for s in st.open.values()):
         await async_flush(hass, entry_id)
         for k in [k for k, s in st.open.items() if s.key != key]:
-            del st.open[k]
+            ended = st.open.pop(k)
+            if k in st.dirty:  # not written: a backup is running, or it failed
+                st.waiting.append((k, ended.key, _file_body(ended)))
+                del st.waiting[:-WAITING_MAX]
+                st.dirty.discard(k)
     # A full horizon makes the head redundant for the same solve, so it is
     # filed only under `horizon`; `async_export` trims it back to a head when
     # only heads are asked for, so every solve still appears.
@@ -344,28 +354,41 @@ def _comparison_sources(hass: HomeAssistant, entry_id: str) -> list[str]:
     return [e for e in value or [] if isinstance(e, str)]
 
 
-async def async_flush(hass: HomeAssistant, entry_id: str) -> None:
-    """Write any unwritten records now. Never raises."""
+def _file_body(seg: _Segment) -> dict[str, Any]:
+    # A file with no series (every head file) keeps #1676's shape.
+    # Copies: a solve may add to them while they are written.
+    return {"records": list(seg.records), "configs": dict(seg.configs)} | (
+        {"series": dict(seg.series)} if seg.series else {}
+    )
+
+
+async def async_flush(
+    hass: HomeAssistant, entry_id: str, *, even_paused: bool = False
+) -> None:
+    """Write any unwritten records now, unless a backup is being packed
+    (`even_paused`: the entry is going, so it is now or never). Never raises."""
     st = _STATE.get(entry_id)
-    if st is None:
+    if st is None or (backup_pause.paused() and not even_paused):
         return
+    # Taken off before the write, put back if it fails: what a solve adds
+    # meanwhile is not lost with it.
+    waiting, st.waiting = st.waiting, []
+    dirty, st.dirty = st.dirty, set()
     try:
         segments = [
-            (
-                kind,
-                seg.key,
-                # A file with no series (every head file) keeps #1676's shape.
-                {"records": seg.records, "configs": seg.configs}
-                | ({"series": seg.series} if seg.series else {}),
-            )
-            for kind, seg in st.open.items()
-            if kind in st.dirty
+            *waiting,
+            *(
+                (kind, seg.key, _file_body(seg))
+                for kind, seg in st.open.items()
+                if kind in dirty
+            ),
         ]
         now = dt_util.utcnow()
         await hass.async_add_executor_job(_flush_and_prune, st.root, segments, now)
-        st.dirty.clear()
         st.last_flush = now
     except Exception:
+        st.waiting = (waiting + st.waiting)[-WAITING_MAX:]
+        st.dirty |= dirty
         _LOGGER.debug("Nimbus: decision-input flush failed", exc_info=True)
 
 

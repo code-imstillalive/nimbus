@@ -99,15 +99,20 @@ class _Hass:
         )
 
 
+def _packed_hass(folder):
+    hass = _Hass(folder)
+    hass.set("sensor.nimbus_solver_config", "configured", dict(CONFIG), T0)
+    for eid in ("sensor.test_buy", "sensor.test_sell", "sensor.test_array"):
+        hass.set(eid, "0.3", {"forecast": [{"time": T0.isoformat(), "value": 0.3}]}, T0)
+    return hass
+
+
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     store.reset_decision_inputs_cache()
     clock = {"now": T0}
     monkeypatch.setattr(store, "dt_util", SimpleNamespace(utcnow=lambda: clock["now"]))
-    hass = _Hass(tmp_path)
-    hass.set("sensor.nimbus_solver_config", "configured", dict(CONFIG), T0)
-    for eid in ("sensor.test_buy", "sensor.test_sell", "sensor.test_array"):
-        hass.set(eid, "0.3", {"forecast": [{"time": T0.isoformat(), "value": 0.3}]}, T0)
+    hass = _packed_hass(tmp_path)
     yield hass, clock, tmp_path
     store.reset_decision_inputs_cache()
 
@@ -205,3 +210,77 @@ def test_heads_go_after_48_hours_and_horizons_after_7_days(env, monkeypatch):
         mp.setattr(store, "_state", lambda *_: (_ for _ in ()).throw(OSError("disk")))
         hass.set("sensor.nimbus_solver_battery_forecast", 1.0, _plan(T0, 1.0), T0)
         assert asyncio.run(store.async_capture(hass, "E")) is None
+
+    # no_file_changes_while_a_backup_is_packed
+    store.reset_decision_inputs_cache()
+    folder = env[2] / "backup"
+    folder.mkdir()
+    _no_file_changes_while_a_backup_is_packed(
+        (_packed_hass(folder), env[1], folder), monkeypatch, folder
+    )
+
+
+def _no_file_changes_while_a_backup_is_packed(env, monkeypatch, tmp_path):
+    """26 Dec 2026: Home Assistant fails the whole backup when a file it has
+    listed is gone. Records made meanwhile are kept and written afterwards."""
+    from custom_components.nimbus_load import backup, backup_pause
+
+    hass, clock, _ = env
+    root = store._root(hass, "E")
+
+    def names():
+        return sorted(str(p.relative_to(root)) for p in root.rglob("*"))
+
+    clock["now"] = T0
+    _solve(hass, clock, T0, -5.0)
+    asyncio.run(store.async_flush(hass, "E"))
+    before = names()
+    asyncio.run(backup.async_pre_backup(hass))
+    # Over the hour, and long enough that the first file has expired.
+    later = [T0 + timedelta(minutes=50), T0 + timedelta(minutes=70)]
+    for at in [*later, T0 + timedelta(days=9)]:
+        _solve(hass, clock, at, 5.0)
+        assert names() == before
+    asyncio.run(backup.async_post_backup(hass))
+    asyncio.run(store.async_flush(hass, "E"))
+    after = names()
+    assert after != before
+    assert store._STATE["E"].waiting == [] and not store._STATE["E"].dirty
+
+    # A write that fails keeps everything for the next one.
+    _solve(hass, clock, T0 + timedelta(days=9, minutes=5), -5.0)
+    with monkeypatch.context() as mp:
+        mp.setattr(store, "_write_file", lambda *a: (_ for _ in ()).throw(OSError()))
+        store._STATE["E"].dirty.add(di.KIND_HORIZON)
+        asyncio.run(store.async_flush(hass, "E"))
+        assert di.KIND_HORIZON in store._STATE["E"].dirty
+    asyncio.run(store.async_flush(hass, "E"))
+    assert not store._STATE["E"].dirty
+
+    # The end is never announced: writing starts again by itself.
+    backup_pause.pause()
+    assert backup_pause.paused()
+    monkeypatch.setattr(backup_pause, "PAUSE_MAX_S", 0.0)
+    assert not backup_pause.paused()
+    backup_pause.resume()
+
+    # test_deleting_the_hub_takes_its_files_along_and_no_others
+    import custom_components.nimbus_load as hub
+
+    storage = tmp_path / ".storage"
+    (storage / "nimbus_load_SUB.pkl").write_bytes(b"x")
+    (storage / "nimbus_load.settings_history.e").write_text("{}")
+    (storage / "core.config_entries").write_text("{}")
+    (storage / "nimbus_solar_lab").write_text("{}")
+    (tmp_path / "nimbus_solver_last_plan.json").write_text("{}")
+    (tmp_path / "nimbus_solar_forecaster" / "weather").mkdir(parents=True)
+    (tmp_path / "configuration.yaml").write_text("")
+    hub._remove_own_files(tmp_path)
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        ".storage",
+        "configuration.yaml",
+    ]
+    assert sorted(p.name for p in storage.iterdir()) == [
+        "core.config_entries",
+        "nimbus_solar_lab",
+    ]

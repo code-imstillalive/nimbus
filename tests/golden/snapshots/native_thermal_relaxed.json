@@ -16167,7 +16167,7 @@
        "n_periods": 202,
        "n_sheddable_loads": 0,
        "n_thermal_loads": 1,
-       "simplex_iterations": 644,
+       "simplex_iterations": 642,
        "solar_running_low": {
         "active": false,
         "actual_30min_avg_kw": null,
@@ -16494,7 +16494,7 @@
     },
     {
      "level": "ERROR",
-     "message": "Nimbus #773 diag: lex/calibration phase 'phase1_primary' failed to reach optimal (status='Infeasible', n_vars=4035, n_binary=0, mip_node_count=-1, mip_gap=inf, mip_dual_bound=0.0, primal_solution_status=0, max_primal_infeasibility=inf, num_primal_infeasibilities=-1, simplex_iterations=559)"
+     "message": "Nimbus #773 diag: lex/calibration phase 'phase1_primary' failed to reach optimal (status='Infeasible', n_vars=4035, n_binary=0, mip_node_count=-1, mip_gap=inf, mip_dual_bound=0.0, primal_solution_status=0, max_primal_infeasibility=inf, num_primal_infeasibilities=-1, simplex_iterations=563)"
     },
     {
      "level": "WARNING",
@@ -18297,6 +18297,7 @@
   },
   "store.nimbus_load_golden_hub_entry_load_run_state.json": {
    "golden_thermal": {
+    "activation_pending": false,
     "activations_today": 1,
     "activations_today_day_key": "2026-09-06",
     "carry_kwh": 0.0,

@@ -313,6 +313,12 @@ def build_tiered_grid(now: datetime) -> tuple[list[datetime], list[float]]:
     """
     times: list[datetime] = []
     hours: list[float] = []
+    # Real time, not the clock on the wall: stepped in a time zone, a plan that
+    # reaches over the night the clocks change had an hour too many or too few,
+    # and every price, block and forecast after it sat an hour out.
+    zone = now.tzinfo
+    if zone is not None:
+        now = now.astimezone(UTC)
     minute_start = now.replace(second=0, microsecond=0)
     if minute_start < now:
         minute_start += timedelta(minutes=1)
@@ -347,6 +353,8 @@ def build_tiered_grid(now: datetime) -> tuple[list[datetime], list[float]]:
         times.append(t)
         hours.append(TIER2_PERIOD_HOURS)
         t += timedelta(hours=TIER2_PERIOD_HOURS)
+    if zone is not None:
+        times = [t.astimezone(zone) for t in times]
     return times, hours
 
 
@@ -1316,12 +1324,80 @@ def _block_minutes(cfg: dict, start_key: str, end_key: str) -> tuple[int, int]:
     end of the day is 24 (1440); a time picker cannot show 24:00 and shows
     a block ending at midnight as 00:00, so an end of 0 after a later start
     is read as 1440. 00:00 to 00:00 stays "not configured", as before.
+
+    A block that ends the next morning (22:00 to 02:00) ends past 1440 (1560);
+    `in_block` places a minute of the day in it. Until 26 Dec 2026 it was
+    dropped without a word. Longer than MAX_OVERNIGHT_BLOCK_MINUTES it is a
+    slip (20:00 to 17:00), not a block, and stays "not configured".
     """
     start = round(_cfg_num(cfg, start_key, 0.0) * 60)
     end = round(_cfg_num(cfg, end_key, 0.0) * 60)
-    if end == 0 and start > 0:
+    if end < start and end + 24 * 60 - start <= MAX_OVERNIGHT_BLOCK_MINUTES:
+        end += 24 * 60
+    elif end == 0 and start > 0:
         end = 24 * 60
     return start, end
+
+
+def live_entity_id(hass, domain: str, unique_id: str, fallback: str) -> str:
+    """The entity id Home Assistant has registered for one of Nimbus's own
+    entities, or `fallback`. A name taken from a load's or car's title is only
+    right until either is renamed."""
+    try:
+        try:
+            from .const import DOMAIN
+        except ImportError:  # the standalone writer
+            from const import DOMAIN  # type: ignore[no-redef]
+        from homeassistant.helpers import entity_registry
+
+        real = entity_registry.async_get(hass).async_get_entity_id(
+            domain, DOMAIN, unique_id
+        )
+    except Exception:  # no registry (tests, the standalone writer)
+        _LOGGER.debug("No entity registry for %s", unique_id, exc_info=True)
+        return fallback
+    return real if isinstance(real, str) else fallback
+
+
+def live_state(hass, domain: str, unique_id: str, fallback: str):
+    return hass.states.get(live_entity_id(hass, domain, unique_id, fallback))
+
+
+class SubentryStates:
+    """`hass.states` for one car: a lookup by the id made from its title finds
+    the entity under the id it really has (participant_live.py asks by title
+    and has no Home Assistant import)."""
+
+    def __init__(self, hass, ids: dict[str, tuple[str, str]]) -> None:
+        self._hass = hass
+        self._ids = ids  # id made from the title -> (domain, unique id)
+
+    def get(self, entity_id: str):
+        known = self._ids.get(entity_id)
+        if known is None:
+            return self._hass.states.get(entity_id)
+        return live_state(self._hass, *known, entity_id)
+
+
+#: The longest a block that crosses midnight can be. The dispatch blueprint has
+#: the same limit.
+MAX_OVERNIGHT_BLOCK_MINUTES = 12 * 60
+
+
+def in_block(minute: float, start: int, end: int) -> bool:
+    """Whether a local minute of the day is inside a block (`_block_minutes`)."""
+    return start <= minute < end or minute + 24 * 60 < end
+
+
+def _block_share(minute: float, length: float, start: int, end: int) -> float:
+    """The part (0 to 1) of a period of `length` minutes from local minute
+    `minute` that lies in the block, on the evening it starts, the morning it
+    ends, or the evening after (a period that runs over midnight)."""
+    inside = sum(
+        max(0.0, min(minute + length, end + day) - max(minute, start + day))
+        for day in (-24 * 60, 0, 24 * 60)
+    )
+    return min(1.0, inside / length)
 
 
 def _configured_p2p_blocks(cfg: dict) -> list[tuple[float, int, int]]:
@@ -1655,7 +1731,8 @@ def p2p_block_active(cfg: dict, local_minute: int) -> bool:
     configured P2P block, lead time included: the same windows the plan pins
     to the block rate (nimbus #1678)."""
     return any(
-        start <= local_minute < end for _rate, start, end in _configured_p2p_blocks(cfg)
+        in_block(local_minute, start, end)
+        for _rate, start, end in _configured_p2p_blocks(cfg)
     )
 
 
@@ -1723,15 +1800,40 @@ def fetch_p2p_fixed_export_kw(
     )
     self_consume_hours = _cfg_int(cfg, "solver_post_window_self_consume_hours", 0)
 
+    # Half-hour periods, far ahead, can hold only part of a block that starts or
+    # ends off the half hour (17:45, 20:10). They were in or out by their first
+    # minute, up to 30 minutes of the block's energy too much or too little; the
+    # block's own time (without the lead) is what they carry now. The fine
+    # periods near now stay in or out: those are commands.
+    lead = _cfg_int(cfg, "solver_p2p_block_lead_time_minutes", 0)
     result: list[float] = []
-    for gt in grid_times:
+    for i, gt in enumerate(grid_times):
         gt_minute = _local(gt).hour * 60 + _local(gt).minute
+        j = min(i, max(len(grid_times) - 2, 0))  # the last lasts as the one before
+        length = (
+            (grid_times[j + 1] - grid_times[j]).total_seconds() / 60
+            if len(grid_times) > 1
+            else 0.0
+        )
         matched_rate = float("nan")
         for rate_kw, start_minute, end_minute in blocks:
-            if start_minute <= gt_minute < end_minute:
-                matched_rate = rate_kw
-                break
-        if runs_through_midnight and _local(gt).hour < self_consume_hours:
+            if length >= TIER2_PERIOD_HOURS * 60:
+                opens = start_minute + (lead if start_minute else 0)
+                share = _block_share(gt_minute, length, opens, end_minute)
+            else:
+                share = float(in_block(gt_minute, start_minute, end_minute))
+            if share > 0.0:
+                before = 0.0 if np.isnan(matched_rate) else matched_rate
+                matched_rate = (
+                    max(before, rate_kw) if share == 1.0 else before + (rate_kw * share)
+                )
+                if share == 1.0:
+                    break
+        if (
+            runs_through_midnight
+            and np.isnan(matched_rate)
+            and _local(gt).hour < self_consume_hours
+        ):
             matched_rate = 0.0
         result.append(matched_rate)
     return result

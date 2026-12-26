@@ -59,6 +59,10 @@ PAIR_SETTLED_S = 2.0
 #: ... and with no house meter, a figure is published anyway once the readings
 #: have gone this long without a settled pair (Mark Purcell, #41).
 UNSETTLED_PUBLISH_S = 30.0
+#: How long the last figure stands when a reading goes missing, in seconds: a
+#: meter's own reload or a lost poll is over in less. After it there is no
+#: number, as Forgejo #26 decided.
+MISSING_HOLD_S = 120.0
 
 
 def allowance_kw(

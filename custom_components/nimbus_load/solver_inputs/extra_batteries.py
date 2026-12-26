@@ -483,10 +483,14 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
             continue
         # The car's departure time and required charge as live entities
         # (13 Dec 2026): their values win over the form's, no reload.
+        live_states = solver_shared.SubentryStates(
+            solver_shared.NATIVE.hass,
+            participant_live.entity_ids(
+                subentry.subentry_id, getattr(subentry, "title", None)
+            ),
+        )
         data = participant_live.resolve(
-            subentry.data,
-            getattr(subentry, "title", None),
-            solver_shared.NATIVE.hass.states if solver_shared.NATIVE.hass else None,
+            subentry.data, getattr(subentry, "title", None), live_states
         )
         name = data.get(CONF_BATTERY_PARTICIPANT_NAME) or subentry.subentry_id
         solver_shared._LOGGER.debug(
@@ -935,18 +939,14 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
                 charge_start_cost=participant_live.start_cost(
                     data,
                     getattr(subentry, "title", None),
-                    solver_shared.NATIVE.hass.states
-                    if solver_shared.NATIVE.hass
-                    else None,
+                    live_states,
                     participant_live.is_car(data),
                 ),
                 charge_min_kw=min(
                     participant_live.min_charge_kw(
                         data,
                         getattr(subentry, "title", None),
-                        solver_shared.NATIVE.hass.states
-                        if solver_shared.NATIVE.hass
-                        else None,
+                        live_states,
                         participant_live.is_car(data),
                     ),
                     max_charge_kw,
@@ -954,9 +954,7 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
                 charge_awake_kw=participant_live.awake_kw(
                     data,
                     getattr(subentry, "title", None),
-                    solver_shared.NATIVE.hass.states
-                    if solver_shared.NATIVE.hass
-                    else None,
+                    live_states,
                     participant_live.is_car(data),
                 ),
             )

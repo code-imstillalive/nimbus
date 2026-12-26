@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import sys
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import ClassVar
@@ -153,6 +153,26 @@ def _the_ledger_accounts_for_every_kwh():
     assert (plan["house"], plan["grid_out"], plan["grid_in"]) == (30.0, 35.0, 0.0)
     # The start is the plan's own level at 17:00, the end its level at 08:00.
     assert plan["level_start"] == 90.0 and plan["level_end"] == 25.0
+    # The nights the clocks change (26 Dec 2026: the hour that isn't there cut
+    # the plan off, and the night was never recorded). Sydney, 14 and 16 hours.
+    sydney = ZoneInfo("Australia/Sydney")
+    for day, hours_long in (((2026, 10, 3), 14), ((2026, 4, 4), 16)):
+        eve = datetime(*day, 16, 30, tzinfo=sydney)
+        flat = _night_plan(datetime(*day, 16, 30, tzinfo=UTC))
+        rows = [
+            {
+                **r,
+                "time": (
+                    eve.astimezone(UTC) + timedelta(minutes=30 * i - 30)
+                ).isoformat(),
+            }
+            for i, r in enumerate(flat)
+        ]
+        night = ledger.capture(rows, eve, 90.0)
+        begin, until = (datetime.fromisoformat(night[k]) for k in ("start", "end"))
+        assert begin.hour == 17 and (until - begin) == timedelta(hours=15)
+        assert until.hour == 8 + (1 if hours_long == 14 else -1)
+
     # A battery that charges ends the night, sun or not.
     early = [
         {**r, "battery_kw": -5.0} if "T03" <= r["time"][10:13] < "T08" else r

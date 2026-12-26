@@ -932,6 +932,13 @@ class TopologyCard extends HTMLElement {
 
   // Live proportional supply mix (solar / battery-discharge / grid-import)
   // feeding the switchboard right now -- null when idle. Unit-normalized.
+  // 1 for a grid meter that reads positive while importing, -1 for one that
+  // counts the other way (Solver tab: grid meter positive is import).
+  _gridSign() {
+    const s = this._hass && this._hass.states["sensor.nimbus_solver_config"];
+    return s && (s.attributes || {}).solver_grid_meter_positive_is_import === false ? -1 : 1;
+  }
+
   _busMix(cfg) {
     let solarW = 0;
     (cfg.inverters || []).forEach((inv) => (inv.pv_strings || []).forEach((s) => {
@@ -940,7 +947,7 @@ class TopologyCard extends HTMLElement {
     }));
     const battW = cfg.switchboard.battery_power ? toWatts(this._entityState(cfg.switchboard.battery_power)) : NaN;
     const batteryW = !Number.isNaN(battW) && battW > 0 ? battW : 0;
-    const gridW = toWatts(this._entityState(cfg.switchboard.grid_meter));
+    const gridW = toWatts(this._entityState(cfg.switchboard.grid_meter)) * this._gridSign();
     const gridImportW = !Number.isNaN(gridW) && gridW > 0 ? gridW : 0;
     const total = solarW + batteryW + gridImportW;
     if (total < 5) return null;
@@ -1451,7 +1458,8 @@ class TopologyCard extends HTMLElement {
     // against a live reading (-11.5kW while genuinely selling): negative =
     // exporting/selling, positive = importing/buying -- matches how
     // _busMix() already treats this same entity elsewhere in this file.
-    const meterW = toWatts(meterState);
+    // A meter that counts the other way is turned round (_gridSign).
+    const meterW = toWatts(meterState) * this._gridSign();
     const exporting = meterVal.healthy && !Number.isNaN(meterW) && meterW < -5;
     const importing = meterVal.healthy && !Number.isNaN(meterW) && meterW > 5;
     const gridActive = exporting || importing;

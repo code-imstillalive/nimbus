@@ -497,6 +497,51 @@ def complete_offer_curve(plan: Plan) -> Plan:
     return replace(plan, **plan.offer_curve_deferred(), offer_curve_deferred=None)
 
 
+def excess_and_short_rates(
+    import_price: Any, export_price: Any, bonus_price: Any = None
+) -> tuple[float, float]:
+    """($/kWh for importing over the limit, $/kWh a P2P block falls short).
+
+    A short kWh (#1761) costs ten times the dearest import (at least $5) and
+    more than it could earn or save anywhere else, so a block is delivered
+    whenever something real can. The excess (#390) costs more still, also after
+    the sale it would pay for: until 26 Dec 2026 it cost less, and a block
+    bigger than the inverter can carry over the house was planned as delivered
+    in full, the house "imported" beside the export, which one meter can't
+    show."""
+
+    def largest(prices: Any) -> float:
+        return 0.0 if prices is None else float(np.max(np.abs(prices)))
+
+    real = largest(import_price) + largest(export_price) + largest(bonus_price)
+    base = max(10.0 * float(np.max(import_price)), 5.0)
+    return 1.1 * base + 2.0 * real, base + real
+
+
+#: A battery that starts under its minimum has this long to get back to it.
+MIN_SOC_RECOVERY_HOURS = 24.0
+
+
+def soc_floor_kwh(battery: BatteryConfig, hours: Any) -> NDArray[np.float64]:
+    """The lowest level the plan may use at the end of each period, kWh:
+    `min_soc_kwh`, or for a battery already under it, the level it is at now
+    until MIN_SOC_RECOVERY_HOURS have gone by.
+
+    The penalty for being under the minimum counts in every period and beats
+    any price, so such a battery was filled back up at once, at the evening's
+    dearest price if that is when a sensor slipped 0.1 % under it (26 Dec
+    2026). #328 asks for "charging at cheap import windows, waiting through
+    export windows": it may now wait for the best one within a day, never goes
+    lower meanwhile, and gives nothing out below where it is."""
+    floor = np.full(len(hours), float(battery.min_soc_kwh))
+    if battery.initial_soc_kwh < battery.min_soc_kwh:
+        ends = np.cumsum(np.asarray(hours, dtype=np.float64))
+        floor[ends <= MIN_SOC_RECOVERY_HOURS + 1e-9] = max(
+            0.0, float(battery.initial_soc_kwh)
+        )
+    return floor
+
+
 def soft_soc_penalty(
     import_price: Any, export_price: Any, other_rates: Any = ()
 ) -> float:
@@ -2714,6 +2759,7 @@ def _build_plan_once(
     discharge_vars: dict[str, list[str]] = {}
     soc_vars: dict[str, list[str]] = {}
     underfill_vars: dict[str, list[str]] = {}
+    soc_floors: dict[str, NDArray[np.float64]] = {}
     overfill_vars: dict[str, list[str]] = {}
     for b_idx, b in enumerate(batteries):
         # nimbus issue #563 item 2 / #779: b.available=False makes both
@@ -2934,6 +2980,7 @@ def _build_plan_once(
         # could otherwise "unlock" extra terminal-value credit, or extra
         # discharge headroom, by pretending SoC is lower than it really
         # is).
+        soc_floors[b.name] = soc_floor_kwh(b, hours)
         underfill_vars[b.name] = [
             p.add_variable(
                 f"battery_soc_underfill_{b.name}_{t}", lb=0.0, ub=b.min_soc_kwh
@@ -2949,10 +2996,10 @@ def _build_plan_once(
             for t in range(n)
         ]
         for t in range(n):
-            # soc[t] + underfill[t] >= min_soc_kwh
+            # soc[t] + underfill[t] >= min_soc_kwh (the recovery floor before it)
             p.add_ub_constraint(
                 {soc_vars[b.name][t]: -1.0, underfill_vars[b.name][t]: -1.0},
-                -b.min_soc_kwh,
+                -float(soc_floors[b.name][t]),
                 name=shadow_prices.soc_min_row(b.name, t),
             )
             # soc[t] - overfill[t] <= max_soc_kwh
@@ -3580,19 +3627,8 @@ def _build_plan_once(
     # synthetic test grid, or a genuine data gap) where 10x a near-zero
     # price would be too cheap to actually deter reaching for this before
     # exhausting every real, cheaper option first.
-    import_excess_penalty_rate = max(10.0 * float(np.max(effective_import_price)), 5.0)
-    # nimbus #1761: each kWh a block falls short costs more than the #390
-    # import excess plus the best that kWh could earn anywhere (export price
-    # and bonus), so the LP only falls short when nothing feasible delivers it.
-    block_short_penalty_rate = (
-        import_excess_penalty_rate
-        + float(np.max(np.abs(effective_import_price)))
-        + float(np.max(np.abs(effective_export_price)))
-        + (
-            float(np.max(np.abs(grid.export_bonus_price)))
-            if grid.export_bonus_price is not None
-            else 0.0
-        )
+    import_excess_penalty_rate, block_short_penalty_rate = excess_and_short_rates(
+        effective_import_price, effective_export_price, grid.export_bonus_price
     )
     for t, short in block_short.items():
         p.set_cost(short, block_short_penalty_rate * hours[t])
@@ -3917,7 +3953,7 @@ def _build_plan_once(
                         underfill_vars[b.name][idx]: -1.0,
                         overfill_vars[b.name][idx]: 1.0,
                     },
-                    -b.min_soc_kwh,
+                    -float(soc_floors[b.name][idx]),
                     name=f"terminal_value_segments_fill_{b.name}_{idx}",
                 )
                 if cap is not None:
@@ -4349,14 +4385,14 @@ def _build_plan_once(
     # enough to be mistaken for a genuine price difference. Deliberately
     # no separate household-facing field, same "no consumer parameter"
     # posture #613 itself established.
-    if thermal_loads and DEFAULT_ADEQUACY_EARLINESS_BUDGET_KW > 0.0:
+    if thermal_loads and adequacy_earliness_budget_kw > 0.0:
         horizon_hours_thermal = float(np.sum(hours))
         if horizon_hours_thermal > 0.0:
             elapsed_hours_thermal = np.concatenate(
                 ([0.0], np.cumsum(hours, dtype=np.float64)[:-1])
             )
             thermal_earliness_rate = (
-                DEFAULT_ADEQUACY_EARLINESS_BUDGET_KW / horizon_hours_thermal
+                adequacy_earliness_budget_kw / horizon_hours_thermal
             )
             for tl in thermal_loads:
                 window_end = min(tl.deadline_period, n - 1)
@@ -4652,7 +4688,7 @@ def _build_plan_once(
                         soc_vars[b.name][t - 1]: -1.0,
                         underfill_vars[b.name][t - 1]: -1.0,
                     },
-                    -b.min_soc_kwh,
+                    -float(soc_floors[b.name][t - 1]),
                 )
             # (3) Combined-direction cap (nimbus issue #245, kept PER
             # PARTICIPANT under #467 -- two independent battery systems
@@ -5479,7 +5515,9 @@ def _build_plan_once(
         def _costs_at(
             imp: NDArray[np.float64], exp: NDArray[np.float64]
         ) -> dict[str, float]:
-            excess_rate = max(10.0 * float(np.max(imp)), 5.0)
+            excess_rate, short_rate = excess_and_short_rates(
+                imp, exp, grid.export_bonus_price
+            )
             costs = {
                 grid_import[0]: float(imp[0]) * hours0,
                 grid_export[0]: -(float(exp[0]) - export_pen0(float(exp[0]))) * hours0,
@@ -5488,16 +5526,6 @@ def _build_plan_once(
                 costs[grid_import_excess[t]] = (float(imp[t]) + excess_rate) * float(
                     hours[t]
                 )
-            short_rate = (
-                excess_rate
-                + float(np.max(np.abs(imp)))
-                + float(np.max(np.abs(exp)))
-                + (
-                    float(np.max(np.abs(grid.export_bonus_price)))
-                    if grid.export_bonus_price is not None
-                    else 0.0
-                )
-            )
             for t, short in block_short.items():
                 costs[short] = short_rate * float(hours[t])
             for b in batteries:
@@ -5851,7 +5879,15 @@ def _build_plan_once(
         sheddable_loads=plan_sheddable,
         adequacy_loads=plan_adequacy,
         thermal_loads=plan_thermal,
-        total_cost=result.objective,
+        total_cost=(
+            None
+            if result.objective is None
+            # The price of a short block only makes the plan deliver what it
+            # can. It is not money: left in, a block bigger than the inverter
+            # carries showed as dollars "left at end" on the Solver tab.
+            else float(result.objective)
+            - block_short_penalty_rate * float(np.sum(p2p_block_short_arr * hours))
+        ),
         soc_penalty_cost=soc_penalty_cost,
         iterations=result.iterations,
         duals=result.duals,
@@ -6505,17 +6541,33 @@ def _deliver_short_blocks_first(plan: Plan, kwargs: dict[str, Any]) -> Plan:
     hours = np.asarray(periods.hours, dtype=np.float64)[:n]
     fixed = np.asarray(grid.fixed_export_kw, dtype=np.float64)[:n]
     under_way = _block_under_way_is_short(periods, kwargs["previous_plan"])
+    # The most that can leave the site in each period: the batteries at full
+    # power and the solar, less the house.
+    carry = np.full(n, sum(float(bt.max_discharge_kw) for bt in kwargs["batteries"]))
+    carry += np.asarray(kwargs["solar"].forecast_kw, dtype=np.float64)[:n]
+    for load in kwargs["loads"] or []:
+        carry -= np.asarray(load.forecast_kw, dtype=np.float64)[:n]
+    carry = np.maximum(carry, 0.0)
+    floor_kwh = sum(float(bt.min_soc_kwh) for bt in kwargs["batteries"])
+
+    def lacks_energy(a: int, b: int) -> bool:
+        """Short because the battery runs out, which is what this pass is for. A
+        block the inverter can't carry over the house is short too, with energy
+        to spare: that one is delivered as far as it goes, never weighed
+        against its sale price and dropped (26 Dec 2026)."""
+        beyond = np.maximum(fixed[a:b] - carry[a:b], 0.0)
+        short = np.maximum(plan.p2p_block_short_kw[a:b] - beyond, 0.0)
+        short_kwh = float(np.sum(short * hours[a:b]))
+        left_kwh = float(plan.battery_soc_kwh[b - 1]) - floor_kwh
+        return short_kwh > P2P_SHORT_BLOCK_MIN_KWH and left_kwh < short_kwh
+
     short_runs = [
         (a, b)
         for a, b in _committed_runs(fixed)
         # A period-0 price-spike override (#694) exports above the pin: that
         # block is the override's this solve.
         if not (a == 0 and plan.grid_export_kw[0] > fixed[0] + 1e-6)
-        and (
-            (a == 0 and under_way)
-            or float(np.sum(plan.p2p_block_short_kw[a:b] * hours[a:b]))
-            > P2P_SHORT_BLOCK_MIN_KWH
-        )
+        and ((a == 0 and under_way) or lacks_energy(a, b))
     ]
     if not short_runs:
         return plan
@@ -6541,7 +6593,11 @@ def _deliver_short_blocks_first(plan: Plan, kwargs: dict[str, Any]) -> Plan:
     for a, b in short_runs:
         left = float(np.sum(worth.grid_export_kw[a:b] * hours[a:b]))
         for t in range(a, b):
-            rate = min(float(fixed[t]), max(left, 0.0) / float(hours[t]))
+            # Laid out faster than it can leave, the rest was lost instead of
+            # following in the next period.
+            rate = min(
+                float(fixed[t]), float(carry[t]), max(left, 0.0) / float(hours[t])
+            )
             front[t] = rate if rate > 1e-6 else 0.0
             left -= front[t] * float(hours[t])
     final = _build_plan_exclusive(

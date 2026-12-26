@@ -500,7 +500,14 @@ def _resolve_controllable_load_tuning(data: dict, subentry) -> dict:
     slug = sw._slug_for_controllable_load_entity_id(title)
     resolved = dict(data)
     for key in sw._CONTROLLABLE_LOAD_LIVE_NUMBER_KEYS:
-        state = solver_shared.NATIVE.hass.states.get(f"number.nimbus_{slug}_{key}")
+        # By the entity's own registration: its name was made from the load's
+        # title when it was created, and stays when the load is renamed.
+        state = solver_shared.live_state(
+            solver_shared.NATIVE.hass,
+            "number",
+            f"{getattr(subentry, 'subentry_id', '')}_{key}",
+            f"number.nimbus_{slug}_{key}",
+        )
         if state is None or state.state in (None, "unknown", "unavailable"):
             continue
         try:

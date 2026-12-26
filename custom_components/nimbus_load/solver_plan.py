@@ -243,8 +243,8 @@ def block_need_caps_kwh(
     commitment, so the cap must not leave the battery short of it on an
     evening the house uses more than forecast (6 Dec 2026, review).
     Evening solar is not counted, which overstates the need slightly: the
-    safe side. A block always ends by midnight, since a block whose end is
-    not after its start is not configured (`_configured_p2p_blocks`).
+    safe side. A block that ends the next morning counts to its own end
+    (its end is past 1440, `_configured_p2p_blocks`).
     """
     blocks = solver_shared._configured_p2p_blocks(cfg)
     if not blocks:
@@ -2228,7 +2228,7 @@ def spike_night_block_floor(
         local = _local(grid_times[t])
         minute = local.hour * 60 + local.minute
         for b, (_rate, start, end) in enumerate(blocks):
-            if start <= minute < end:
+            if solver_shared.in_block(minute, start, end):
                 return b
         return None
 

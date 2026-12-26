@@ -43,7 +43,47 @@ def take_off(house_kw: float, charging: list[tuple[float, str | None]]) -> float
     return max(0.0, house_kw - total) if total > 0.0 else house_kw
 
 
-def without_charging(house: Events, cars: list[tuple[Events, str | None]]) -> Events:
+def without_charging(
+    house: Events,
+    cars: list[tuple[Events, str | None]],
+    hourly_before: datetime | None = None,
+) -> Events:
+    """`_changes_without_charging`, and for the part before `hourly_before`
+    (Home Assistant's hourly statistics) the hour's mean less each car's mean
+    of the same hour. An hour a car has no mean for is an hour it did not
+    report, asleep or away: it was held at its last charging power until it
+    woke, and taken off the house all that time (26 Dec 2026)."""
+    if hourly_before is None or not any(events for events, _m in cars):
+        return _changes_without_charging(house, cars)
+    by_hour = [
+        ({t: v for t, v in events if t < hourly_before}, metering)
+        for events, metering in cars
+    ]
+    older = [
+        (
+            t,
+            v
+            if not math.isfinite(v)
+            else take_off(
+                v,
+                [
+                    (kw if math.isfinite(kw := hours.get(t, 0.0)) else 0.0, metering)
+                    for hours, metering in by_hour
+                ],
+            ),
+        )
+        for t, v in house
+        if t < hourly_before
+    ]
+    return older + _changes_without_charging(
+        [e for e in house if e[0] >= hourly_before],
+        [([e for e in events if e[0] >= hourly_before], m) for events, m in cars],
+    )
+
+
+def _changes_without_charging(
+    house: Events, cars: list[tuple[Events, str | None]]
+) -> Events:
     """The house meter's change-only history with the cars' charging taken
     off: one point wherever the meter or a car changed, from the meter's first
     point on. A value holds until the next one. A gap (NaN) in the meter stays

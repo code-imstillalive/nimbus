@@ -107,6 +107,9 @@ HORIZON_BANDS = ((0, 4), (4, 16), (16, 48), (48, 96), (96, 10_000))
 # Targets are also scored apart by time of day (hours): night, morning,
 # daytime, evening. The best view of tonight is rarely the best view of
 # tomorrow's midday.
+# In the stamps' own time (UTC). Measured 26 Dec 2026: it makes no difference
+# where in the day the edges sit (one house at seven offsets, and simulated homes
+# in four time zones: within 3 % either way), so they are not moved to local time.
 TOD_BUCKET_EDGES = (0, 6, 9, 16, 22)  # 22-24 joins the night bucket
 # Each (band, time-of-day) score is steadied by this many "samples" of the
 # band's score over all times of day.
