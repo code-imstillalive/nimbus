@@ -5,6 +5,7 @@ load model does not learn "always on" (#1556) (#1837).
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import math
 import sys
 from datetime import UTC, datetime, timedelta
@@ -255,6 +256,29 @@ def test_training_fetch_marks_unavailable_and_unknown_as_gaps(caplog):
             coord._async_pattern_adjust(stamps, res, q + timedelta(minutes=5))
         )
         assert out2.values == out.values and len(calls) == 1
+        # The model moves with every reading; the learned forecast stands.
+        moved = dataclasses.replace(res, values=[9.0] * 4)
+        again = asyncio.run(
+            coord._async_pattern_adjust(stamps, moved, q + timedelta(minutes=6))
+        )
+        assert again.values == out.values and len(calls) == 1
+        # A big load starts: forecast again at once, not at the next quarter.
+        at = q + timedelta(minutes=9)
+        for kettle in ([(at - timedelta(minutes=2), 9.0)], []):
+            recent = [(q, 2.0), *kettle, (at - timedelta(minutes=1), 2.0)]
+            asyncio.run(coord._async_pattern_adjust(stamps, res, at, recent=recent))
+        assert len(calls) == 1
+        recent = [(q, 2.0), (q + timedelta(minutes=3), 9.0)]
+        asyncio.run(coord._async_pattern_adjust(stamps, res, at, recent=recent))
+        assert len(calls) == 2
+        # What it could not explain then is no reason to make it again...
+        for later in (4, 5):
+            at = q + timedelta(minutes=6 + later)
+            asyncio.run(coord._async_pattern_adjust(stamps, res, at, recent=recent))
+        assert len(calls) == 2
+        # ...and a reading too old says nothing.
+        assert coordinator_module._held(recent, q + timedelta(minutes=30)) is None
+        calls.pop()
 
         def _boom(*a, **k):
             raise RuntimeError("bad")
@@ -335,7 +359,7 @@ def test_training_fetch_marks_unavailable_and_unknown_as_gaps(caplog):
         assert min(early) == q - timedelta(hours=5)
         # In °F, readings and forecasts are turned into °C.
         coord.hass.states.get = lambda _eid: SimpleNamespace(
-            attributes={"unit_of_measurement": "°F"}
+            state="unknown", attributes={"unit_of_measurement": "°F"}
         )
         hot = temperature_history.celsius(coord.hass, "sensor.t", [(q, 86.0)])
         assert hot == [(q, pytest.approx(30.0))]

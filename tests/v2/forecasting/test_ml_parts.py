@@ -430,6 +430,102 @@ def test_blending_is_a_weighted_mean_and_the_spread_is_the_range():
         kwh.append(got.ahead.sum())
     assert kwh[0] < kwh[1] == pytest.approx(kwh[2])
 
+    # test_a_big_load_that_is_running_is_in_the_forecast (26 Dec 2026): since
+    # 0.137.0 the quarter hour just begun, still empty, was read as the last
+    # one measured, so a car charger always read "off" and the plan took the
+    # house without it. The live forecast is never made on the quarter hour.
+    t0, step, e = datetime(2026, 3, 1, tzinfo=UTC), timedelta(minutes=15), 60 * 96
+    quiet = _weather_home(days=62)[0]
+    e += 40  # 10:00 on the last day
+    now = t0 + step * e + timedelta(minutes=7)
+    stamps = [now] + [t0 + step * k for k in range(e + 1, e + 97)]
+    usual = quiet[: 60 * 96].reshape(-1, 96).mean(axis=0)
+
+    def usually(t):
+        return float(usual[t.hour * 4 + t.minute // 15])
+
+    def house(car, own_meter=False, car_now=7.0, held=None):
+        series = {t0 + step * k: float(quiet[k] + car[k]) for k in range(e)}
+        meter = {t0 + step * k: float(car[k]) for k in range(e)}
+        base = [usually(t) for t in stamps]
+        level = float(quiet[e]) + car_now
+        out, info = pattern.adapt_forecast(
+            base,
+            stamps,
+            series,
+            usually,
+            sub_meters={"car": meter} if own_meter else None,
+            sub_now={"car": car_now} if own_meter else None,
+            held_now=held or (level, level),
+        )
+        return np.array(out) - quiet[e : e + 97], info["sub_meters"]
+
+    past = np.zeros(e)
+    for day in (12, 25, 38, 51):  # four charges of three hours, at any hour
+        past[day * 96 + 50 : day * 96 + 62] = 7.0
+    half = past.copy()
+    half[-2:] = 7.0  # and one that began half an hour ago
+    for own_meter in (True, False):
+        # started a few minutes ago; and half an hour ago
+        for car, more in ((past, 12), (half, 10)):
+            over, note = house(car, own_meter)
+            if more == 12 and not own_meter:
+                more = 4  # nothing says yet what it is: an hour at most
+            assert over[:more] == pytest.approx(7.0, abs=0.6), (own_meter, note)
+            assert abs(over[more + 1 :]).max() < 0.6
+        # it has stopped: gone at once
+        over, note = house(half, own_meter, car_now=0.0)
+        assert abs(over).max() < 0.6, (own_meter, note)
+        # never seen before: an hour at least
+        over, _ = house(np.zeros(e), own_meter)
+        assert over[:4] == pytest.approx(7.0, abs=0.6)
+    # Showers and a car (Fable, 26 Dec 2026): eight minutes of 9 kW is not
+    # taken for a charge of three hours.
+    mixed = past.copy()
+    for day in range(2, 60):
+        mixed[day * 96 + 28 + day % 3] = 4.8
+        mixed[day * 96 + 80 + day % 4] = 4.8
+    over, note = house(mixed, car_now=9.0)
+    assert over[0] > 6 and over[4:16].mean() < 1.0, note
+    # Longer than ever before: an hour more, not as long again.
+    long = past.copy()
+    long[-20:] = 7.0
+    over, note = house(long, own_meter=True)
+    assert over[:4] == pytest.approx(7.0, abs=0.6) and abs(over[5:]).max() < 0.6
+    # One that goes on and off by itself counts by its average, on or off now,
+    # and what it draws now is not taken for something unexplained.
+    pump = np.zeros(e)
+    pump[-24 * 4 :] = np.tile([4.0, 1.3, 1.3], 32)
+    for now_kw in (4.0, 0.0):
+        over, note = house(pump, own_meter=True, car_now=now_kw)
+        assert over[1:4].mean() == pytest.approx(2.2, abs=0.6), note
+        assert "now" not in note
+    # What the plan switches itself is in the plan already.
+    level = float(quiet[e]) + 7.0
+    both = {
+        kw: pattern.adapt_forecast(
+            [usually(t) for t in stamps],
+            stamps,
+            {t0 + step * k: float(quiet[k]) for k in range(e)},
+            usually,
+            held_now=(level, level),
+            planned_now=kw,
+        )[0][1]
+        for kw in (0.0, 7.0)
+    }
+    assert both[0.0] - both[7.0] == pytest.approx(7.0, abs=0.6)
+    # Stopped, or slowed down, after so long that its level is taken for the
+    # house's own: the forecast comes down with it, to what is drawn and no
+    # further.
+    for left in (0.0, 3.0):
+        long = np.zeros(e)
+        long[-8:] = 11.0
+        over, note = house(long, car_now=left)
+        assert over[:4] == pytest.approx(left, abs=0.7), note
+    # A kettle: high now, not held.
+    over, note = house(past, held=(float(quiet[e]), float(quiet[e]) + 3.5))
+    assert abs(over).max() < 0.6 and "now" not in note
+
     # Too few temperatures, or none: no weather part, never an error.
     assert weather_load.split(load[:n], np.full(len(load), np.nan), 0) == (
         None,
