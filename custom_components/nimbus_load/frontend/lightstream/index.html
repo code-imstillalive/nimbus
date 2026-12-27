@@ -291,8 +291,10 @@ const HOST = (() => { try { return (window.frameElement && window.frameElement.n
 const LANG = (HOST && HOST.hass.locale && HOST.hass.locale.language) || navigator.language || 'en';
 const snapCache = {}, snapJson = (n) => snapCache[n] || (snapCache[n] = fetch(n).then(r => r.ok ? r.json() : null).catch(() => null));
 let S = {}, hist = {}, solverHist = {}, dashboard = null, haConfig = {}, FCE, NOW, TOPO, CFG;
+// Nimbus's own list of settings and cards. Asked again if the page was opened while Home Assistant was still starting.
+async function askDashboard(){ try { dashboard = ((await HOST.hass.callWS({ type: 'call_service', domain: 'nimbus_load', service: 'get_dashboard', service_data: {}, return_response: true })) || {}).response || null; } catch (e) { console.warn('Nimbus Lightstream: no dashboard answer', e); } return !!dashboard; }
 if (HOST) { S = HOST.hass.states; haConfig = HOST.hass.config;
-  try { dashboard = ((await HOST.hass.callWS({ type: 'call_service', domain: 'nimbus_load', service: 'get_dashboard', service_data: {}, return_response: true })) || {}).response || null; } catch (e) { console.warn('Nimbus Lightstream: no dashboard answer', e); }
+  await askDashboard();
 } else {
   const [st0, h0, d0, sh0, c0] = await Promise.all(['states.json', 'hist.json', 'dashboard.json', 'solver_hist.json', 'config.json'].map(snapJson));
   if (!st0) { document.querySelector('.note').textContent = 'The snapshot did not load.'; return; }
@@ -903,11 +905,12 @@ function fcChart(c, SR, t0, t1){
 // The settings and figures cards come from the Solver tab Nimbus itself writes (nimbus_load.get_dashboard), by title: a setting or a
 // card added to Standard is here in the same release. What the tab has and no view below places is drawn at its end, never dropped.
 const SOLVER_CARDS = {}, SOLVER_PLACED = new Set();
-{ const V = ((dashboard || {}).views || []).find(v => v.path === 'solver' || v.title === 'Solver') || {}, all = (V.sections || []).flatMap(z => z.cards || []).concat(V.cards || []);
+function placeCards(){ const V = ((dashboard || {}).views || []).find(v => v.path === 'solver' || v.title === 'Solver') || {}, all = (V.sections || []).flatMap(z => z.cards || []).concat(V.cards || []);
   for (const c of all) { if (c.type !== 'entities' || !c.title) continue;
     SOLVER_CARDS[c.title] = { t: c.title, rows: (c.entities || []).map(e => { if (typeof e === 'string') return { e };
       if (e.type === 'section') return { note: e.label }; const w = e.row || e;
       return w.entity ? { e: w.entity, n: w.name, if: (e.conditions || []).filter(q => q.state_not != null).map(q => [q.entity, String(q.state_not)]) } : null; }).filter(Boolean) }; } }
+placeCards();
 // ---- the rest of the Solver tab: every group of the household's Solver view, in the Control Panel style ----
 function solverRest(){
   const P = 'sensor.nimbus_solver_battery_forecast', pa = A(P), fc = pa.forecast || [];
@@ -1805,6 +1808,7 @@ async function redraw(v, first){
   finally { drawing = false; drawnAt = Date.now(); seen = (WATCH[v] || []).map(id => S[id]); } }
 // not while someone is pointing at a chart, typing or dragging
 const busy = () => !!document.querySelector('.tip:not([hidden]),.ltip:not([hidden]),input:active') || ['INPUT', 'SELECT', 'TEXTAREA'].includes((document.activeElement || {}).tagName);
+if (HOST && !dashboard) { const again = setInterval(() => { if (document.hidden) return; askDashboard().then(ok => { if (ok) { clearInterval(again); placeCards(); urgent = true; } }); }, 15000); }
 if (HOST) setInterval(() => { if (document.hidden) return; const v = current(), age = (Date.now() - drawnAt) / 1000; if (!built[v] || (busy() && !urgent)) return;
   const due = urgent ? age > .4 : EVERY[v] ? age >= EVERY[v] : (WATCH[v] || []).some((id, i) => HOST.hass.states[id] !== seen[i]) && age > (v === 'matrix' ? 180 : 2);
   if (due) { urgent = false; redraw(v); } }, 500);
