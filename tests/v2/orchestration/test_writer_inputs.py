@@ -373,7 +373,6 @@ def test_the_tail_is_left_alone_without_everything_it_needs(
     cfg = _tail_cfg()
     cfg.pop(drop, None)
     monkeypatch.setattr(price_blend, "fetch_aemo_forecast", lambda eid: aemo)
-    monkeypatch.setattr(price_blend, "price_unit_scale_of_history", lambda eid: 1.0)
     monkeypatch.setattr(price_blend, "fetch_price_history", lambda eid: [])
     monkeypatch.setattr(
         price_blend, "compute_5min_offset", lambda h, regional_spot_sensor: offset

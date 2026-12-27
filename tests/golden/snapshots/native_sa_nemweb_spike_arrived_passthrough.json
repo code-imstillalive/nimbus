@@ -16729,9 +16729,19 @@
      "query": "start=2026-07-25T16:31:00+00:00&end=2026-07-30T16:31:00+00:00"
     },
     {
+     "method": "NATIVE_GET",
+     "path": "/api/states/sensor.fake_import_price",
+     "query": ""
+    },
+    {
      "method": "NATIVE_HISTORY",
      "path": "/recorder/sensor.fake_export_price",
      "query": "start=2026-07-25T16:31:00+00:00&end=2026-07-30T16:31:00+00:00"
+    },
+    {
+     "method": "NATIVE_GET",
+     "path": "/api/states/sensor.fake_export_price",
+     "query": ""
     },
     {
      "method": "NATIVE_GET",
@@ -16749,9 +16759,19 @@
      "query": "start=2026-07-25T16:31:00+00:00&end=2026-07-30T16:31:00+00:00"
     },
     {
+     "method": "NATIVE_GET",
+     "path": "/api/states/sensor.golden_regional_spot_price",
+     "query": ""
+    },
+    {
      "method": "NATIVE_HISTORY",
      "path": "/recorder/sensor.golden_regional_spot_price",
      "query": "start=2026-07-25T16:31:00+00:00&end=2026-07-30T16:31:00+00:00"
+    },
+    {
+     "method": "NATIVE_GET",
+     "path": "/api/states/sensor.golden_regional_spot_price",
+     "query": ""
     },
     {
      "method": "NATIVE_HISTORY",
@@ -16759,9 +16779,19 @@
      "query": "start=2026-07-16T16:31:00+00:00&end=2026-07-30T16:31:00+00:00"
     },
     {
+     "method": "NATIVE_GET",
+     "path": "/api/states/sensor.fake_import_price",
+     "query": ""
+    },
+    {
      "method": "NATIVE_HISTORY",
      "path": "/recorder/sensor.fake_export_price",
      "query": "start=2026-07-16T16:31:00+00:00&end=2026-07-30T16:31:00+00:00"
+    },
+    {
+     "method": "NATIVE_GET",
+     "path": "/api/states/sensor.fake_export_price",
+     "query": ""
     },
     {
      "method": "NATIVE_GET",

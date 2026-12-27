@@ -59,18 +59,9 @@ def fetch_price_history(entity_id: str, days: int = 5) -> list[tuple[datetime, f
     """
     end = datetime.now(UTC)
     start = end - timedelta(days=days)
-    return history_in_dollars(
+    return price_intervals.history_in_dollars(
         entity_id, solver_shared.fetch_entity_history_range(entity_id, start, end)
     )
-
-
-def history_in_dollars(
-    entity_id: str, history: list[tuple[datetime, float]]
-) -> list[tuple[datetime, float]]:
-    """A price sensor's recorded history in $/kWh, by its unit (nimbus #2872,
-    noosso: the plan read 7.32 ct/kWh as 0.0732, the daily report as 7.32)."""
-    scale = price_unit_scale_of_history(entity_id) if history else 1.0
-    return history if scale == 1.0 else [(t, v * scale) for t, v in history]
 
 
 def resample_generic_price_forecast(
@@ -673,18 +664,6 @@ def extend_generic_price_tails(
             extended[i] = float(wholesale + offset.get(bucket, mean))
         out.append(extended)
     return out[0], out[1]
-
-
-def price_unit_scale_of_history(entity_id: str) -> float:
-    """The unit factor for `entity_id`'s recorded history (nimbus #1537):
-    the sensor's current unit, as HA records the state in it."""
-    try:
-        return _price_scale_of_state(solver_shared.ha_get(entity_id))
-    except Exception as err:  # noqa: BLE001 -- unknown unit reads as before, x1
-        solver_shared._LOGGER.debug(
-            "price history unit %s: read failed (%s); x1", entity_id, err
-        )
-        return 1.0
 
 
 def compute_5min_offset(

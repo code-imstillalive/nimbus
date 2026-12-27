@@ -445,7 +445,7 @@ def test_a_spot_older_than_five_days_is_dropped(spot_store, monkeypatch):
 
         mp.setattr(solver_shared, "ha_get", down)
         mp.setattr(sw, "ha_get", down)
-        assert price_blend.price_unit_scale_of_history("sensor.price") == 1.0
+        assert pi.price_unit_scale_of_history("sensor.price") == 1.0
 
     # test_cents_by_their_local_names (nimbus #2872, noosso): ct/kWh was read
     # as whole euros, 100 times too dear.

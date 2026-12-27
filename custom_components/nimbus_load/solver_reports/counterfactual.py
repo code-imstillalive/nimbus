@@ -29,9 +29,9 @@ except ImportError:  # pragma: no cover - standalone/cron path
 
 
 try:
-    from ..solver_inputs import price_blend
+    from .. import price_intervals
 except ImportError:  # pragma: no cover - standalone/cron path
-    from solver_inputs import price_blend  # type: ignore[no-redef]
+    import price_intervals  # type: ignore[no-redef]
 try:
     from .. import solver_shared
 except ImportError:  # pragma: no cover - standalone/cron path
@@ -122,13 +122,13 @@ def compute_nimbus_only_soc_counterfactual(cfg: dict, day: datetime) -> dict | N
     if not solar_hist or not load_hist or not soc_hist:
         return None
 
-    import_price_hist = price_blend.history_in_dollars(
+    import_price_hist = price_intervals.history_in_dollars(
         cfg["solver_import_price_sensor"],
         sw.fetch_entity_history_range(
             cfg["solver_import_price_sensor"], day_start, day_end
         ),
     )
-    export_price_hist = price_blend.history_in_dollars(
+    export_price_hist = price_intervals.history_in_dollars(
         cfg["solver_export_price_sensor"],
         sw.fetch_entity_history_range(
             cfg["solver_export_price_sensor"], day_start, day_end

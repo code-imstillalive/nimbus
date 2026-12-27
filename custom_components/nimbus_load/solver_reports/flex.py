@@ -36,9 +36,9 @@ _PRICE_BAND_WIDTH = (
 
 
 try:
-    from ..solver_inputs import price_blend
+    from .. import price_intervals
 except ImportError:  # pragma: no cover - standalone/cron path
-    from solver_inputs import price_blend  # type: ignore[no-redef]
+    import price_intervals  # type: ignore[no-redef]
 try:
     from .. import solver_shared
 except ImportError:  # pragma: no cover - standalone/cron path
@@ -115,7 +115,7 @@ def _compute_flex_report_for_window(
             len(battery_hist),
         )
         return None
-    import_price_hist = price_blend.history_in_dollars(
+    import_price_hist = price_intervals.history_in_dollars(
         cfg["solver_import_price_sensor"],
         sw.fetch_entity_history_range(
             cfg["solver_import_price_sensor"], day_start, day_end

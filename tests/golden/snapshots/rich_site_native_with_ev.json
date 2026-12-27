@@ -20787,9 +20787,19 @@
      "query": "start=2026-09-19T00:00:00+10:00&end=2026-09-20T00:00:00+10:00"
     },
     {
+     "method": "NATIVE_GET",
+     "path": "/api/states/sensor.fake_buy_flex",
+     "query": ""
+    },
+    {
      "method": "NATIVE_HISTORY",
      "path": "/recorder/sensor.fake_sell_flex",
      "query": "start=2026-09-19T00:00:00+10:00&end=2026-09-20T00:00:00+10:00"
+    },
+    {
+     "method": "NATIVE_GET",
+     "path": "/api/states/sensor.fake_sell_flex",
+     "query": ""
     },
     {
      "method": "NATIVE_HISTORY",
@@ -20923,6 +20933,11 @@
     },
     {
      "method": "NATIVE_GET",
+     "path": "/api/states/sensor.fake_buy_flex",
+     "query": ""
+    },
+    {
+     "method": "NATIVE_GET",
      "path": "/api/states/sensor.fake_solar_power",
      "query": ""
     },
@@ -20972,9 +20987,19 @@
      "query": "start=2026-09-19T00:00:00+10:00&end=2026-09-20T00:00:00+10:00"
     },
     {
+     "method": "NATIVE_GET",
+     "path": "/api/states/sensor.fake_buy_flex",
+     "query": ""
+    },
+    {
      "method": "NATIVE_HISTORY",
      "path": "/recorder/sensor.fake_sell_flex",
      "query": "start=2026-09-19T00:00:00+10:00&end=2026-09-20T00:00:00+10:00"
+    },
+    {
+     "method": "NATIVE_GET",
+     "path": "/api/states/sensor.fake_sell_flex",
+     "query": ""
     },
     {
      "method": "NATIVE_GET",
@@ -20997,9 +21022,19 @@
      "query": "start=2026-09-19T00:00:00+10:00&end=2026-09-20T00:00:00+10:00"
     },
     {
+     "method": "NATIVE_GET",
+     "path": "/api/states/sensor.fake_buy_flex",
+     "query": ""
+    },
+    {
      "method": "NATIVE_HISTORY",
      "path": "/recorder/sensor.fake_sell_flex",
      "query": "start=2026-09-19T00:00:00+10:00&end=2026-09-20T00:00:00+10:00"
+    },
+    {
+     "method": "NATIVE_GET",
+     "path": "/api/states/sensor.fake_sell_flex",
+     "query": ""
     },
     {
      "method": "NATIVE_GET",
@@ -21037,9 +21072,19 @@
      "query": "start=2026-09-15T09:20:00+00:00&end=2026-09-20T09:20:00+00:00"
     },
     {
+     "method": "NATIVE_GET",
+     "path": "/api/states/sensor.fake_buy_flex",
+     "query": ""
+    },
+    {
      "method": "NATIVE_HISTORY",
      "path": "/recorder/sensor.fake_sell_flex",
      "query": "start=2026-09-15T09:20:00+00:00&end=2026-09-20T09:20:00+00:00"
+    },
+    {
+     "method": "NATIVE_GET",
+     "path": "/api/states/sensor.fake_sell_flex",
+     "query": ""
     },
     {
      "method": "NATIVE_GET",
@@ -21067,9 +21112,19 @@
      "query": "start=2026-09-06T09:20:00+00:00&end=2026-09-20T09:20:00+00:00"
     },
     {
+     "method": "NATIVE_GET",
+     "path": "/api/states/sensor.fake_buy_flex",
+     "query": ""
+    },
+    {
      "method": "NATIVE_HISTORY",
      "path": "/recorder/sensor.fake_sell_flex",
      "query": "start=2026-09-06T09:20:00+00:00&end=2026-09-20T09:20:00+00:00"
+    },
+    {
+     "method": "NATIVE_GET",
+     "path": "/api/states/sensor.fake_sell_flex",
+     "query": ""
     },
     {
      "method": "NATIVE_GET",
@@ -41936,9 +41991,19 @@
      "query": "start=2026-09-15T09:25:00+00:00&end=2026-09-20T09:25:00+00:00"
     },
     {
+     "method": "NATIVE_GET",
+     "path": "/api/states/sensor.fake_buy_flex",
+     "query": ""
+    },
+    {
      "method": "NATIVE_HISTORY",
      "path": "/recorder/sensor.fake_sell_flex",
      "query": "start=2026-09-15T09:25:00+00:00&end=2026-09-20T09:25:00+00:00"
+    },
+    {
+     "method": "NATIVE_GET",
+     "path": "/api/states/sensor.fake_sell_flex",
+     "query": ""
     },
     {
      "method": "NATIVE_GET",
@@ -41966,9 +42031,19 @@
      "query": "start=2026-09-06T09:25:00+00:00&end=2026-09-20T09:25:00+00:00"
     },
     {
+     "method": "NATIVE_GET",
+     "path": "/api/states/sensor.fake_buy_flex",
+     "query": ""
+    },
+    {
      "method": "NATIVE_HISTORY",
      "path": "/recorder/sensor.fake_sell_flex",
      "query": "start=2026-09-06T09:25:00+00:00&end=2026-09-20T09:25:00+00:00"
+    },
+    {
+     "method": "NATIVE_GET",
+     "path": "/api/states/sensor.fake_sell_flex",
+     "query": ""
     },
     {
      "method": "NATIVE_GET",

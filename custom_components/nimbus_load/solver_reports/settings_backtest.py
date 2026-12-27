@@ -24,9 +24,9 @@ from datetime import datetime, timedelta
 import numpy as np
 
 try:
-    from ..solver_inputs import price_blend
+    from .. import price_intervals
 except ImportError:  # pragma: no cover - standalone/cron path
-    from solver_inputs import price_blend  # type: ignore[no-redef]
+    import price_intervals  # type: ignore[no-redef]
 try:
     from ..solver import backtest, elements
 except ImportError:  # pragma: no cover - standalone/cron path
@@ -100,13 +100,13 @@ def _real_day(cfg: dict, day_start: datetime) -> dict | None:
     load_hist = sw.fetch_entity_history_range(load_sensor, day_start, day_end)
     if not solar_hist or not load_hist:
         return None
-    imp_hist = price_blend.history_in_dollars(
+    imp_hist = price_intervals.history_in_dollars(
         cfg["solver_import_price_sensor"],
         sw.fetch_entity_history_range(
             cfg["solver_import_price_sensor"], day_start, day_end
         ),
     )
-    exp_hist = price_blend.history_in_dollars(
+    exp_hist = price_intervals.history_in_dollars(
         cfg["solver_export_price_sensor"],
         sw.fetch_entity_history_range(
             cfg["solver_export_price_sensor"], day_start, day_end
