@@ -31,6 +31,10 @@ except ImportError:  # pragma: no cover - standalone/cron path
 
 
 try:
+    from ..solver_inputs import price_blend
+except ImportError:  # pragma: no cover - standalone/cron path
+    from solver_inputs import price_blend  # type: ignore[no-redef]
+try:
     from .. import solver_shared
 except ImportError:  # pragma: no cover - standalone/cron path
     import solver_shared  # type: ignore[no-redef]
@@ -115,11 +119,17 @@ def compute_efficiency_backtest_report(cfg: dict, now: datetime) -> dict | None:
     if not solar_hist or not load_hist:
         return None
 
-    import_price_hist = sw.fetch_entity_history_range(
-        cfg["solver_import_price_sensor"], day_start, day_end
+    import_price_hist = price_blend.history_in_dollars(
+        cfg["solver_import_price_sensor"],
+        sw.fetch_entity_history_range(
+            cfg["solver_import_price_sensor"], day_start, day_end
+        ),
     )
-    export_price_hist = sw.fetch_entity_history_range(
-        cfg["solver_export_price_sensor"], day_start, day_end
+    export_price_hist = price_blend.history_in_dollars(
+        cfg["solver_export_price_sensor"],
+        sw.fetch_entity_history_range(
+            cfg["solver_export_price_sensor"], day_start, day_end
+        ),
     )
 
     # Same fix as compute_daily_quality_report() -- see _kw_scale_

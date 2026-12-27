@@ -196,11 +196,10 @@ def test_instant_readings_edge_shapes(ha, monkeypatch):
             (grid[3] + timedelta(hours=1), 9.0),
         ]
         mp.setattr(price_blend, "fetch_aemo_forecast", lambda eid: aemo)
-        mp.setattr(price_blend, "price_unit_scale_of_history", lambda eid: 0.01)
         seen = {}
 
         def history(eid):
-            return [(grid[0], 100.0)]
+            return [(grid[0], 1.0)]  # in $/kWh, as the reader returns it
 
         def offset(hist, regional_spot_sensor):
             seen["hist"], seen["spot"] = hist, regional_spot_sensor

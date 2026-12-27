@@ -59,7 +59,18 @@ def fetch_price_history(entity_id: str, days: int = 5) -> list[tuple[datetime, f
     """
     end = datetime.now(UTC)
     start = end - timedelta(days=days)
-    return solver_shared.fetch_entity_history_range(entity_id, start, end)
+    return history_in_dollars(
+        entity_id, solver_shared.fetch_entity_history_range(entity_id, start, end)
+    )
+
+
+def history_in_dollars(
+    entity_id: str, history: list[tuple[datetime, float]]
+) -> list[tuple[datetime, float]]:
+    """A price sensor's recorded history in $/kWh, by its unit (nimbus #2872,
+    noosso: the plan read 7.32 ct/kWh as 0.0732, the daily report as 7.32)."""
+    scale = price_unit_scale_of_history(entity_id) if history else 1.0
+    return history if scale == 1.0 else [(t, v * scale) for t, v in history]
 
 
 def resample_generic_price_forecast(
@@ -621,7 +632,7 @@ def extend_generic_price_tails(
     regional spot forecast sensor, the regional current-price sensor and
     that side's own recorded history all exist -- an install without them
     keeps today's flat hold. A markup bucket with no history uses the mean
-    markup. History is scaled by the sensor's own unit (#1537 item 1)."""
+    markup. fetch_price_history() reads in the sensor's own unit (#1537 item 1)."""
     regional = cfg.get("solver_regional_spot_forecast_sensor")
     current = cfg.get("solver_regional_spot_current_price_sensor")
     if not regional or not current:
@@ -638,9 +649,9 @@ def extend_generic_price_tails(
         if not has_fc or last is None or last >= len(values) - 1:
             out.append(values)
             continue
-        scale = price_unit_scale_of_history(cfg[key])
-        history = [(t, v * scale) for t, v in fetch_price_history(cfg[key])]
-        offset = compute_5min_offset(history, regional_spot_sensor=current)
+        offset = compute_5min_offset(
+            fetch_price_history(cfg[key]), regional_spot_sensor=current
+        )
         if not offset:
             out.append(values)
             continue

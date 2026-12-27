@@ -196,8 +196,11 @@ def _reprice_stale_price_periods(
 
     spot_sensor = cfg.get("solver_regional_spot_current_price_sensor")
     aemo_hist = (
-        sw.fetch_entity_history_range(
-            spot_sensor, day_start - timedelta(hours=1), day_end
+        price_blend.history_in_dollars(
+            spot_sensor,
+            sw.fetch_entity_history_range(
+                spot_sensor, day_start - timedelta(hours=1), day_end
+            ),
         )
         if spot_sensor
         else []
@@ -502,11 +505,17 @@ def _compute_report_for_window(
         # Scored cleanly -- let a day that recovers stop warning.
         sw._COVERAGE_SKIP_COUNTS.pop(day_start.date().isoformat(), None)
 
-    import_price_hist = sw.fetch_entity_history_range(
-        cfg["solver_import_price_sensor"], day_start, day_end
+    import_price_hist = price_blend.history_in_dollars(
+        cfg["solver_import_price_sensor"],
+        sw.fetch_entity_history_range(
+            cfg["solver_import_price_sensor"], day_start, day_end
+        ),
     )
-    export_price_hist = sw.fetch_entity_history_range(
-        cfg["solver_export_price_sensor"], day_start, day_end
+    export_price_hist = price_blend.history_in_dollars(
+        cfg["solver_export_price_sensor"],
+        sw.fetch_entity_history_range(
+            cfg["solver_export_price_sensor"], day_start, day_end
+        ),
     )
     soc_sensor = cfg.get("solver_battery_soc_sensor")
     soc_hist = (

@@ -11,6 +11,7 @@ captured for #1550 under tests/fixtures/pricing.
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -19,6 +20,7 @@ import solver_shared
 import solver_writer as sw
 from solver_inputs import price_blend
 from solver_inputs import prices as price_inputs
+from solver_reports import settings_backtest
 
 FIX = Path(__file__).resolve().parents[2] / "fixtures" / "pricing"
 
@@ -452,6 +454,36 @@ def test_a_spot_older_than_five_days_is_dropped(spot_store, monkeypatch):
     assert pi.price_unit_scale("ct/MWh") == pytest.approx(1e-5)
     for unit in ("€/kWh", "EUR/kWh", "GBP/kWh", "kr/kWh", "$/kWh", None):
         assert pi.price_unit_scale(unit) == 1.0, unit
+
+    # test_recorded_prices_are_read_by_their_unit (nimbus #2872, noosso): the
+    # plan read 7.32 ct/kWh as 0.0732, the reports as 7.32, a regret of 56 euros.
+    cents = {"state": "7.32", "attributes": {"unit_of_measurement": "ct/kWh"}}
+    rows = [(MARKUP_START, 7.32)]
+    with monkeypatch.context() as mp:
+        mp.setattr(solver_shared, "ha_get", lambda _e: cents)
+        mp.setattr(solver_shared, "fetch_entity_history_range", lambda *_a, **_k: rows)
+        ((_, read),) = price_blend.fetch_price_history("sensor.price")
+        assert read == pytest.approx(0.0732)
+        # One real reader, start to end: a day in cents is the same day in euros.
+        cfg = {
+            "solver_solar_power_sensor": "sensor.solar",
+            "solver_whole_house_cross_check_sensor": "sensor.house",
+            "solver_import_price_sensor": "sensor.price",
+            "solver_export_price_sensor": "sensor.price",
+        }
+        mp.setattr(sw, "fetch_entity_history_range", lambda *_a, **_k: rows)
+        mp.setattr(sw, "_kw_scale_factor", lambda _e: 1.0)
+        day = settings_backtest._real_day(cfg, MARKUP_START)
+        grid = day["grid"]
+        assert grid.import_price[0] == pytest.approx(0.0732)
+        assert grid.export_price[0] == pytest.approx(0.0732)
+    # Every report reads the price sensors through it.
+    for report in Path(settings_backtest.__file__).parent.glob("*.py"):
+        raw = re.search(
+            r"= sw\.fetch_entity_history_range\(\s*cfg\[.solver_\w+_price_sensor",
+            report.read_text(encoding="utf-8"),
+        )
+        assert raw is None, report.name
 
 
 MARKUP_START = datetime(2026, 10, 10, 9, 5, tzinfo=UTC)  # 19:05 local
