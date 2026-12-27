@@ -525,7 +525,8 @@ MIN_SOC_RECOVERY_HOURS = 24.0
 def soc_floor_kwh(battery: BatteryConfig, hours: Any) -> NDArray[np.float64]:
     """The lowest level the plan may use at the end of each period, kWh:
     `min_soc_kwh`, or for a battery already under it, the level it is at now
-    until MIN_SOC_RECOVERY_HOURS have gone by.
+    until MIN_SOC_RECOVERY_HOURS have gone by, or until `recovery_hours`, the
+    time the plan is back over it (`_minimum_applies_once_back`).
 
     The penalty for being under the minimum counts in every period and beats
     any price, so such a battery was filled back up at once, at the evening's
@@ -536,9 +537,10 @@ def soc_floor_kwh(battery: BatteryConfig, hours: Any) -> NDArray[np.float64]:
     floor = np.full(len(hours), float(battery.min_soc_kwh))
     if battery.initial_soc_kwh < battery.min_soc_kwh:
         ends = np.cumsum(np.asarray(hours, dtype=np.float64))
-        floor[ends <= MIN_SOC_RECOVERY_HOURS + 1e-9] = max(
-            0.0, float(battery.initial_soc_kwh)
-        )
+        until = MIN_SOC_RECOVERY_HOURS
+        if battery.recovery_hours is not None:
+            until = min(until, float(battery.recovery_hours))
+        floor[ends <= until + 1e-9] = max(0.0, float(battery.initial_soc_kwh))
     return floor
 
 
@@ -6496,6 +6498,39 @@ def _block_under_way_is_short(periods: PeriodGrid, previous_plan: Plan | None) -
     return old is not None and old < len(flags) and bool(flags[old])
 
 
+def _minimum_applies_once_back(plan: Plan, kwargs: dict[str, Any]) -> Plan:
+    """A battery that starts under its minimum has a day to get back to it. Once
+    the plan is back, the minimum applies again: without this it filled up by
+    noon and planned to sell itself down under the minimum in the evening, energy
+    the next solve would not let it use (Mark Purcell, 27 Dec 2026).
+
+    Whether the plan is back is known only once it is solved, so a plan that
+    goes under again is solved a second time, with the minimum from the period
+    it was first reached. `kwargs` carries that on to the solves after this one.
+    A second solve that isn't optimal returns the first plan."""
+    if plan.status != "optimal":
+        return plan
+    ends = np.cumsum(np.asarray(kwargs["periods"].hours, dtype=np.float64))
+    by_name = {b.name: b for b in plan.batteries}
+    batteries, again = [], False
+    for b in kwargs["batteries"]:
+        if b.initial_soc_kwh < b.min_soc_kwh and b.name in by_name:
+            soc = np.asarray(by_name[b.name].soc_kwh, dtype=np.float64)
+            back = np.flatnonzero(soc >= b.min_soc_kwh - 1e-6)
+            if back.size and soc[back[0] :].min() < b.min_soc_kwh - 1e-6:
+                first = int(back[0])
+                b = replace(b, recovery_hours=float(ends[first - 1]) if first else 0.0)
+                again = True
+        batteries.append(b)
+    if not again:
+        return plan
+    second = _build_plan_exclusive(**{**kwargs, "batteries": batteries})
+    if second.status != "optimal":
+        return plan
+    kwargs["batteries"] = batteries
+    return second
+
+
 def _deliver_short_blocks_first(plan: Plan, kwargs: dict[str, Any]) -> Plan:
     """A P2P block the battery cannot deliver in full is delivered from its
     start, at its real cost, and the plan says how far short it is.
@@ -6679,7 +6714,8 @@ def build_plan(
         "solve_options": solve_options,
         "lp_solve_hook": lp_solve_hook,
     }
-    return _deliver_short_blocks_first(_build_plan_exclusive(**kwargs), kwargs)
+    plan = _minimum_applies_once_back(_build_plan_exclusive(**kwargs), kwargs)
+    return _deliver_short_blocks_first(plan, kwargs)
 
 
 class _AllDirections(frozenset):

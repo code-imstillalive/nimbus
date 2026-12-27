@@ -406,6 +406,8 @@ _ADDED_AFTER_REFERENCE = {
     "reserve_kwh": 0.0,
     "reserve_release_price": 0.0,
     "reserve_period_indices": None,
+    # 27 Dec 2026: set by build_plan() itself on a second solve, never by these.
+    "recovery_hours": None,
     # Household, 14 Oct 2026: "charge by", primary battery only, like the
     # reserve.
     "charge_by_kwh": 0.0,

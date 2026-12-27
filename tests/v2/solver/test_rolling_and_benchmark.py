@@ -107,6 +107,11 @@ def test_each_tick_dispatches_its_plans_first_period_and_the_next_starts_from_th
     # Every scenario behaves on price alone, with S2/S3 as the golden rules state
     # the event (Mark Purcell, #2657, 29 Nov): no extra rule needed.
     assert outcome == {k: [] for k in outcome}, outcome
+    # From half the minimum (Mark Purcell, 27 Dec 2026): it gets back to the
+    # minimum, never goes lower meanwhile, and stays over it afterwards. S2, S3
+    # and S4 used to refill and then plan back down under it.
+    outcome = run_scenarios(start_kwh=0.75)
+    assert outcome == {k: [] for k in outcome}, outcome
 
     # test_an_infeasible_tick_repeats_the_last_dispatch_and_the_loop_goes_on
     _solver_lp._lex_calibration_failed_until = 0.0
