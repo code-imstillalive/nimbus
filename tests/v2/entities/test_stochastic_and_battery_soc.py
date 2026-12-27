@@ -136,6 +136,16 @@ def test_the_headline_says_what_the_check_did_in_plain_words():
         )
         assert car.native_value == 70.0
 
+    # test_each_battery_is_called_by_its_own_name (noosso, 27 Dec 2026: both
+    # were "Batterie" on the chart, the device class's name).
+    pair = SimpleNamespace(
+        entry_id="hub1",
+        subentries={"a": _participant("a", "Car"), "b": _participant("b", "Garage")},
+    )
+    names = [s._attr_name for s in bs.create(pair, "1")]
+    assert {"SoC Home battery", "SoC Car", "SoC Garage"} <= set(names)
+    assert len(set(names)) == len(names)
+
 
 # --- scenarios on the plan's grid ------------------------------------------------------
 

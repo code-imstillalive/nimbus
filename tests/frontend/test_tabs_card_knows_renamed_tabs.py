@@ -154,3 +154,38 @@ def test_renamed_and_pathless_tabs_are_the_households_own():
         assert (eur["amount"], eur["cent"], eur["centSign"]) == ("€", "ct", "ct")
         assert (gbp["amount"], gbp["cent"]) == ("£", "p")
         assert (sek["amount"], sek["sign"], sek["cent"]) == ("kr ", "kr", "öre")
+
+    # test_the_topology_card_reads_a_price_by_its_unit (noosso, 27 Dec 2026:
+    # 7.32 ct/kWh was shown as "€7.32"): the same factor as the plan's own.
+    from price_intervals import MINOR_UNIT_SPELLINGS, price_unit_scale
+
+    text = (CARD.parent / "nimbus-topology-card.js").read_text(encoding="utf-8")
+    start = text.index("function numOf(")
+    body = text[start : text.index("\n}\n", start) + 3]
+    start = text.index("const TOPOLOGY_MINOR_UNITS")
+    body += text[start : text.index("\n}\n", start) + 3]
+    units = [f"{u}/kWh" for u in sorted(MINOR_UNIT_SPELLINGS)]
+    units += ["$/kWh", "EUR/kWh", "EUR/MWh", "ct / kWh", "", None]
+    run = subprocess.run(
+        [
+            "node",
+            "-e",
+            body + f"console.log(JSON.stringify({json.dumps(units)}.map((u) => "
+            "topologyPrice({ state: '7.32', attributes: { unit_of_measurement: u } }))))",
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+        timeout=30,
+    )
+    for unit, got_price in zip(units, json.loads(run.stdout), strict=True):
+        assert abs(got_price - 7.32 * price_unit_scale(unit)) < 1e-9, unit
+    assert "? numOf(this._entityState(cfg.switchboard.import_price))" not in text
+
+    # test_no_card_names_one_homes_city, and the near-white line shows on a
+    # light theme (the same report).
+    text = (CARD.parent / "nimbus-regret-card.js").read_text(encoding="utf-8")
+    assert '"(Brisbane)"' not in text and '" (Brisbane)"' not in text
+    text = (CARD.parent / "nimbus-chart-card.js").read_text(encoding="utf-8")
+    assert '=== "#e8eaf0" ? ink : c' in text

@@ -84,6 +84,10 @@ class NimbusBatterySlotSocSensor(_FlattenedAttributeSensor):
             ),
         )
         self._battery_name = battery_name
+        # Its own name, not the wording files': the battery's name is only
+        # known here, and without this Home Assistant names every slot after
+        # its device class ("Battery", "Batterie", "Power"; nimbus #2872).
+        self._attr_name = self._spec.name
 
     def update_from_parent(
         self, attributes: dict, parent_attributes: dict | None = None
@@ -151,6 +155,10 @@ class NimbusBatterySlotPowerSensor(_FlattenedAttributeSensor):
             ),
         )
         self._battery_name = battery_name
+        # Its own name, not the wording files': the battery's name is only
+        # known here, and without this Home Assistant names every slot after
+        # its device class ("Battery", "Batterie", "Power"; nimbus #2872).
+        self._attr_name = self._spec.name
 
     def update_from_parent(
         self, attributes: dict, parent_attributes: dict | None = None
