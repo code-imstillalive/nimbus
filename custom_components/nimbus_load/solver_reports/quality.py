@@ -2532,7 +2532,9 @@ def rescore_quality_history(
             f"MILP solve), got {days}"
         )
 
-    existing = sw.ha_get(sw.QUALITY_ENTITY_ID)
+    existing = solver_shared.held_report(
+        sw.QUALITY_ENTITY_ID, sw.ha_get(sw.QUALITY_ENTITY_ID)
+    )
     attrs = dict(existing.get("attributes") or {})
     state = existing.get("state")
     latest_date = attrs.get("latest_date")
@@ -2862,7 +2864,10 @@ def publish_daily_quality_report(cfg: dict, now: datetime) -> None:
         # string happens to resolve to if something else (e.g. a
         # remote_homeassistant mirror of another install) has claimed it.
         # See that function's own docstring for the full incident.
-        existing = sw.ha_get(solver_shared.resolve_real_entity_id(sw.QUALITY_ENTITY_ID))
+        existing = solver_shared.held_report(
+            sw.QUALITY_ENTITY_ID,
+            sw.ha_get(solver_shared.resolve_real_entity_id(sw.QUALITY_ENTITY_ID)),
+        )
         existing_attrs = existing.get("attributes", {}) or {}
         # nimbus issue #1248: the read SUCCEEDED, so the entity exists -- but
         # an `unavailable`/`unknown` state means HA has dropped the pushed

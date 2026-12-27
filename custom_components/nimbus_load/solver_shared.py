@@ -106,6 +106,7 @@ identical re-exported dict/frozenset objects).
 
 from __future__ import annotations
 
+import bisect
 import functools
 import io
 import json
@@ -867,6 +868,23 @@ def last_posted(entity_id: str) -> tuple[object, dict] | None:
     """`(state, attributes)` this process last passed to ha_post_state()
     for `entity_id`, or None if it has not published it yet."""
     return _LAST_POSTED.get(entity_id)
+
+
+def held_report(entity_id: str, existing: dict) -> dict:
+    """`existing`, or the daily report this process last posted when the
+    sensor read back empty (nimbus #2891).
+
+    An unavailable sensor carries no attributes, so its `latest_date` is
+    gone and the day looks unscored. Scoring it again is what makes the next
+    cycle late, and a late cycle is what lets the sensor lapse: on a slow
+    machine that repeats without end. The report itself has not changed.
+    """
+    if str(existing.get("state")) not in ("unavailable", "unknown"):
+        return existing
+    held = _LAST_POSTED.get(entity_id)
+    if held is None or not (held[1] or {}).get("latest_date"):
+        return existing
+    return {**existing, "state": held[0], "attributes": dict(held[1])}
 
 
 def last_posted_at(entity_id: str) -> datetime | None:
@@ -2262,15 +2280,14 @@ def resample_history_nearest(
     bug corrupted one sample; THIS bug is what smeared it across a third
     of the day.
     """
+    # `pts` is in time order, so the last sample at or before `gt` is found by
+    # bisection: a day of history is read hundreds of times by the daily
+    # reports (nimbus #2891).
+    before_all = pts[0][1] if (pts and backfill_first) else default
     out = []
     for gt in grid_times:
-        val = pts[0][1] if (pts and backfill_first) else default
-        for t, v in pts:
-            if t <= gt:
-                val = v
-            else:
-                break
-        out.append(float(val))
+        i = bisect.bisect_right(pts, gt, key=lambda p: p[0])
+        out.append(float(pts[i - 1][1] if i else before_all))
     return out
 
 

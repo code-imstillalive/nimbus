@@ -430,8 +430,9 @@ def publish_nimbus_only_soc_counterfactual(cfg: dict, now: datetime) -> None:
         # solver_shared.resolve_real_entity_id() -- see publish_daily_quality_report()'s
         # matching comment / that function's own docstring for the full
         # entity-id-collision incident this guards against.
-        existing = sw.ha_get(
-            solver_shared.resolve_real_entity_id(COUNTERFACTUAL_ENTITY_ID)
+        existing = solver_shared.held_report(
+            COUNTERFACTUAL_ENTITY_ID,
+            sw.ha_get(solver_shared.resolve_real_entity_id(COUNTERFACTUAL_ENTITY_ID)),
         )
         if existing.get("attributes", {}).get("latest_date") == yesterday_key:
             sw.ha_post_state(

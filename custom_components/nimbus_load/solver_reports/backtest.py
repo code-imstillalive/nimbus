@@ -321,7 +321,10 @@ def publish_efficiency_backtest_report(cfg: dict, now: datetime) -> None:
         # solver_shared.resolve_real_entity_id() -- see publish_daily_quality_report()'s
         # matching comment / that function's own docstring for the full
         # entity-id-collision incident this guards against.
-        existing = sw.ha_get(solver_shared.resolve_real_entity_id(BACKTEST_ENTITY_ID))
+        existing = solver_shared.held_report(
+            BACKTEST_ENTITY_ID,
+            sw.ha_get(solver_shared.resolve_real_entity_id(BACKTEST_ENTITY_ID)),
+        )
         if existing.get("attributes", {}).get("latest_date") == yesterday_key:
             sw.ha_post_state(
                 BACKTEST_ENTITY_ID, existing["state"], existing["attributes"]

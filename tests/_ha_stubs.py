@@ -355,6 +355,16 @@ class _StubDataUpdateCoordinator:
         self.data = None
 
 
+class _StubRestoredExtraData:
+    """What an entity asks Home Assistant to keep beside its last state."""
+
+    def __init__(self, json_dict):
+        self.json_dict = json_dict
+
+    def as_dict(self):
+        return self.json_dict
+
+
 def install_ha_stubs() -> None:
     def module(name: str, **attrs) -> types.ModuleType:
         # First-call-wins per attribute (2026-08-23): this module's own
@@ -739,6 +749,7 @@ def install_ha_stubs() -> None:
     module(
         "homeassistant.helpers.restore_state",
         RestoreEntity=_generic_stub_class("RestoreEntity"),
+        RestoredExtraData=_StubRestoredExtraData,
     )
     module(
         "homeassistant.helpers.event",
