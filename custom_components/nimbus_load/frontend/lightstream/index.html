@@ -651,7 +651,7 @@ function powerFlow(){
     const inv = m.invs.find(v => v.id === z.source);
     N.push({ id: 'str' + j, ...p, col: LC.sun, live: on, name: z.label, below: true, sub: '', val: on ? kwN(kw) : '0', unit: on ? kwU(kw) : 'kW', tip: [[LC.sun, 'Making', on ? kwT(kw) : 'nothing now']].concat(inv ? [[null, 'Into', inv.name]] : []) }); });
   m.evs.forEach((e, k) => { const p = pos['ev' + k]; if (!p) return;
-    N.push({ id: 'ev' + k, ...p, col: LC.pri2, gauge: isNaN(e.socPct) ? null : e.socPct, live: Math.abs(e.charge) > 0.05, name: e.name, sub: e.charge > 0.05 ? 'charging ' + kwT(e.charge) : e.charge < -0.05 ? 'supplying ' + kwT(e.charge) : 'idle',
+    N.push({ id: 'ev' + k, under: true, ...p, col: LC.pri2, gauge: isNaN(e.socPct) ? null : e.socPct, live: Math.abs(e.charge) > 0.05, name: e.name, sub: e.charge > 0.05 ? 'charging ' + kwT(e.charge) : e.charge < -0.05 ? 'supplying ' + kwT(e.charge) : 'idle',
       val: isNaN(e.socPct) ? '—' : String(Math.round(e.socPct)), unit: '%', tip: [[LC.pri2, 'Charge', isNaN(e.socPct) ? '—' : Math.round(e.socPct) + '%'], [null, e.charge > 0.05 ? 'Charging' : e.charge < -0.05 ? 'Supplying' : 'Idle', Math.abs(e.charge) > 0.05 ? kwT(e.charge) : '']] }); });
   m.circuits.forEach((c, i) => { const p = pos['cir' + i]; if (!p) return; const r = 12 + Math.sqrt(c.kw) * 9;
     const lines = (c.subs || []).map(d => d.name + ' ' + kwT(d.kw)); if (c.subs) lines.push('other ' + kwT(c.other));
@@ -739,6 +739,7 @@ function powerFlow(){
       TXT.push(() => { x.textAlign = 'center'; x.font = FT(ls, 600); const tw = x.measureText(lab).width / 2 + 3, LX = Math.max(tw, Math.min(w - tw, X));
         if (n.below) { halo(lab, LX, Y - R - 9 * gap, LC.sun); }
         else if (n.small) { halo(lab, LX, Y + R + 18 * gap + ls * .7, LC.ink); if (n.sub && !tiny) { x.font = FT(9); n.sub.split('\n').forEach((t, k) => halo(t, X, Y + R + 18 * gap + ls * .7 + 13 + k * 12, LC.ink2)); } }
+        else if (n.under) { halo(lab, LX, Y + R + 22 * gap, n.lc || col); if (n.sub && !tiny) { x.font = FT(9.5); halo(n.sub, X, Y + R + 22 * gap + ls * .7 + 9, LC.ink2); } }
         else { halo(lab, LX, Y - R - 26 * gap, n.lc || col); if (n.sub && !tiny) { x.font = FT(9.5); const sw = x.measureText(n.sub).width / 2 + 3; halo(n.sub, Math.max(sw, Math.min(w - sw, X)), Y + R + 25 * gap, LC.ink2); } }
         x.textAlign = 'left'; }); }
     for (const f of TXT) f();
@@ -1527,6 +1528,9 @@ function topology(){
   const empty = TC.shadowRoot.getElementById('empty-state');
   if (empty && empty.classList.contains('show')) { $('topoEmpty').hidden = false; $('topoEmpty').textContent = empty.textContent.replace(/\s+/g, ' ').trim(); }
   const svg = TC.shadowRoot.getElementById('svg').cloneNode(true); svg.id = 'topoSvg'; $('topoIn').insertBefore(svg, $('topoFx'));
+  // totals that would touch the next one (a short window, big numbers) are set smaller, never cut
+  document.fonts.ready.then(() => { const row = [...svg.querySelectorAll('.stat-value')].map(e => ({ e, b: e.getBBox() })).filter(q => q.b.width).sort((p, q) => p.b.x - q.b.x);
+    row.forEach((q, i) => { const n = row.slice(i + 1).find(z => Math.abs(z.b.y - q.b.y) < 4); const room = n ? n.b.x - q.b.x - 10 : Infinity; if (q.b.width > room) q.e.style.fontSize = (17 * room / q.b.width).toFixed(1) + 'px'; }); });
   // the card's own colours, in the Control Panel's language
   const MAP = { '#d8d8d8': LC.ink2, '#3ac6e8': LC.ok, '#e0524a': LC.hot, '#f0a839': LC.sun, '#c9d94a': LC.pri2, '#4ac9e0': LC.pri, '#e05a5a': LC.hot, '#c874d1': LC.vio, '#6a2486': '#4b4fb8',
     '#454549': LC.line2, '#f2f2f2': LC.ink, '#8a8a8a': LC.dim, '#ffd23f': LC.sun, '#3ecf5c': LC.ok, '#e0a83a': LC.sun, '#161619': '#050c0e', '#0c0c0e': LC.line, '#101013': '#03080a' };
