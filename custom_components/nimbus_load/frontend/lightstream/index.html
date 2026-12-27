@@ -117,6 +117,11 @@ table.ft{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;f
 #scorecard .steps .now{border-color:var(--pri);box-shadow:0 0 12px rgba(63,227,240,.2);color:var(--ink)}#scorecard .steps .now b{color:var(--pri);text-shadow:0 0 12px rgba(63,227,240,.5)}
 #scorecard .steps .done b{color:var(--ok)}
 #scorecard .big{font:300 40px/1 var(--disp);font-variant-numeric:tabular-nums;margin:4px 0 6px}#scorecard .big small{font:400 12px var(--mono);color:var(--dim);margin-left:6px}
+#scorecard{--score-good:var(--ok);--score-bad:#ff5a73}#scorecard .draw{display:block;width:100%;height:auto;margin-top:8px;overflow:visible}#scorecard .draw text{font:400 11px var(--mono);fill:var(--dim)}#scorecard .draw .strong{fill:var(--ink);font-weight:500}
+#scorecard .draw .gl{stroke:var(--line);stroke-width:1}#scorecard .draw .zero,#scorecard .draw .link{stroke:var(--dim);stroke-width:1;opacity:.5}#scorecard .draw .link{stroke-dasharray:2 3}
+#scorecard .draw .line{fill:none;stroke:var(--pri);stroke-width:2.2;filter:drop-shadow(0 0 5px rgba(63,227,240,.75))}#scorecard .draw .area{fill:var(--pri);opacity:.1}#scorecard .draw .dot{fill:var(--pri);filter:drop-shadow(0 0 6px var(--pri))}#scorecard .draw .ring{fill:none;stroke:var(--sun);stroke-width:1.8}
+#scorecard .draw .wg{fill:var(--ok);fill-opacity:.28;stroke:var(--ok)}#scorecard .draw .wb{fill:var(--hot);fill-opacity:.28;stroke:var(--hot)}#scorecard .draw .sum{fill-opacity:.75;filter:drop-shadow(0 0 6px rgba(95,227,161,.45))}#scorecard .draw .wb.sum{filter:drop-shadow(0 0 6px rgba(255,51,85,.5))}
+#scorecard .pegs{display:flex;gap:5px;margin-top:12px}#scorecard .pegs i{flex:1 1 0;height:24px;border:1px solid var(--line2);background:var(--cell)}#scorecard .pegs .g{background:var(--ok);border-color:var(--ok);box-shadow:0 0 8px rgba(95,227,161,.45)}#scorecard .pegs .b{background:var(--hot);border-color:var(--hot);box-shadow:0 0 8px rgba(255,51,85,.4)}#scorecard .pegs .z{background:var(--line2)}
 #scorecard .good{color:var(--ok)}#scorecard .bad{color:#ff8a9b}
 #scorecard .chip{--c:var(--sun)}#scorecard .chip.good{--c:var(--ok);color:var(--ink2)}#scorecard .chip.bad{--c:var(--hot);color:var(--ink2)}
 #scorecard p{margin:8px 0 0;color:var(--ink2);font-size:11.5px;line-height:1.55}#scorecard .under,#scorecard .foot,#scorecard .when{color:var(--dim);font-size:10px}#scorecard .pb{display:flex;flex-direction:column}#scorecard .foot{margin-top:auto;padding-top:10px}
@@ -1691,11 +1696,13 @@ function panelsOf(html, n0){ const box = document.createElement('div'); box.inne
     rest.forEach(c => a.querySelector('.ph').append(c)); if (top) top.remove(); a.querySelector('.pb').append(...z.childNodes); z.replaceWith(a); });
   return box; }
 function scorecard(){
-  const root = $('scorecard'), SC = document.createElement('nimbus-scorecard-card'); SC.setConfig({}); SC._hass = hass; SC._m = nimbusScorecardMoney(hass);
+  const root = $('scorecard'), SC = document.createElement('nimbus-scorecard-card'); SC.setConfig({}); SC._hass = hass; SC._m = nimbusScorecardMoney(hass); SC._wide = innerWidth > 1300 ? 720 : 520;
   const st = (w) => S[SC._id(w)], p = (st('prices') || {}).attributes || {}, sw = st('switch'), on = !!sw && sw.state === 'on';
   const steps = document.createElement('article'); steps.className = 'p c12'; steps.innerHTML = '<div class="ph"><h2><span>01</span>Scorecard</h2><i>What the plan said, what happened, and what Nimbus learned from it</i></div><div class="pb">' + SC._steps(p, on) + '</div>';
-  const box = panelsOf('<div>' + SC._worth(p, sw) + SC._night((st('night') || {}).attributes || {}) + SC._settings(p) + SC._days(p) + SC._lessons(p) + '</div>', 2);
+  const nt = (st('night') || {}).attributes || {}; SC._level = scorecard.level; SC._readLevel(nt, () => { scorecard.level = SC._level; if (current() === 'scorecard') scorecard(); }); if (SC._level && SC._level.points.length) scorecard.level = SC._level;
+  const box = panelsOf('<div>' + SC._night(nt) + SC._why(nt) + SC._worth(p, sw) + SC._settings(p) + SC._days(p) + SC._lessons(p) + '</div>', 2);
   root.replaceChildren(steps, ...box.firstElementChild.children);
+  { const ar = [...root.querySelectorAll('article.p')], k = ar.findIndex(z => z.querySelector('.pegs')); if (k > 0 && ar[k + 1]) { ar[k].className = 'p c5'; ar[k + 1].className = 'p c7'; } if (k === 2) ar[1].className = 'p c12'; }
   root.querySelectorAll('[data-e]').forEach(b => b.onclick = () => hass.callService('switch', 'toggle', { entity_id: b.dataset.e }));
   root.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { const d = st('days'), a = (d || {}).attributes || {}, v = Math.min(Math.max(Number(d.state) + Number(b.dataset.d), a.min || 10), a.max || 30);
     if (v !== Number(d.state)) hass.callService('number', 'set_value', { entity_id: SC._id('days'), value: v }); });
