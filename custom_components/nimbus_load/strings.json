@@ -1812,6 +1812,12 @@
       "health_report": {
         "name": "Health Report"
       },
+      "home_battery_planned_power": {
+        "name": "Planned power Home battery"
+      },
+      "home_battery_soc": {
+        "name": "SoC Home battery"
+      },
       "horizon_hours": {
         "name": "Solver Horizon"
       },
@@ -1898,6 +1904,12 @@
       },
       "p2p_volume_cap_shadow_price": {
         "name": "Solver P2P Volume Cap Shadow Price"
+      },
+      "participant_battery_planned_power": {
+        "name": "Planned power {battery}"
+      },
+      "participant_battery_soc": {
+        "name": "SoC {battery}"
       },
       "planned_cost": {
         "name": "Planned Cost"

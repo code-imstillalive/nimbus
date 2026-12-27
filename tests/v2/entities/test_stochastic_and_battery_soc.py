@@ -8,6 +8,7 @@ per-battery SoC files.
 from __future__ import annotations
 
 import importlib
+import json
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -135,6 +136,24 @@ def test_the_headline_says_what_the_check_did_in_plain_words():
             {}, parent_attributes={"forecast": _plan(1), "batteries": batteries}
         )
         assert car.native_value == 70.0
+
+    # test_each_battery_is_called_by_its_own_name (noosso, 27 Dec 2026: both
+    # were "Batterie" on the chart, the device class's name).
+    pair = SimpleNamespace(
+        entry_id="hub1",
+        subentries={"a": _participant("a", "Car"), "b": _participant("b", "Garage")},
+    )
+    words = json.loads(
+        (Path(bs.__file__).parent / "strings.json").read_text(encoding="utf-8")
+    )["entity"]["sensor"]
+    names = [
+        words[s._attr_translation_key]["name"].format(
+            **getattr(s, "_attr_translation_placeholders", {})
+        )
+        for s in bs.create(pair, "1")
+    ]
+    assert {"SoC Home battery", "SoC Car", "SoC Garage"} <= set(names)
+    assert len(set(names)) == len(names)
 
 
 # --- scenarios on the plan's grid ------------------------------------------------------

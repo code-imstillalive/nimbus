@@ -375,7 +375,11 @@ class NimbusChartCard extends HTMLElement {
     if (!this._ec || !this._hass || !this.isConnected) return;
     try {
       const win = this._window();
-      const list = (this._c.series || []).map((s, i) => ({ s, i, color: s.color || NC_PALETTE[i % NC_PALETTE.length] }));
+      // The near-white line of our own charts is the theme's text colour, so it
+      // shows on a light theme too (nimbus #2872), in tabs added before as well.
+      const ink = this._colours().ink;
+      const colour = (c) => (String(c).toLowerCase() === "#e8eaf0" ? ink : c);
+      const list = (this._c.series || []).map((s, i) => ({ s, i, color: colour(s.color || NC_PALETTE[i % NC_PALETTE.length]) }));
       for (const x of list) {
         const sh = this._show(x.s);
         x.show = sh;

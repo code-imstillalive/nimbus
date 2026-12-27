@@ -2091,7 +2091,7 @@ FEATURES: tuple[tuple[str, str, str | tuple[str, ...] | None], ...] = (
             "really happened, prices ahead, each day's totals. *Plan status* "
             "should read `optimal`; anything else names its reason.\n\n"
             "**Reading the battery chart** (Plan, *Battery: plan against measured*). "
-            "kW, up is discharging. White: what the battery really did. Teal: "
+            "kW, up is discharging. White (dark on a light theme): what the battery really did. Teal: "
             "what each plan said to do at that moment (its first minute only); "
             "dashed teal: the plan ahead. Orange: the charge the plan is holding "
             "for the next P2P block, as % of the battery; high and never worked "
