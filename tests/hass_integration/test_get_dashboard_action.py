@@ -129,10 +129,14 @@ async def test_the_action_returns_every_tab_resolved_against_this_install(
 
     p2p, aemo = used_here.FIELDS["p2p"], used_here.FIELDS["aemo"]
 
+    hass.config.currency = "EUR"  # the forms' texts say € and ct
+
     async def fields(step: str) -> set[str]:
         form = await hass.config_entries.options.async_init(nimbus_entry.entry_id)
         flow = hass.config_entries.options._progress[form["flow_id"]]
-        shown = (await getattr(flow, f"async_step_{step}")())["data_schema"].schema
+        result = await getattr(flow, f"async_step_{step}")()
+        assert result["description_placeholders"] == {"money": "€", "cent": "ct"}
+        shown = result["data_schema"].schema
         names = {str(m) for m in shown}
         for part in shown.values():
             names |= {

@@ -1461,7 +1461,9 @@ def test_the_section_detector_sees_a_fully_qualified_import(tmp_path):
         assert "value of 0" in dumped, name
         assert "holds forward" in dumped, name
         desc = blob["options"]["step"]["solver_grid"]["data_description"]
-        assert "{" not in desc["solver_price_event_sensor"], name
+        # A brace nothing fills in breaks the form; `{money}` is filled in.
+        event = desc["solver_price_event_sensor"].replace("{money}", "")
+        assert "{" not in event, name
 
     # test_1179_the_solver_never_branches_on_the_weight_it_reports
     for name in ("lp.py", "network.py"):

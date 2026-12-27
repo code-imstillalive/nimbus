@@ -2264,6 +2264,14 @@ _WITHOUT: dict[str, tuple[tuple[str, str], ...]] = {
 
 _TEXT_REF = re.compile(r"\$\{@([a-z0-9_:]+)\}")
 
+#: Part of a text only for a home that can use it: see `only_for()`.
+_ONLY_FOR = re.compile("⟦(p2p|aemo)⟧(.*?)⟦/\\1⟧", re.DOTALL)
+
+
+def only_for(what: str | None, text: str) -> str:
+    """`text`, left out by `resolve()` where `nimbus_hide: what` leaves cards out."""
+    return f"⟦{what}⟧{text}⟦/{what}⟧" if what else text
+
 
 def resolve(
     value: Any,
@@ -2303,6 +2311,7 @@ def resolve(
             # `${@key}` inside text (a markdown card's live values).
             for old, new in replaced:
                 node = node.replace(old, new)
+            node = _ONLY_FOR.sub(lambda m: "" if m[1] in hidden else m[2], node)
             node = _TEXT_REF.sub(lambda m: lookup(m.group(1)) or "", node)
             return localise(node, currency)
         if not isinstance(node, dict):
