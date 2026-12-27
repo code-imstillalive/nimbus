@@ -8,6 +8,27 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.151.0] - 2026-12-27
+
+**An air conditioner or a pump marked as part of the house is forecast right again, and a new home gets through setup.**
+
+- **A load marked "Part of another circuit" is forecast with the house, unless it is a big burst such as a car.** 0.150.0 took every marked load out and put it back at full power in its usual hours and at its average in all others. It forecast too much, and an air conditioner no longer followed the weather (found by Mark Purcell). Now only a load that usually runs at 5 kW or more is forecast on its own.
+  - Made-up loads, error over the next 24 hours, 0.150.0 and now: 1.8 kW at changing hours, up to +2.5 kWh and -0.1 to -1.0; an air conditioner on the hottest third of days -15.6 and -2.3, on the coolest +24.0 and +1.3.
+  - A small car charger (3.6 kW) marked this way, not set up as a car, is 1.4 % worse than before.
+- **Setup: the Solver wizard's last page no longer stops a new home.** It asked for two forecasts a new home doesn't have yet, and closing it lost every answer. It says now what is missing and keeps the answers.
+- **The setup forms are in the home's own currency** (`EUR/kWh`, `£`, ...). The Help tab leaves out P2P and AEMO where the Solver tab does.
+- **A battery that starts under its minimum level** and has come back over it stays over it for the rest of the plan. It could be planned below it again within the first 24 hours.
+- Install shapes (#2394): the forecast: installs with a load marked part of another. The wizard: new installs. The forms and the Help tab: installs outside Australia. The minimum level: installs whose battery slips under it. Seen live on the test box, which has a small load marked part of another and none of the rest; Mark Purcell's and the testers' installs: unseen live.
+- Internal: tests 1020 -> 1020 (named parts in existing tests).
+
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at f31b9bda** (the release PR's branch, installed untagged and restarted at about 10:55 AEST, 27 Dec; read through 11:00).
+  - 127 of the 131 Nimbus entities carrying a version read 0.151.0; the other four are the daily reports. Plan `optimal`, solve times as with 0.150.0, all 149 settings unchanged, no Nimbus ERROR line and no Nimbus repair. Every forecast came back after the restart.
+  - **A lights circuit marked part of another** reads "forecast with the house".
+  - Every tab but Help is the same as in 0.150.0, and all the Solver tab's fixed-height cards fit their boxes.
+  - The wizard and the forms in euro were walked through on a separate, brand-new Home Assistant set to Germany, before the release.
+  - Not exercised on devhub: an air conditioner marked part of another, a battery under its minimum. Covered by the tests, and the forecast by replaying one house.
+- Consumer check: no new setting and no entity id changes. House forecasts change where a load under 5 kW is marked part of another. Plans change only for a battery that starts under its minimum. The Help tab outside Australia is shorter; for the new one use Help, *Check for updates*, *Add updated tabs beside mine*.
+
 ## [0.150.0] - 2026-12-27
 
 **Nimbus outside Australia: your own currency, prices in `ct/kWh`, and no settings you can't use. Found by noosso in Germany ([#2872](https://github.com/code-imstillalive/nimbus/issues/2872), [#2871](https://github.com/code-imstillalive/nimbus/issues/2871)), with thanks.**
@@ -22,6 +43,14 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **Texts.** The role *Whole house* also keeps the pattern learner off a signal, and with two batteries the home battery goes first: both are now said in the forms and the docs.
 - Install shapes (#2394): the currency and what is left out: installs outside Australia, unseen live there. The price spellings: a price sensor in one of them. The forecast fix: installs with a load marked part of another. The database rows: installs with a Site Import Limit. Seen live on the test box, which is in Australia; Mark Purcell's and the testers' installs: unseen live.
 - Internal: tests 1020 -> 1020 (named parts in existing tests).
+
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at 8b8331fe** (`release/0.150.0`; installed untagged from the release PR's branch, whose `custom_components/` is identical, and restarted at about 09:02 AEST, 27 Dec; read through 09:16).
+  - 127 of the 131 Nimbus entities carrying a version read 0.150.0; the other four are the daily reports. Plan `optimal`, all 149 settings unchanged, no Nimbus ERROR line and no Nimbus repair.
+  - **In Australia nothing moves:** every tab but Help is the same as in 0.149.0, and all the Solver tab's fixed-height cards fit their boxes.
+  - **Database rows of the allowed charge sensor, measured over about 40 minutes of each:** 9.4 a minute before and 2.8 after, or 70 % fewer. That is less than the day worked out above.
+  - **The Control Panel card for a German home** was drawn with the test box's figures and the country and currency switched: `€` and `ct` throughout, no P2P.
+  - Not exercised on devhub: a home outside Australia (the setup forms there are covered by a test on a real Home Assistant), a price in `ct/kWh`, a small load marked part of another, another card with "mushroom" in its name. Covered by the tests, and the forecast by replaying one house.
+- Consumer check: no new setting and no entity id changes. `sensor.nimbus_battery_allowed_charge_kw` is in steps of 0.1 kW and can be up to 0.2 kW under the real room. House forecasts change where a load is marked part of another. Outside Australia the Solver tab, the setup forms and the Control Panel leave P2P and AEMO out until they are used; for the new Solver tab use Help, *Check for updates*, *Add updated tabs beside mine*.
 
 ## [0.149.0] - 2026-12-27
 

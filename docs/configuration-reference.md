@@ -47,7 +47,7 @@ Each learned load forecast (a Load, or a Power Signal whose role is Other) is ad
 
 - **Several forecasters, scored against each other.** The model, the same time yesterday and over the last few days, a match of the last 24 hours against earlier days, and a few more. Each is re-run on earlier moments and scored by how far ahead and at what time of day; the forecast follows the ones that have been right lately. A new pattern (guests, a hot spell, a busy week) shows within a day or two and fades when it stops.
 - **Its own recent misses** are added back in part, by time of day.
-- **Loads marked "Part of" it** (in the Load's settings) are taken out and forecast on their own: a running charge carries on for a typical length, and a habit at a time of day is kept; a one-off isn't learned as usage.
+- **A big burst marked "Part of" it** (in the Load's settings), such as a car charger, is taken out and forecast on its own: a running charge carries on for a typical length, and a habit at a time of day is kept; a one-off isn't learned as usage. A load that usually runs under 5 kW (a heat pump, an air conditioner, a pump) stays in the house's forecast, which learns its hours and how it follows the weather.
 - It needs three days of history and most of the last 24 hours; until then the model's forecast is used as it is. Its history fills in the background after a restart.
 - What it did is on the forecast sensor's `pattern` attribute (the weights, and the 10th and 90th percentiles).
 
