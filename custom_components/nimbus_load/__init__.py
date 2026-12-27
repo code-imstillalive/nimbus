@@ -478,7 +478,7 @@ def _add_whole_house_signal(
     """A new install that named its whole-house power sensor gets the Power
     Signal that forecasts it: the step the setup guide's section 5 does by
     hand, and the house forecast the Solver needs."""
-    house = next(
+    house: dict[str, Any] = next(
         (d for d in document.get("devices") or () if d.get("id") == "load_house"), {}
     )
     sensor = (

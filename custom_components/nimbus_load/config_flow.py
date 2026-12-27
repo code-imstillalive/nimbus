@@ -173,7 +173,7 @@ class NimbusConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]  # 
         if self._question_index < len(self._questions):
             index = self._questions[self._question_index]
             question = self._proposal.questions[index]
-            device = next(
+            device: dict[str, Any] = next(
                 (
                     d
                     for d in self._proposal.document["devices"]
