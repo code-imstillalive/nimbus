@@ -246,6 +246,10 @@ Settings → Devices & services → Helpers → Create helper:
      (only if you wrote a Hold action. Without one, set your inverter's own
      minimum charge to the same level as Nimbus's: at that level Self-Consume
      would otherwise go on covering the house, down to the inverter's own);
+     Hold works best with your **solar power sensor** set in the Solver
+     settings: Nimbus then sees the sun there is, and lets go of a hold once it
+     covers the house. Without that sensor it goes by the forecast, so sun
+     nobody forecast is sold while the battery is held.
    - **Nimbus solar-charge signal:** `sensor.nimbus_solver_current_dispatch_solar_charge`
      (recommended: a charge the plan takes from solar then uses
      Self-Consume, never the grid);
