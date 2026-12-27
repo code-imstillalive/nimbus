@@ -190,3 +190,4 @@ def test_renamed_and_pathless_tabs_are_the_households_own():
     assert '"(Brisbane)"' not in text and '" (Brisbane)"' not in text
     text = (CARD.parent / "nimbus-chart-card.js").read_text(encoding="utf-8")
     assert '=== "#e8eaf0" ? ink : c' in text
+    assert '=== "#ffffff" ? col.ink' in text  # and the Now line

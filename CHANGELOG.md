@@ -23,7 +23,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - `sensor.nimbus_price_learning` (new) holds what the card shows. A failure is said there and on the card, and never reaches the plan. A machine that needs 20 seconds or more for a plan skips the test.
 - **Topology card: a price in `ct/kWh`** is shown as €0.07, not €7.32. The plan always had it right.
 - **Regret card:** "(Brisbane)" beside the date is gone.
-- **Readable on a light theme:** the near-white lines of the charts ("Measured", "Plan cost", "Main plan") and the house's lines on the power flow card take the theme's text colour, in tabs added before as well.
+- **Readable on a light theme:** the near-white lines of the charts ("Measured", "Plan cost", "Main plan"), the "Now" line and the house's lines on the power flow card take the theme's text colour, in tabs added before as well.
 - **Homes with more than one battery: each is called by its own name** ("SoC Home battery", "SoC <its name>", and the same for its planned power). They were all "Battery" and "Power", or that in Home Assistant's language.
 - The last four were found by noosso in Germany ([#2872](https://github.com/code-imstillalive/nimbus/issues/2872)), with thanks.
 - Install shapes (#2394): price learning: every install, with no change to any plan until its switch is on and it is proved. The cents: installs with a price sensor in a hundredth of a currency. The colours: light themes. The names: installs with a car or another battery. Mark Purcell's and the testers' installs: unseen live.

@@ -570,7 +570,9 @@ class NimbusChartCard extends HTMLElement {
     // carried by an empty helper series so no data series' tooltip changes
     const marks = new Map();
     const addMark = (axis, m) => { if (!marks.has(axis)) marks.set(axis, []); marks.get(axis).push(m); };
-    if (c.now && c.now.show) addMark(0, { xAxis: win.now, lineStyle: { color: c.now.color || "#e91e63", width: 2, type: "dashed" }, label: { formatter: c.now.label || "", color: c.now.color || col.ink, position: "end" } });
+    // a white Now line is the theme's text colour, or a light theme hides it
+    const nowColour = c.now && String(c.now.color).toLowerCase() === "#ffffff" ? col.ink : (c.now || {}).color;
+    if (c.now && c.now.show) addMark(0, { xAxis: win.now, lineStyle: { color: nowColour || "#e91e63", width: 2, type: "dashed" }, label: { formatter: c.now.label || "", color: nowColour || col.ink, position: "end" } });
     for (const a of (apex.annotations || {}).yaxis || []) {
       const axis = Number.isInteger(a.yAxisIndex) && a.yAxisIndex < yAxis.length ? a.yAxisIndex : 0;
       addMark(axis, { yAxis: a.y, lineStyle: { color: a.borderColor || col.mute, width: a.borderWidth || 1, type: a.strokeDashArray ? "dashed" : "solid", opacity: a.opacity ?? 0.6 }, label: { show: false } });
