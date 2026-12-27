@@ -11,6 +11,9 @@ Three steps, each hour, after the solve and off the dispatch path:
    prove it (`price_whatif.verdict`). It stops by itself when they earn
    nothing, starts again when they are proved again, and says so each time.
 
+`switch.nimbus_solver_price_learning_enabled` (on by default) is the whole of it:
+off, nothing is learned, tested or used.
+
 Until then no plan reads it: the prices the solve gets are the prices it got
 before. Blocks, limits and settings are never touched, in use or not.
 
