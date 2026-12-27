@@ -308,8 +308,9 @@ def publish_daily_flex_report(cfg: dict, now: datetime) -> None:
     sw = _solver_writer()
     yesterday_key = (now - timedelta(days=1)).date().isoformat()
     try:
-        existing = sw.ha_get(
-            solver_shared.resolve_real_entity_id(FLEX_REPORT_ENTITY_ID)
+        existing = solver_shared.held_report(
+            FLEX_REPORT_ENTITY_ID,
+            sw.ha_get(solver_shared.resolve_real_entity_id(FLEX_REPORT_ENTITY_ID)),
         )
         if existing.get("attributes", {}).get("latest_date") == yesterday_key:
             solver_shared._LOGGER.debug(
