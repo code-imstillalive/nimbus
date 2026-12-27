@@ -27,6 +27,15 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - Third-party files, with their licences beside them: three.js r128 (MIT), JetBrains Mono and Sora (SIL Open Font License 1.1).
 - Internal: tests 1020 -> 1020 (named parts in existing tests).
 
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at 6017f332** (installed untagged and restarted at about 17:46 AEST, 27 Dec; read through 17:48).
+  - 127 of the 131 Nimbus entities carrying a version read 0.153.0; the other four are the daily reports. Plan `optimal`, all 152 settings unchanged, no Nimbus ERROR line and no Nimbus repair. The cards and the page it serves are the released files.
+  - **Every button in Lightstream pressed.** Arm, the five modes and *Solve now* for real, on the test box's own helpers; every other one caught before it was sent and read: 87 controls on the Solver tab, the three risk sliders, the Scorecard's settings, Help's update check. A mode and an arm changed outside the page showed in it in about half a second.
+  - **All ten tabs drawn on its live figures,** without an error. The Standard button opened the matching tab. A slow screen (10 frames a second) opened Standard after 14 seconds with a message; a browser without 3D at once.
+  - **Load:** 49 minutes with the page open and 41 with it closed: processor 7.3 and 6.7 %, no change in memory. A longer run is under way.
+  - All the Solver tab's fixed-height cards fit their boxes; no tab but Solver and Help changed, and the Scorecard card.
+  - Not exercised: Lightstream inside Home Assistant's own window was looked at by the household, not by an automatic check; two real batteries of different kinds; a real tablet or phone (a phone's width was tried in a desktop browser).
+- Consumer check: no entity id changes and no new entity. One new card type, `custom:nimbus-lightstream-card`, and a page served under `/nimbus_load/lightstream/`. For the changed Solver and Help tabs use Help, *Check for updates*, *Add updated tabs beside mine*.
+
 ## [0.152.0] - 2026-12-27
 
 **Nimbus learns from its own price forecasts, and uses what it learned only once your own days have proved it.**
