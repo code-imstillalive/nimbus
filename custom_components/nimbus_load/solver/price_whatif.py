@@ -85,23 +85,6 @@ def arm_kwargs(
         bands["export_price_lower"] = np.minimum(
             np.asarray(grid.export_price_lower, float) + down, sell
         )
-    others = other_kw(plan, home.name, n)
-    loads = list(build_kwargs["loads"] or ())
-    solar = build_kwargs["solar"]
-    if np.any(others > 0):
-        loads.append(
-            elements.LoadConfig(
-                name="planned elsewhere", forecast_kw=np.maximum(others, 0.0)
-            )
-        )
-    if np.any(others < 0):  # a car that gives, counted with the sun
-        gives = np.maximum(-others, 0.0)
-        solar = dataclasses.replace(
-            solar,
-            forecast_kw=np.asarray(solar.forecast_kw, float) + gives,
-            lower_kw=None if solar.lower_kw is None else solar.lower_kw + gives,
-            upper_kw=None if solar.upper_kw is None else solar.upper_kw + gives,
-        )
     return {
         **build_kwargs,
         "grid": dataclasses.replace(grid, import_price=buy, export_price=sell, **bands),
@@ -113,8 +96,7 @@ def arm_kwargs(
                 spike_override_discharge_kw=None,
             )
         ],
-        "solar": solar,
-        "loads": loads,
+        "loads": [_house(build_kwargs["loads"], other_kw(plan, home.name, n))],
         "sheddable_loads": None,
         "adequacy_loads": None,
         "thermal_loads": None,
@@ -122,6 +104,26 @@ def arm_kwargs(
         "compute_offer_curve": False,
         "compute_signals": False,
     }
+
+
+def _house(loads: Any, others: np.ndarray) -> elements.LoadConfig:
+    """The house as one load, with what everything else is planned to draw. What
+    a car gives comes off it, down to nothing."""
+
+    def total(band: str | None) -> np.ndarray:
+        rows = np.zeros(len(others))
+        for x in loads or ():
+            row = getattr(x, band) if band else None
+            rows += np.asarray(x.forecast_kw if row is None else row, float)
+        return np.maximum(rows + others, 0.0)
+
+    known = any(x.lower_kw is not None or x.upper_kw is not None for x in loads or ())
+    return elements.LoadConfig(
+        name="house",
+        forecast_kw=total(None),
+        lower_kw=total("lower_kw") if known else None,
+        upper_kw=total("upper_kw") if known else None,
+    )
 
 
 def other_kw(plan: Any, home: str, n: int) -> np.ndarray:

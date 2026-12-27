@@ -184,6 +184,30 @@ def test_a_forecast_counts_for_more_the_closer_it_gets(tmp_path, monkeypatch):
     busy = [whatif.Half(3.0, 0.0, 0.0, 0.30, 0.05)] * 2
     kwh, _, bought, _ = whatif.play([[-5.0, 8.0, 0, 0]] * 2, busy, box, 2.0)
     assert bought == pytest.approx(6.0) and kwh == pytest.approx(2 + 3 * 0.9)
+    # A planned load is drawn beside the house, and what a car gives comes off
+    # it, down to nothing; the sun, with whatever range it has, is left alone.
+    car = SimpleNamespace(
+        name="car", charge_kw=np.array([0, 3.0]), discharge_kw=np.array([2.0, 0])
+    )
+    heater = SimpleNamespace(power_kw=np.array([0.5, 0.5]))
+    others = whatif.other_kw(
+        SimpleNamespace(
+            batteries=[car],
+            sheddable_loads=[],
+            adequacy_loads=[heater],
+            thermal_loads=[],
+        ),
+        "home",
+        2,
+    )
+    assert others.tolist() == [-1.5, 3.5]
+    house = whatif._house(
+        [LoadConfig(name="a", forecast_kw=np.ones(2), upper_kw=np.full(2, 2.0))],
+        others,
+    )
+    assert house.forecast_kw.tolist() == [0.0, 4.5]
+    assert house.lower_kw.tolist() == [0.0, 4.5]
+    assert house.upper_kw.tolist() == [0.5, 5.5]
     # What one holds over the other counts at the cheap price.
     day = whatif.new_day("2026-12-01", 5.0)
     day["arms"]["learned"]["kwh"] = 6.8
