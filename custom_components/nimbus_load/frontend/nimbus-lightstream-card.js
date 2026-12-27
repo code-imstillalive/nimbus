@@ -51,10 +51,18 @@ class NimbusLightstreamCard extends HTMLElement {
       // `standard`: the dashboard with Nimbus's Standard tabs, as "/dashboard-nimbus"
       hasStandard: /^\/[\w-]+$/.test(this._config.standard || ""),
       openStandard: (path, why) => {
-        if (!/^\/[\w-]+$/.test(card._config.standard || "")) return false;
-        history.pushState(null, "", card._config.standard + (path ? "/" + path : ""));
-        window.dispatchEvent(new CustomEvent("location-changed", { bubbles: true, composed: true, detail: { replace: false } }));
-        if (why) card.dispatchEvent(new CustomEvent("hass-notification", { bubbles: true, composed: true, detail: { message: why } }));
+        const to = card._config.standard || "";
+        if (!/^\/[\w-]+$/.test(to)) return false;
+        const go = (tab) => {
+          history.pushState(null, "", to + (tab ? "/" + tab : ""));
+          window.dispatchEvent(new CustomEvent("location-changed", { bubbles: true, composed: true, detail: { replace: false } }));
+          if (why) document.querySelector("home-assistant")?.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: why } }));
+        };
+        // the same tab over there: at its own path, or at the "-new" one an updated tab was kept at; else the dashboard's first
+        card._hass.callWS({ type: "lovelace/config", url_path: to === "/lovelace" ? null : to.slice(1) }).then((config) => {
+          const have = ((config && config.views) || []).map((v) => v.path);
+          go([path + "-new", path].find((p) => path && have.includes(p)));
+        }, () => go(""));
         return true;
       },
       // Home Assistant fills in a text's live parts, once
