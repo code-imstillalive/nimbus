@@ -553,6 +553,7 @@ class NimbusChartCard extends HTMLElement {
       if (bar) {
         o.itemStyle = { opacity: op ?? 0.9 };
         o.barMaxWidth = 26;
+        if (s.stack) o.stack = String(s.stack);
         const dl = apex.dataLabels || {};
         if (dl.enabled) { const f = ncEval(dl.formatter); o.label = { show: true, position: "top", color: col.ink, fontSize: 11, formatter: (p) => (f ? f(p.value[1]) : ncFmt(p.value[1], 1)) }; }
       } else {
@@ -562,6 +563,8 @@ class NimbusChartCard extends HTMLElement {
         const area = st === "area";
         o.lineStyle = { width, type: dash ? [dash, dash] : "solid", opacity: width === 0 ? 0 : area ? 1 : (op ?? 1) };
         if (area) o.areaStyle = { opacity: op ?? fillOp(k) ?? 0.7 };
+        // `marker`: a flat mark at each point and no line, for a total over stacked bars
+        if (s.marker) Object.assign(o, { showSymbol: true, symbol: "rect", symbolSize: [30, 3], sampling: undefined, z: 3, lineStyle: { opacity: 0 } });
         if (width === 0 && !area) { o.silent = true; o.tooltip = { show: false }; }
       }
       return o;

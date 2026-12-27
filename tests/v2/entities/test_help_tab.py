@@ -89,3 +89,26 @@ def test_the_start_here_steps_cover_every_tab_with_a_live_tick():
     )
     assert "**9.9.9** · 1 Jan 2030\n- **A** thing.\n- B." in out
     assert "**9.9.8** · 31 Dec 2029\n- C." in out
+    assert "<details>" not in out, "three or fewer releases: nothing to fold"
+    # The latest three stand open, the rest fold (household, 27 Dec 2026).
+    attr = [{"version": f"9.0.{n}", "date": "1 Jan", "items": ["x"]} for n in range(6)]
+    out = (
+        jinja2.Environment()
+        .from_string(md)
+        .render(state_attr=lambda e, a: attr if a == "whats_new" else "9.0.0")
+    )
+    shown, folded = out.split("<details><summary><b>Earlier releases</b> (3)")
+    assert [f"9.0.{n}" in shown.split("in full", 1)[1] for n in range(4)] == [
+        1,
+        1,
+        1,
+        0,
+    ]
+    assert all(f"9.0.{n}" in folded for n in (3, 4, 5))
+    assert out.count("<details>") == out.count("</details>") == 1
+    # Setup wizard, settings and glossary come before the reading matter.
+    text = json.dumps(help_tab.template(), ensure_ascii=False)
+    order = ["Start here", "Setup wizard", "Settings", "Glossary"]
+    order += ["Each tab", "Features"]
+    at = [text.index(f'title=\\"{name}\\"') for name in [*order, "What's new"]]
+    assert at == sorted(at), at

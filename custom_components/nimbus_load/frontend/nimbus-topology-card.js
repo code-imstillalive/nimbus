@@ -818,10 +818,13 @@ class TopologyCard extends HTMLElement {
     socEl.textContent = Number.isNaN(soc) ? "—" : `${soc.toFixed(0)}%`;
     group.appendChild(socEl);
 
+    // a sensor that is there but has no reading ("unavailable") is a dash too, not NaN
+    const whole = (e) => (e && Number.isFinite(numOf(e)) ? numOf(e).toFixed(0) : null);
+    const [soh, volts, temp] = [whole(sohState), whole(vState), whole(tState)];
     const stats = [
-      sohState ? `SOH ${numOf(sohState).toFixed(0)}%` : "SOH —",
-      vState ? `${numOf(vState).toFixed(0)}V` : "—V",
-      tState ? `${numOf(tState).toFixed(0)}°C` : "—°C",
+      soh === null ? "SOH —" : `SOH ${soh}%`,
+      `${volts === null ? "—" : volts}V`,
+      `${temp === null ? "—" : temp}°C`,
     ];
     const statEl = svgEl("text", { x, y: y + h / 2 - 6, "text-anchor": "middle", class: "node-value-sub", style: `fill:${COLORS.textDim}` });
     statEl.textContent = stats.join("  ·  ");

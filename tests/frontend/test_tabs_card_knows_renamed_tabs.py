@@ -156,6 +156,46 @@ def test_renamed_and_pathless_tabs_are_the_households_own():
         assert (gbp["amount"], gbp["cent"]) == ("£", "p")
         assert (sek["amount"], sek["sign"], sek["cent"]) == ("kr ", "kr", "öre")
 
+    # test_the_scorecard_draws_the_night (household, 27 Dec 2026): each cause
+    # starts where the last one stopped, and they end at the total.
+    harness = """
+    globalThis.HTMLElement = class {}; const defs = {};
+    globalThis.window = globalThis; window.addEventListener = () => {};
+    globalThis.customElements = { get: (n) => defs[n], define: (n, k) => { defs[n] = k; } };
+    require("vm").runInThisContext(require("fs").readFileSync(process.argv[1], "utf8"));
+    const card = Object.create(defs["nimbus-scorecard-card"].prototype);
+    card._hass = {}; card._m = { cent: "c", amount: "$" };
+    const plan = { level_end: 21 }, real = { level_end: 9 };
+    const causes_kwh = { house: -9.4, battery_and_losses: -4, solar: 0.01, export: 2.2 };
+    const bridge = card._bridge({ causes_kwh, miss_kwh: -11.2 });
+    const at = [...bridge.matchAll(/<rect class="([a-z ]+)" x="([\\d.]+)" y="\\d+" width="([\\d.]+)"/g)];
+    const daily = [0.5, -0.4, 0].map((saved) => ({ date: "2026-12-20", saved }));
+    const start = "2026-12-26T16:00:00+10:00", end = "2026-12-27T07:00:00+10:00";
+    const night = { night: "n", start, end, plan, real };
+    const empty = card._curve(night);
+    card._level = { night: "n", points: [[+new Date(start), 100], [+new Date(end), 9]] };
+    console.log(JSON.stringify({ bars: at.map((x) => [x[1], +x[2], +x[2] + +x[3]]), empty,
+      none: card._bridge({ causes_kwh: {}, miss_kwh: 0 }), curve: card._curve(night),
+      pegs: card._pegs({ days_needed: 5, daily }).match(/<i[^>]*>/g).map((x) => (x.match(/"(.)"/) || [])[1] || "") }));
+    process.exit(0);
+    """
+    run = subprocess.run(
+        ["node", "-e", harness, str(CARD.parent / "nimbus-scorecard-card.js")],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+        timeout=30,
+    )
+    drawn = json.loads(run.stdout)
+    (house, battery, export, total) = drawn["bars"]
+    assert [b[0] for b in drawn["bars"]] == ["wb", "wb", "wg", "wb sum"]
+    assert abs(battery[2] - house[1]) < 0.3 and abs(export[1] - battery[1]) < 0.3
+    assert abs(total[1] - export[2]) < 0.3 and abs(total[2] - house[2]) < 0.3
+    assert drawn["pegs"] == ["g", "b", "z", "", ""]
+    assert drawn["none"] == drawn["empty"] == "", "nothing to draw draws nothing"
+    assert "plan 21 %" in drawn["curve"] and "real 9 %" in drawn["curve"]
+
     # test_the_topology_card_reads_a_price_by_its_unit (noosso, 27 Dec 2026:
     # 7.32 ct/kWh was shown as "€7.32"): the same factor as the plan's own.
     from price_intervals import MINOR_UNIT_SPELLINGS, price_unit_scale

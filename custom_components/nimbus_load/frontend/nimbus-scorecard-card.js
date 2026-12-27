@@ -5,7 +5,8 @@
 // happened (sensor.nimbus_night_record), and what the prices Nimbus has learned
 // to correct are worth here (sensor.nimbus_price_learning), with their settings.
 //
-// It works nothing out: every figure is read from the two sensors.
+// It works nothing out: every figure is read from the two sensors, and last
+// night's curve from Home Assistant's own history of the battery's charge.
 
 function nimbusScorecardMoney(hass) {
   const code = (hass && hass.config && hass.config.currency) || "AUD";
@@ -32,6 +33,7 @@ class NimbusScorecardCard extends HTMLElement {
     this._config = config || {};
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this._drawn = null;
+    this._wide = null; // the drawings' width in their own units; Lightstream's panels are wider
   }
 
   getCardSize() { return 12; }
@@ -73,12 +75,14 @@ class NimbusScorecardCard extends HTMLElement {
   _draw(night, prices, sw) {
     this._m = nimbusScorecardMoney(this._hass);
     const p = (prices && prices.attributes) || {};
+    const a = (night && night.attributes) || {};
+    this._readLevel(a, () => this._draw(night, prices, sw));
     this.shadowRoot.innerHTML = `<style>${SCORE_STYLE}</style><ha-card>
       <div class="head"><div class="title">${this._escape(this._config.title || "Scorecard")}</div>
       <div class="sub">What the plan said, what happened, and what Nimbus learned from it</div></div>
       ${this._steps(p, !!sw && sw.state === "on")}
-      <div class="two">${this._worth(p, sw)}${this._night((night && night.attributes) || {})}</div>
-      ${this._settings(p)}${this._days(p)}${this._lessons(p)}</ha-card>`;
+      <div class="two">${this._night(a)}${this._why(a)}</div>
+      <div class="two low">${this._worth(p, sw)}${this._settings(p)}</div>${this._days(p)}${this._lessons(p)}</ha-card>`;
     for (const b of this.shadowRoot.querySelectorAll("[data-e]")) {
       b.addEventListener("click", () => this._hass.callService("switch", "toggle", { entity_id: b.dataset.e }));
     }
@@ -107,7 +111,7 @@ class NimbusScorecardCard extends HTMLElement {
       case "proven": case "unproven":
         if (p.using) return ["good", "In use", "Your plan uses the learned prices. Nimbus leaves them by itself if they stop earning."];
         return p.status === "proven"
-          ? ["good", "Proven here", on ? "Your plan uses them from the next solve." : "They earned money on your own days. Switch on Automatic below to use them."]
+          ? ["good", "Proven here", on ? "Your plan uses them from the next solve." : "They earned money on your own days. Switch on Automatic to use them."]
           : ["wait", "Not proven yet", `They earned money, but not clearly enough: it takes twice as many good days as bad, and a gain without the two best.${on ? " They start by themselves when they get there." : ""}`];
       case "no_gain": return ["bad", "Not worth it here", `They earned nothing over the last ${needed} days, so your plan uses the forecast as it is.${on ? " The test goes on, and they start by themselves once they are proved." : ""}`];
       default: return ["wait", "Starting", "Filled in after the next plan."];
@@ -152,16 +156,97 @@ class NimbusScorecardCard extends HTMLElement {
       <div class="ptop"><h3>Learned prices</h3><span class="chip ${tone}">${word}</span></div>
       <div class="big ${has ? (p.per_day >= 0.005 ? "good" : p.per_day <= -0.005 ? "bad" : "") : ""}">${has ? this._money(p.per_day, true) : "–"}<small> a day</small></div>
       <p class="under">${has ? (p.using ? "what they earn, measured beside a plan without them" : "what they would have earned, played out day by day") : "nothing measured yet"}</p>
-      ${parts}${this._progress(p)}${lean}${off}<p class="says">${says}</p>
-      <p class="foot">Automatic is ${on ? "on" : "off"}. It is under Settings, below.</p></section>`;
+      ${this._pegs(p)}${parts}${this._progress(p)}${lean}${off}<p class="says">${says}</p>
+      <p class="foot">Automatic is ${on ? "on" : "off"}. It is under Settings.</p></section>`;
   }
 
-  // How far along the test is, while it is not finished.
+  // The days of proof, one peg each: green earned, red cost, grey made no difference, empty is still to come.
+  _pegs(p) {
+    const needed = p.days_needed || 14, d = (p.daily || []).slice(-needed);
+    const pegs = Array.from({ length: needed }, (_, i) => { const x = d[i];
+      return x ? `<i class="${x.saved > 0.02 ? "g" : x.saved < -0.02 ? "b" : "z"}" title="${this._day(x.date)}: ${this._money(x.saved, true)}"></i>` : "<i></i>"; }).join("");
+    return `<div class="pegs" role="img" aria-label="${d.length} of ${needed} days tested">${pegs}</div><p class="under">${d.length} of ${needed} days tested</p>`;
+  }
+
+  // How far along the collecting is, before the first day can be tested.
   _progress(p) {
     const learning = p.status === "learning";
-    if (!learning && p.status !== "watching") return "";
-    const of = learning ? 72 : p.days_needed || 14, got = Math.min(learning ? (p.lessons || {}).hours || 0 : p.days || 0, of);
+    if (!learning) return "";
+    const of = 72, got = Math.min((p.lessons || {}).hours || 0, of);
     return `<div class="prog"><div class="track"><i style="width:${(100 * got) / of}%"></i></div><span>${got} of ${of} ${learning ? "hours of forecasts" : "days"}</span></div>`;
+  }
+
+  // The battery's charge through the recorded night, asked for once a night.
+  _readLevel(a, done) {
+    const cfg = (this._hass.states["sensor.nimbus_solver_config"] || {}).attributes || {}, id = cfg.solver_battery_soc_sensor;
+    if (!id || !a.start || !a.end || !this._hass.callWS || (this._level && this._level.night === a.night)) return;
+    const level = (this._level = { night: a.night, points: [] });
+    Promise.resolve(this._hass.callWS({ type: "history/history_during_period", start_time: new Date(a.start).toISOString(),
+      end_time: new Date(a.end).toISOString(), entity_ids: [id], minimal_response: true, no_attributes: true })).then((r) => {
+      level.points = ((r && r[id]) || []).map((x) => [1000 * (x.lu || x.lc), parseFloat(x.s)]).filter((x) => x[0] > 0 && x[1] >= 0 && x[1] <= 100);
+      if (level.points.length > 1) done();
+    }).catch(() => { this._level = null; });
+  }
+
+  // How the battery went down, and where the plan said it would end.
+  _curve(a) {
+    const pts = this._level && this._level.night === a.night ? this._level.points : [], t0 = +new Date(a.start), t1 = +new Date(a.end);
+    if (pts.length < 2 || !(t1 > t0)) return "";
+    const W = this._wide || 460, H = 166, L = 32, R = 78, T = 10, B = 22;
+    const X = (t) => L + ((W - L - R) * (Math.min(Math.max(t, t0), t1) - t0)) / (t1 - t0), Y = (v) => T + ((H - T - B) * (100 - v)) / 100;
+    const f = (v) => v.toFixed(1), last = pts[pts.length - 1];
+    // each reading holds until the next one; one point per pixel is plenty
+    let line = "", px = -9;
+    pts.forEach(([t, v], i) => { const x = X(t); if (i && x - px < 1 && i < pts.length - 1) return; line += `${line ? "L" : "M"}${f(x)} ${f(Y(v))}`; px = x; });
+    line += `L${f(X(t1))} ${f(Y(last[1]))}`;
+    const grid = [0, 25, 50, 75, 100].map((v) => `<line class="gl" x1="${L}" x2="${W - R}" y1="${f(Y(v))}" y2="${f(Y(v))}"/><text x="${L - 6}" y="${f(Y(v) + 3.5)}" text-anchor="end">${v}</text>`).join("");
+    const first = new Date(t0); first.setMinutes(0, 0, 0);
+    let hours = "";
+    for (let t = +first; t <= t1; t += 36e5) { const h = new Date(t).getHours(); if (t >= t0 && t <= t1 && h % (t1 - t0 > 12 * 36e5 && W < 600 ? 6 : 3) === 0) hours += `<text x="${f(X(t))}" y="${H - 6}" text-anchor="middle">${String(h).padStart(2, "0")}:00</text>`; }
+    const e = a.plan.level_end, r = typeof a.real.level_end === "number" ? a.real.level_end : last[1], has = typeof e === "number";
+    // the two labels at the end never sit on each other
+    let ye = has ? Y(e) : 0, yr = Y(r);
+    if (has && Math.abs(ye - yr) < 14) { const up = yr <= ye, mid = Math.min((ye + yr) / 2, H - B - 7); yr = mid + (up ? -7 : 7); ye = mid + (up ? 7 : -7); }
+    const say = `Battery through the night, from ${Math.round(pts[0][1])} % to ${Math.round(r)} %${has ? `; the plan said ${Math.round(e)} %` : ""}`;
+    return `<svg class="draw" viewBox="0 0 ${W} ${H}" role="img" aria-label="${say}">${grid}${hours}
+      <path class="area" d="${line}L${f(X(t1))} ${f(Y(0))}L${f(X(pts[0][0]))} ${f(Y(0))}Z"/><path class="line" d="${line}"/>
+      ${has ? `<circle class="ring" cx="${f(X(t1))}" cy="${f(Y(e))}" r="5"/><text x="${W - R + 10}" y="${f(ye + 4)}">plan ${Math.round(e)} %</text>` : ""}
+      <circle class="dot" cx="${f(X(t1))}" cy="${f(Y(r))}" r="4.5"/><text class="strong" x="${W - R + 10}" y="${f(yr + 4)}">real ${Math.round(r)} %</text></svg>`;
+  }
+
+  // Why it ended there: each cause's kWh, one after the other, from the plan to what happened.
+  _bridge(a) {
+    const c = a.causes_kwh, total = a.miss_kwh;
+    if (!c || typeof total !== "number") return "";
+    const words = { starting_level: ["Started fuller", "Started emptier"], house: ["House used less", "House used more"], export: ["Less was sold", "More was sold"],
+      solar: ["More sun", "Less sun"], cars: ["Cars took less", "Cars took more"], battery_and_losses: ["Battery and losses", "Battery and losses"] };
+    const rows = Object.keys(c).filter((k) => typeof c[k] === "number" && Math.abs(c[k]) >= 0.05)
+      .map((k) => [(words[k] || [k.replace(/_/g, " "), k.replace(/_/g, " ")])[c[k] < 0 ? 1 : 0], c[k]]).sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]));
+    if (!rows.length) return "";
+    let at = 0;
+    const bars = rows.map(([name, v]) => { const from = at; at += v; return [name, v, from, at]; });
+    bars.push([total < 0 ? "Worse than planned" : "Better than planned", total, 0, total]);
+    const lo = Math.min(0, ...bars.map((b) => Math.min(b[2], b[3]))), hi = Math.max(0, ...bars.map((b) => Math.max(b[2], b[3]))), span = hi - lo || 1;
+    const W = this._wide || 460, L = 146, R = 52, row = 25, H = bars.length * row + 4, X = (v) => L + ((W - L - R) * (v - lo)) / span, f = (v) => v.toFixed(1);
+    const num = (v) => (v < 0 ? "−" : "+") + Math.abs(v).toFixed(1);
+    return `<svg class="draw" viewBox="0 0 ${W} ${H}" role="img" aria-label="Why the night differed from the plan, in kWh"><line class="zero" x1="${f(X(0))}" x2="${f(X(0))}" y1="0" y2="${H}"/>
+      ${bars.map(([name, v, from, to], i) => { const y = 3 + i * row, sum = i === bars.length - 1, x = Math.min(X(from), X(to)), w = Math.max(Math.abs(X(to) - X(from)), 2);
+        return `<text class="${sum ? "strong" : ""}" x="0" y="${y + 13}">${name}</text><rect class="${v < 0 ? "wb" : "wg"}${sum ? " sum" : ""}" x="${f(x)}" y="${y}" width="${f(w)}" height="18"/>
+          ${!sum ? `<line class="link" x1="${f(X(to))}" x2="${f(X(to))}" y1="${y + 18}" y2="${y + row}"/>` : ""}<text class="strong" x="${f(x + w + 7)}" y="${y + 13}">${num(v)}</text>`; }).join("")}</svg>`;
+  }
+
+  _why(a) {
+    if (!a.plan || !a.real) return "";
+    const n = (v, d = 1) => (typeof v === "number" ? v.toFixed(d) : "–");
+    const rows = [["House used", "house"], ["Sun gave", "solar"], ["Sold", "grid_out"], ["Bought", "grid_in"]]
+      .map(([label, k]) => {
+        const x = a.plan[k], y = a.real[k], d = typeof x === "number" && typeof y === "number" ? y - x : null;
+        return `<tr><td>${label}</td><td>${n(x)}</td><td><b>${n(y)}</b></td><td>${d === null ? "–" : (Math.abs(d) < 0.05 ? "0.0" : (d > 0 ? "+" : "−") + Math.abs(d).toFixed(1))}</td></tr>`;
+      }).join("");
+    const bridge = this._bridge(a);
+    return `<section class="panel"><div class="ptop"><h3>Why it ended there</h3><span class="when">kWh</span></div>${bridge}
+      <table><tr><th>kWh</th><th>Planned</th><th>Real</th><th>Off by</th></tr>${rows}</table>
+      <p class="foot">${bridge ? "Green left more energy than planned, red left less. " : ""}Sold includes your P2P blocks.</p></section>`;
   }
 
   _night(a) {
@@ -169,19 +254,13 @@ class NimbusScorecardCard extends HTMLElement {
     if (!a.plan || !a.real) {
       return `<section class="panel"><div class="ptop"><h3>Last night</h3></div><p class="says">The first night is recorded the morning after updating.</p></section>`;
     }
-    const rows = [["House used", "house"], ["Sun gave", "solar"], ["Sold", "grid_out"], ["Bought", "grid_in"]]
-      .map(([label, k]) => {
-        const x = a.plan[k], y = a.real[k], d = typeof x === "number" && typeof y === "number" ? y - x : null;
-        return `<tr><td>${label}</td><td>${n(x)}</td><td><b>${n(y)}</b></td><td>${d === null ? "–" : (Math.abs(d) < 0.05 ? "0.0" : (d > 0 ? "+" : "−") + Math.abs(d).toFixed(1))}</td></tr>`;
-      }).join("");
     const e = a.plan.level_end, f = a.real.level_end, gap = typeof e === "number" && typeof f === "number" ? f - e : null;
     const tone = gap === null ? "" : Math.abs(gap) <= 3 ? "good" : gap < 0 ? "bad" : "";
     return `<section class="panel"><div class="ptop"><h3>Last night</h3><span class="when">${a.night ? this._day(a.night) : ""}</span></div>
       <div class="big ${tone}">${n(f)}<small> % left in the battery</small></div>
       <p class="under">planned ${n(e)} %${gap === null ? "" : `, so ${Math.abs(gap) < 0.5 ? "right on plan" : `${Math.abs(gap).toFixed(1)} points ${gap > 0 ? "more" : "less"}`}`}</p>
-      <table><tr><th>kWh</th><th>Planned</th><th>Real</th><th>Off by</th></tr>${rows}</table>
-      <p class="says">${this._escape(a.summary || "")}</p>
-      <p class="foot">Sold includes your P2P blocks.</p></section>`;
+      ${this._curve(a)}
+      <p class="says">${this._escape(a.summary || "")}</p></section>`;
   }
 
   _days(p) {
@@ -230,7 +309,15 @@ const SCORE_STYLE = `
   .sub { font-size: .85rem; margin: 2px 0 14px; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .panel { border: 1px solid var(--divider-color, #2A323D); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; min-width: 0; }
-  .wide { margin-top: 12px; }
+  .wide { margin-top: 12px; } .low { margin-top: 12px; } .low .wide { margin-top: 0; }
+  .draw { display: block; width: 100%; height: auto; margin-top: 12px; overflow: visible; }
+  .draw text { font-size: 12.5px; fill: var(--secondary-text-color, #9AA5B1); font-variant-numeric: tabular-nums; } .draw .strong { fill: var(--primary-text-color, #E7EBEF); font-weight: 600; }
+  .draw .gl { stroke: var(--divider-color, #2A323D); stroke-width: 1; } .draw .zero, .draw .link { stroke: var(--secondary-text-color, #9AA5B1); stroke-width: 1; opacity: .6; } .draw .link { stroke-dasharray: 2 3; }
+  .draw .line { fill: none; stroke: var(--primary-color, #03a9f4); stroke-width: 2.4; stroke-linejoin: round; } .draw .area { fill: var(--primary-color, #03a9f4); opacity: .16; }
+  .draw .dot { fill: var(--primary-color, #03a9f4); } .draw .ring { fill: none; stroke: var(--secondary-text-color, #9AA5B1); stroke-width: 2; }
+  .draw .wg { fill: var(--score-good); } .draw .wb { fill: var(--score-bad); } .draw rect { opacity: .72; } .draw .sum { opacity: 1; }
+  .pegs { display: flex; gap: 5px; margin-top: 12px; } .pegs i { flex: 1 1 0; height: 26px; border-radius: 4px; border: 1px solid var(--divider-color, #2A323D); box-sizing: border-box; }
+  .pegs .g, .pegs .b, .pegs .z { border-color: transparent; }
   .ptop { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
   h3 { margin: 0; font-size: 1rem; font-weight: 600; }
   .when { font-size: .85rem; }
