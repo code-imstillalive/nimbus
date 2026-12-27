@@ -4,7 +4,7 @@ Fifteen principles that hold for every Nimbus site, whatever its tariff, hardwar
 
 **How the rules change.** Either maintainer may propose a new rule, a change or a removal, as a PR to this file with the reason. It takes effect once the other agrees, with a new version and the reason in the history at the end.
 
-**Status of this version (0.1, draft).** The principles are Mark Purcell's draft (Forgejo nimbus-issues #22, 6 Dec 2026). The site owner's answers were posted there on 6 Dec and settled on 9 Dec. Sentences marked *(proposed)* are the owner's additions, which wait for Mark's agreement. Until both agree, the principle as Mark wrote it stands.
+**Status of this version (0.1).** Agreed by both maintainers on 27 Dec 2026. The principles are Mark Purcell's (Forgejo nimbus-issues #22, 6 Dec 2026). The site owner's additions were posted there on 6 Dec and settled on 9 Dec; Mark agreed to every one as written. They are marked *(added)*, so it stays clear whose sentence is whose.
 
 One site's values (its prices, targets, cars, entities, P2P blocks) are settings or that site's own configuration, never a rule.
 
@@ -30,13 +30,13 @@ One site's values (its prices, targets, cars, entities, P2P blocks) are settings
 
 ## Each principle
 
-Each section gives the principle for any site, the owner's proposed sentences, how Nimbus carries it out today, the tests that guard it, and what is still open. "Today" means `main` at 0.132.0 (9 Dec 2026); the starting audit is Mark's of 6 Dec on #22.
+Each section gives the principle for any site, the owner's added sentences, how Nimbus carries it out today, the tests that guard it, and what is still open. "Today" means `main` at 0.132.0 (9 Dec 2026); the starting audit is Mark's of 6 Dec on #22. Later releases may have closed items listed as open: the [CHANGELOG](https://github.com/code-imstillalive/nimbus/blob/main/CHANGELOG.md) says which.
 
 ### 1. One money objective
 
 Nimbus minimises the site's net cost: import cost minus export revenue, plus device wear and load credits. Every preference is a price, a credit or a target the owner can see and change, never a hidden goal.
 
-*(proposed)* "…a target the owner can see, and can change where it is a preference." Fixed numbers are of two kinds. Preferences (how hard Charge By is enforced, how much a mode change must save) become settings when someone needs to change them, with the default equal to today's value. Guards (importing over the grid limit, leaving the SoC limits, a P2P block falling short) are priced high so they don't happen; they are listed, not offered as settings.
+*(added)* "…a target the owner can see, and can change where it is a preference." Fixed numbers are of two kinds. Preferences (how hard Charge By is enforced, how much a mode change must save) become settings when someone needs to change them, with the default equal to today's value. Guards (importing over the grid limit, leaving the SoC limits, a P2P block falling short) are priced high so they don't happen; they are listed, not offered as settings.
 
 **Today.** One HiGHS objective covers import, export, losses and credits. Some preferences are fixed numbers: the soft-SoC penalty multiplier (10), the Charge By shortfall penalty, the floors on the cost spread, and the mode match thresholds.
 
@@ -46,7 +46,7 @@ Nimbus minimises the site's net cost: import cost minus export revenue, plus dev
 
 Behaviour follows the site's prices and forecasts, not time-of-day windows. Buy when it's cheap or a later sale pays it back; sell when it beats wear, losses and buy-back. A tariff change needs no code change.
 
-*(proposed)* "Times the owner sets (a P2P block, a charge-by time, a reserve window) are the owner's targets under principle 11, not clock rules." A P2P block is a contract by time: the retailer matches against the window.
+*(added)* "Times the owner sets (a P2P block, a charge-by time, a reserve window) are the owner's targets under principle 11, not clock rules." A P2P block is a contract by time: the retailer matches against the window.
 
 **Today.** The overnight need is derived from the forecast. Stored energy with P2P blocks is valued where the next block opens, not at every midnight (#2748).
 
@@ -56,7 +56,7 @@ Behaviour follows the site's prices and forecasts, not time-of-day windows. Buy 
 
 Storage keeps enough for the house until it can next be refilled more cheaply (for most sites, the night to when solar covers the house), with a margin for forecast error. Energy below that need sells only for a clear premium.
 
-*(proposed)* "A floor the owner sets (a reserve) meets this principle; the need model is the default where the owner has set none."
+*(added)* "A floor the owner sets (a reserve) meets this principle; the need model is the default where the owner has set none."
 
 **Today.** The battery-need model (#2651) exists and is off by default (need premium and contingency 0). An owner's reserve (percent, hours, release price) works today.
 
@@ -66,7 +66,7 @@ Storage keeps enough for the house until it can next be refilled more cheaply (f
 
 Fix the plan, not the follower. Followers only translate the plan into what a device accepts, and protect hardware limits the plan can't see. No pins, and no edge-case guards stacked on the plan. Prices on devices, not source-to-target path rules; any exception is listed with its reason.
 
-*(proposed)* "A commitment the owner makes (a P2P block) is a limit inside the plan, not a pin." And: "An exception is retired only when the plan handles its case on a replay of the day that caused it."
+*(added)* "A commitment the owner makes (a P2P block) is a limit inside the plan, not a pin." And: "An exception is retired only when the plan handles its case on a replay of the day that caused it."
 
 **Today.** Every exception is listed with its reason in the [exception register](https://github.com/code-imstillalive/nimbus/blob/main/docs/architecture/exception-register.md) (#2766): pinned re-solves, post-solve rewrites, publish-time flags, blueprint overrides and live guards.
 
@@ -76,7 +76,7 @@ Fix the plan, not the follower. Followers only translate the plan into what a de
 
 Each plan period names the site's mode by what crosses the meter: `self_consume`, `hold`, `export` or `import`. Only `export` and `import` beyond what the site would do by itself are forced commands. Everything else is left to the inverter, which follows the real house and sun better than any forecast.
 
-*(proposed)* "`hold` is sent as a command where the inverter has no idle mode of its own."
+*(added)* "`hold` is sent as a command where the inverter has no idle mode of its own."
 
 **Today.** Every plan row carries `dispatch_mode`, and `sensor.nimbus_solver_current_dispatch_mode` publishes the present one (0.131.0). The battery dispatch blueprint follows the mode.
 
@@ -94,7 +94,7 @@ Losses, wear, curtailed solar and comfort all cost something, and the plan count
 
 Flexible loads, cars and storage take surplus in the order their credits and costs set. A flexible load runs only when energy there is worth no more than its credit.
 
-*(proposed)* "A schedule the owner sets for a load stands until the owner hands that load to the plan."
+*(added)* "A schedule the owner sets for a load stands until the owner hands that load to the plan."
 
 **Today.** Loads carry `value_per_kwh` credits and a per-day cap. `min_deferral_saving_dollars` is the owner's per-load price on deferral (default 0).
 
@@ -120,7 +120,7 @@ Every limit, device and flexible load the plan uses must be real and controllabl
 
 Every forecast and every plan is scored against what the site then did: solar, load, prices, cost, the mode followed. Held-back output is never read as cloud. A mismatch is a bug, and it is fixed before tuning.
 
-*(proposed)* "A mismatch is first checked to be like for like (the same thing, over the same period, against a second instrument); then it is a bug, fixed before tuning."
+*(added)* "A mismatch is first checked to be like for like (the same thing, over the same period, against a second instrument); then it is a bug, fixed before tuning."
 
 **Today.** Regret scoring, meter reconciliation, tracking fidelity, price-error history, and the solar scoreboard with day-level range cover (0.132.0). Held-back minutes are not learned as cloud when a Measured curtailment signal is set (#2753).
 
@@ -130,7 +130,7 @@ Every forecast and every plan is scored against what the site then did: solar, l
 
 The owner can override, pause or hand back control at any time. Nimbus never acts beyond what the owner has armed. A setting the owner chose is kept across updates.
 
-*(proposed)* "What the owner sets (a commitment, a time, a floor, a schedule) is a target the plan works to, on the terms the owner set."
+*(added)* "What the owner sets (a commitment, a time, a floor, a schedule) is a target the plan works to, on the terms the owner set."
 
 **Today.** Nothing is sent unless the owner's arm switch is on; disarming sends the fallback once. The manual mode select overrides the plan. Settings survive updates, and every option edit is logged with its date.
 
@@ -140,7 +140,7 @@ The owner can override, pause or hand back control at any time. Nimbus never act
 
 For any period, the plan can say what it will do and why (the price, need, limit or credit that decided it), in words the owner understands.
 
-*(proposed)* "The reason is taken from the solve itself (what was binding), never reconstructed afterwards."
+*(added)* "The reason is taken from the solve itself (what was binding), never reconstructed afterwards."
 
 **Today.** Binding constraints for the first period are named in plain words (`binding_constraints_now`). The dispatch card builds its own reasons in the browser.
 
@@ -150,7 +150,7 @@ For any period, the plan can say what it will do and why (the price, need, limit
 
 A stale or missing plan, an unavailable control or a failed solve falls back to the inverter's own self-consumption, with no limit held and no forced command. Followers write to devices only on a real change, with a deadband.
 
-*(proposed, the owner's decisions of 9 Dec)*
+*(added, the owner's decisions of 9 Dec)*
 - "A stale plan or a failed solve in the middle of a P2P block keeps exporting at the block's rate until the plan is back or the block ends, stopping at the reserve."
 - "A keep-alive the device needs is sent as the device needs it; it is not a change." An unchanged power setpoint is not rewritten.
 - In place of "a minimum hold and a limit on mode changes an hour": "A charge or discharge starts and stops as soon as the plan asks. Any minimum time or hourly limit applies only between Self-Consume and Hold."
@@ -164,7 +164,7 @@ A stale or missing plan, an unavailable control or a failed solve falls back to 
 
 Nothing in the code names a household, brand, inverter or entity. Nimbus suggests (as Find my panels does) and the owner picks.
 
-*(proposed, the owner's decisions of 9 Dec)*
+*(added, the owner's decisions of 9 Dec)*
 - "Brands appear only as integrations Nimbus can recognise, never as a default or an assumption."
 - Code comments carry no names, sites or entity names; the date and issue number stay ("a tester, 4 Dec 2026, #2748"), so a line can still be traced.
 - "Diagnostics and shared records never carry personal data (email addresses, street address, location, account details, tokens). Entity IDs and names stay, and the download says plainly that it contains them and should be read before sharing."
@@ -177,7 +177,7 @@ Nothing in the code names a household, brand, inverter or entity. Nimbus suggest
 
 A guard test fails on main first. The golden master moves only where the change says, and each move is explained. Then the market event scenarios (S0 to S4), a replay of recorded days, a supervised willing test install, and the release process. User-visible changes go in the CHANGELOG.
 
-*(proposed, the owner's decisions of 9 Dec)*
+*(added, the owner's decisions of 9 Dec)*
 - A change to dispatch or the plan runs on the owner's own install for a day, from a test tag, before it is released to everyone. Forecast and display fixes go straight out.
 - The supervised test install is the owner's by default, and Mark Purcell's when he offers.
 - The test suite stays within its ceiling of 1,020; new scenarios go in as named parts of existing tests.
@@ -214,4 +214,4 @@ Each also checks: the event is resolved at its own interval; event periods publi
 
 | Version | Date | Change |
 |---|---|---|
-| 0.1 (draft) | 9 Dec 2026 | First version: Mark Purcell's 15 principles (nimbus-issues #22, 6 Dec 2026), the owner's proposed sentences (6 and 9 Dec), today's state, tests and open items. Waiting for Mark's agreement. |
+| 0.1 | 27 Dec 2026 | First version, agreed by both maintainers: Mark Purcell's 15 principles (nimbus-issues #22, 6 Dec 2026), the owner's added sentences (6 and 9 Dec; agreed as written by Mark on 27 Dec), the state at 0.132.0, tests and open items. |
