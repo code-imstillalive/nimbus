@@ -493,31 +493,62 @@ def test_blending_is_a_weighted_mean_and_the_spread_is_the_range():
     over, note = house(long, own_meter=True)
     assert over[:4] == pytest.approx(7.0, abs=0.6) and abs(over[5:]).max() < 0.6
     # test_a_load_marked_part_of_the_house_stays_in_the_forecast (nimbus #2872,
-    # noosso): taken out of the total, and put back only where it passed 1 kW at a
-    # habitual hour, a 0.5 kW heat pump and an air conditioner were lost.
+    # noosso; Mark Purcell, 27 Dec 2026): a load that usually draws less than a
+    # car is forecast with the house, exactly as if it weren't marked. Taken out,
+    # a 0.5 kW heat pump was lost, 1.8 kW at changing hours was counted up to
+    # 3 kWh a day too high, and an air conditioner forgot the weather.
+    at = np.arange(e)
+    warm = np.repeat(np.random.default_rng(5).normal(26, 4, 63), 96)
+    warm = warm + 5 * np.sin((np.arange(len(warm)) % 96 - 36) * 2 * np.pi / 96)
+    cooled = np.clip((warm - 26) * 0.45, 0, 4.3)
+    pump = np.zeros(e)
+    for day in range(61):
+        begin = day * 96 + 24 + (day * 7) % 32  # any time in eight hours
+        pump[begin : begin + 32] = 1.8
+    once = pump.copy()
+    once[40 * 96 + 5] = 5.1  # one reading over 5 kW, weeks ago, changes nothing
     for kind, load in (
-        (
-            "small",
-            np.where((np.arange(e) % 96 >= 52) & (np.arange(e) % 96 < 68), 0.5, 0),
-        ),
-        (
-            "air conditioner",
-            np.array(
-                [1.6 if (k % 96 + 7 * (k // 96)) % 24 < 8 else 0.7 for k in range(e)]
-            ),
-        ),
+        ("small", np.where((at % 96 >= 52) & (at % 96 < 68), 0.5, 0)),
+        ("pump", pump),
+        ("once higher", once),
     ):
-        apart = house(load, own_meter=True, car_now=float(load[e - 96]))[0].sum() / 4
-        inside = house(load, car_now=float(load[e - 96]))[0].sum() / 4
-        used = load[-14 * 96 :].sum() / 14 / 4
-        assert apart == pytest.approx(used, rel=0.25), (kind, used, inside)
+        apart, note = house(load, own_meter=True, car_now=float(load[-1]))
+        inside, _ = house(load, car_now=float(load[-1]))
+        assert note["car"] == "forecast with the house", kind
+        assert apart == pytest.approx(inside), kind
+
+    def cooling(first):
+        """What a day from quarter `first` uses, forecast and real, kWh."""
+        ahead = [t0 + step * k for k in range(first, first + 96)]
+        mean = (quiet[: 50 * 96] + cooled[: 50 * 96]).reshape(-1, 96).mean(axis=0)
+        by_time = {k: float(mean[k]) for k in range(96)}
+
+        def usual_then(t):
+            return by_time[t.hour * 4 + t.minute // 15]
+
+        out, info = pattern.adapt_forecast(
+            [usual_then(t) for t in ahead],
+            ahead,
+            {t0 + step * k: float(quiet[k] + cooled[k]) for k in range(first)},
+            usual_then,
+            sub_meters={"ac": {t0 + step * k: float(cooled[k]) for k in range(first)}},
+            temps={t0 + step * k: float(warm[k]) for k in range(first + 96)},
+        )
+        assert info["sub_meters"] == {"ac": "forecast with the house"}
+        real = quiet[first : first + 96] + cooled[first : first + 96]
+        return sum(out) / 4, real.sum() / 4
+
+    totals = [cooled[d * 96 : d * 96 + 96].sum() for d in range(50, 60)]
+    for day in (50 + int(np.argmax(totals)), 50 + int(np.argmin(totals))):
+        said, real = cooling(day * 96)
+        assert said == pytest.approx(real, abs=0.15 * real), day
     # One that goes on and off by itself counts by its average, on or off now,
     # and what it draws now is not taken for something unexplained.
     pump = np.zeros(e)
-    pump[-24 * 4 :] = np.tile([4.0, 1.3, 1.3], 32)
-    for now_kw in (4.0, 0.0):
+    pump[-24 * 4 :] = np.tile([7.0, 0.0, 0.0], 32)
+    for now_kw in (7.0, 0.0):
         over, note = house(pump, own_meter=True, car_now=now_kw)
-        assert over[1:4].mean() == pytest.approx(2.2, abs=0.6), note
+        assert over[1:4].mean() == pytest.approx(2.3, abs=0.6), note
         assert "now" not in note
     # What the plan switches itself is in the plan already.
     level = float(quiet[e]) + 7.0
