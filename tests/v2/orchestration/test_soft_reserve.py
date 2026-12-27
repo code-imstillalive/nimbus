@@ -114,7 +114,7 @@ class TestReserveWindow(unittest.TestCase):
         hourly = dataclasses.replace(
             _battery(40.0, reserve=20.0), reserve_hourly_cost=0.05
         )
-        block = np.zeros(n)
+        block = np.full(n, np.nan)  # no block: free, not pinned at 0
         block[2:5] = 10.0  # 30 kWh of the 40, with a 1 kW house
         sold = build_plan(
             periods=PeriodGrid(np.ones(n), start=datetime(2026, 10, 11, tzinfo=UTC)),
