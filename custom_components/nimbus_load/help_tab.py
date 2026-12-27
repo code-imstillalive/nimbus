@@ -3383,6 +3383,7 @@ def template() -> list[dict[str, Any]]:
         ),
         _banner("Settings", "warning", "Every figure and dial, with its formula."),
         _full([_markdown(settings_markdown())]),
+        _banner("Glossary", "warning", "What the words mean."),
         _full([_markdown(glossary_markdown())]),
         _banner("Each tab", "info", "What every view shows, and what it needs."),
         _full([_markdown(_TABS)]),

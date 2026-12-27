@@ -108,7 +108,7 @@ def test_the_start_here_steps_cover_every_tab_with_a_live_tick():
     assert out.count("<details>") == out.count("</details>") == 1
     # Setup wizard, settings and glossary come before the reading matter.
     text = json.dumps(help_tab.template(), ensure_ascii=False)
-    order = ["Start here", "Setup wizard", "Settings", "Each tab", "Features"]
+    order = ["Start here", "Setup wizard", "Settings", "Glossary"]
+    order += ["Each tab", "Features"]
     at = [text.index(f'title=\\"{name}\\"') for name in [*order, "What's new"]]
     assert at == sorted(at), at
-    assert text.index("**Glossary**") < at[3]

@@ -1751,7 +1751,7 @@ async function helpView(){
   parts.forEach((p, i) => { h += '<div class="c12 sgrp" id="hp' + i + '" style="--c:' + (col[p.k] || LC.pri) + '"><b>' + p.t + '</b><span>' + p.s + '</span></div><article class="p c12 htext"><div class="pb">' + p.c.map(helpMd).join('') + '</div></article>'; });
   root.innerHTML = h; root.querySelectorAll('[data-to]').forEach(b => b.onclick = () => $(b.dataset.to).scrollIntoView({ behavior: 'smooth' }));
   const T = document.createElement('nimbus-tabs-card'), pb = root.querySelector('.htabs .pb'), draw = T._render.bind(T);
-  T._render = () => { draw(); const sr = T.shadowRoot; if (!sr) return; pb.replaceChildren(...['.card-content', '.card-actions'].map(q => sr.querySelector(q).cloneNode(true))); pb.querySelectorAll('button').forEach(b => b.onclick = () => sr.getElementById(b.id).click()); };
+  T._render = () => { draw(); const sr = T.shadowRoot; if (!sr) return; pb.replaceChildren(...['.card-content', '.card-actions'].map(q => sr.querySelector(q).cloneNode(true))); pb.querySelectorAll('button').forEach(b => { if (b.id === 'lightstream') b.remove(); else b.onclick = () => sr.getElementById(b.id).click(); }); };
   T.setConfig({}); T.hass = hass;
 }
 
