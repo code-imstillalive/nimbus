@@ -840,7 +840,8 @@ there is nothing to copy into `www/` and no resource to register by hand.
 |---|---|
 | **Control Panel** (`custom:nimbus-dispatch-card-v4`) | The live plan: what it is doing now, why, prices, SoC, upcoming schedule |
 | **Topology** (`custom:nimbus-topology-card`) | An animated diagram of power flowing between solar, battery, house and grid. Set it up with [§16](#16-the-topology-diagram) |
-| **Scorecard** (`custom:nimbus-scorecard-card`) | Last night's plan against what happened, and what the learned prices are worth here |
+| **Scorecard** (`custom:nimbus-scorecard-card`) | Last night's plan against what happened, drawn, and what the learned prices are worth here |
+| **Lightstream** (`custom:nimbus-lightstream-card`) | Every tab on [one full-screen page](dashboards.md#lightstream), as a dashboard of its own |
 | **Regret** (`custom:nimbus-regret-card`) | Yesterday's score: what the plan captured vs what perfect foresight would have |
 | **Forecaster** (`custom:nimbus-forecast-card`) | The Power Signals and Load Forecasts charts, built automatically from your own Loads and Power Signals |
 

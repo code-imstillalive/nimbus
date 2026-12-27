@@ -114,6 +114,9 @@ class NimbusTabsCard extends HTMLElement {
     return { columns: "full", rows: "auto" };
   }
 
+  // Lightstream shows this card inside its own page and sends the browser itself.
+  _go(path) { window.location.assign(path); }
+
   _urlPath() {
     // The dashboard this card is on: the first path segment. "lovelace" is
     // the default dashboard, which the websocket API names null.
@@ -210,7 +213,7 @@ class NimbusTabsCard extends HTMLElement {
         this._busy = false;
         this._render();
         setTimeout(() => {
-          window.location.assign("/" + (urlPath || "lovelace") + (first ? "/" + first : ""));
+          this._go("/" + (urlPath || "lovelace") + (first ? "/" + first : ""));
         }, 1500);
         return;
       }
@@ -256,7 +259,7 @@ class NimbusTabsCard extends HTMLElement {
         });
       }
       try { localStorage.setItem("nimbus-mode", "lightstream"); } catch (_e) { /* private window: not remembered */ }
-      window.location.assign("/" + path);
+      this._go("/" + path);
       return;
     } catch (e) {
       this._message = "Could not open Lightstream: " + ((e && e.message) || e) + " (adding a dashboard needs an admin).";

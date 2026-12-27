@@ -47,8 +47,10 @@ class NimbusLightstreamCard extends HTMLElement {
     frame.style.height = height;
     frame.nimbusHost = {
       get hass() { return card._hass; },
+      go: (path) => window.location.assign(path),
       moreInfo: (entityId) => card.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId } })),
       // `standard`: the dashboard with Nimbus's Standard tabs, as "/dashboard-nimbus"
+      standard: (this._config.standard || "").slice(1) === "lovelace" ? null : (this._config.standard || "").slice(1),
       hasStandard: /^\/[\w-]+$/.test(this._config.standard || ""),
       openStandard: (path, why) => {
         const to = card._config.standard || "";

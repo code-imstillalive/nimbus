@@ -229,6 +229,25 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.153.0",
+        "27 Dec 2026",
+        (
+            (
+                "Nimbus now has two looks: Standard, and Lightstream, one "
+                "full-screen page with every tab. Press Lightstream on this "
+                "tab to add it as its own dashboard; nothing of yours changes."
+            ),
+            (
+                "The Scorecard draws the night: how the battery went down, why "
+                "it ended there, and a peg for each day of proof."
+            ),
+            (
+                "The Solver tab has a chart under each of the two night cards. "
+                "Help starts with setup, settings and the glossary."
+            ),
+        ),
+    ),
+    (
         "0.152.0",
         "27 Dec 2026",
         (

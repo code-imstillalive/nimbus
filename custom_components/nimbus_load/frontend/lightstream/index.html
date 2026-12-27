@@ -182,6 +182,7 @@ body.live .note{display:none}body.nop2p .cp2p{display:none}
 .today{grid-template-columns:repeat(3,minmax(0,1fr))}
 .pfr .today{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media (min-width:1101px){#power-flow .ft td,#power-flow .ft th{padding:3px 3px}#power-flow .ft{font-size:10px}#power-flow .ft th{letter-spacing:.06em}}
+@media (max-width:760px){#solver .pb{overflow-x:auto}}
 @media (min-width:1101px) and (max-width:1520px){#power-flow .ft td,#power-flow .ft th{padding:3px 2px}#power-flow .ft{font-size:9.2px}#power-flow .ft th{letter-spacing:0}#power-flow .src{width:24px}}
 .pfc{position:absolute;inset:0;width:100%;height:100%;display:block}
 @media (max-width:560px){.today{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -965,13 +966,14 @@ function solverRest(){
   const hold = st('sensor.nimbus_solver_current_dispatch_hold'), hon = ['True', 'on'].includes(hold);
   h += status('Battery hold', hon ? 'warning' : ['False', 'off'].includes(hold) ? 'success' : 'info', hon ? 'Hold' : ['False', 'off'].includes(hold) ? 'No hold' : 'Unknown',
     hon ? 'The plan keeps the battery idle while the grid supplies the house.' : 'The plan is charging or discharging, or the grid is idle.', 'Hold, not Self-Consume, when the plan leaves the battery idle.');
+  const ctlE = (id) => !S[id] ? '—' : id.startsWith('switch.') ? '<button class="sw" role="switch" aria-checked="' + (S[id].state === 'on') + '" data-sset="' + id + '" aria-label="' + esc(at(id, 'friendly_name') || id) + '"></button>' : '<button class="sval" data-sset="' + id + '">' + fmtE(id) + ' <i>▾</i></button>';
   const cons = st('switch.nimbus_solver_price_consolidation_live');
   h += status('Consolidated prices', cons === 'on' ? 'warning' : 'info', cons === 'on' ? 'Driving the plan' : cons === 'off' ? 'Shadow' : 'Unavailable',
-    (cons === 'on' ? 'Every price source combined drives the plan.' : 'Every price source combined and scored; the plan still uses your provider.') + '<span class="srow" style="margin-top:8px"><span>Blend drives plan (experimental)</span><b>' + fmtE('switch.nimbus_solver_price_consolidation_live') + '</b></span>', 'Each source’s running error decides its weight.');
+    (cons === 'on' ? 'Every price source combined drives the plan.' : 'Every price source combined and scored; the plan still uses your provider.') + '<span class="srow" style="margin-top:8px"><span>Blend drives plan (experimental)</span><b>' + ctlE('switch.nimbus_solver_price_consolidation_live') + '</b></span>', 'Each source’s running error decides its weight.');
   const ds = 'select.nimbus_device_setup_mode', dm = st(ds);
   h += status('Device setup', dm === 'active' ? 'warning' : dm === 'shadow' ? 'info' : 'success', dm === 'active' ? 'Active: the device setup is in charge' : dm === 'shadow' ? 'Shadow: stored and compared' : dm === 'legacy' ? 'Legacy: your settings, as before' : 'Unavailable',
     'Revision ' + (at(ds, 'revision') || 0) + ' · ' + (at(ds, 'devices') || 0) + ' devices · dry run ' + (at(ds, 'dry_run_clean') ? 'clean' : (at(ds, 'dry_run_changes') || 0) + ' change(s), ' + (at(ds, 'dry_run_conflicts') || 0) + ' conflict(s)') + ((at(ds, 'drift_repairs') || 0) > 0 ? ' · <b>' + at(ds, 'drift_repairs') + ' drift Repair(s) open</b>' : '') +
-    '<span class="srow" style="margin-top:8px"><span>Device setup mode</span><b>' + fmtE(ds) + '</b></span>', 'Shadow changes nothing; active puts the device setup in charge. Active only from shadow, on a clean dry run.');
+    '<span class="srow" style="margin-top:8px"><span>Device setup mode</span><b>' + ctlE(ds) + '</b></span>', 'Shadow changes nothing; active puts the device setup in charge. Active only from shadow, on a clean dry run.');
   // ---------- price sources (consolidation) ----------
   { const pc = pa.price_consolidation || {}, imp = pc.import || {}, names = imp.sources || [], cfg = A('sensor.nimbus_solver_config');
     const fn = (e) => e && S[e] ? at(e, 'friendly_name') : null, until = (pc.loss_factor || {}).aemo_forecast_until;
@@ -1051,8 +1053,8 @@ function solverRest(){
       b += '<h3 class="sh3">Last night: what the plan said, and what happened</h3>';
       if (p_ && m_) { const row = (l, x, col) => '<tr><td>' + l + '</td>' + [x.house, x.grid_out, x.grid_in, x.solar].map(v => '<td>' + n1(v) + '</td>').join('') + '<td style="color:' + col + '">' + n1(x.level_end) + ' %</td></tr>';
         b += '<p class="sbody">' + esc(a.summary) + '</p><table class="ft"><thead><tr><th>kWh</th><th>House</th><th>Exported</th><th>Bought</th><th>Solar</th><th>Battery at the end</th></tr></thead><tbody>' + row('Planned', p_, LC.pri) + row('Measured', m_, LC.ink) + '</tbody></table>';
-        if (nights.length > 1) b += '<table class="ft" style="margin-top:10px"><thead><tr><th>Night</th><th>Miss</th><th>House</th><th>Export</th><th>Solar</th><th>Battery, losses</th><th>In no reading</th><th>1 % gave</th></tr></thead><tbody>' +
-          nights.map(x => '<tr><td>' + D(x.night + 'T00:00:00') + '</td><td style="color:' + (x.miss_kwh < 0 ? LC.sun : LC.ok) + '">' + n1(x.miss_kwh) + '</td>' + [x.house, x.export, x.solar, x.battery_and_losses, x.remainder_kwh].map(v => '<td>' + n1(v) + '</td>').join('') + '<td>' + (typeof x.kwh_per_point === 'number' ? x.kwh_per_point.toFixed(3) : '—') + '</td></tr>').join('') + '</tbody></table>'; }
+        if (nights.length > 1) b += '<div class="hscroll"><table class="ft" style="margin-top:10px"><thead><tr><th>Night</th><th>Miss</th><th>House</th><th>Export</th><th>Solar</th><th>Battery, losses</th><th>In no reading</th><th>1 % gave</th></tr></thead><tbody>' +
+          nights.map(x => '<tr><td>' + D(x.night + 'T00:00:00') + '</td><td style="color:' + (x.miss_kwh < 0 ? LC.sun : LC.ok) + '">' + n1(x.miss_kwh) + '</td>' + [x.house, x.export, x.solar, x.battery_and_losses, x.remainder_kwh].map(v => '<td>' + n1(v) + '</td>').join('') + '<td>' + (typeof x.kwh_per_point === 'number' ? x.kwh_per_point.toFixed(3) : '—') + '</td></tr>').join('') + '</tbody></table></div>'; }
       else b += '<p class="sbody">The first night is recorded the morning after updating.</p>';
       if (nights.length) b += '<h3 class="sh3" style="margin-top:14px">What made each night better or worse, kWh</h3>' + '<div class="chart fch" id="ss_nrec"><canvas id="sc_nrec"></canvas><div class="tip" id="st_nrec" hidden></div></div><div class="leg" id="sl_nrec"></div>';
       h += card('c6', 'Tonight and last night', b + '<p class="note2" style="margin:8px 0 0">Miss: below zero, the night ended worse than planned. The causes add up to it. In no reading: conversion losses, or a load no meter sees. This record changes nothing in the plan.</p>'); } }
@@ -1124,6 +1126,7 @@ function solverRest(){
     ].map(z => Object.assign({ on: !OFF.has(z.name) }, z)), dEnd - 14 * 864e5, dEnd, { h: 260, hp: 220, step: 24, unitLabel: '$', nowOff: true });
     const sf = at('sensor.nimbus_solver_stochastic', 'forecast') || [], sp = (k) => sf.map(p => [+new Date(p.time) + (p.hours || 0) * 3600e3, p[k]]);
     const s0 = (() => { const d = new Date(NOW); d.setMinutes(0, 0, 0); return +d; })();
+    if (!sf.some(p => p.p10 != null || p.p50 != null || p.p90 != null)) { const w_ = st('sensor.nimbus_solver_stochastic'); $('ss_sto').insertAdjacentHTML('afterend', '<p class="note2">Only the main plan is drawn: there is no stochastic plan now' + (w_ && !['unknown', 'unavailable'].includes(w_) ? ' (' + esc(w_) + ')' : '') + '.</p>'); }
     solverChart('sto', [
       { name: 'Low solar day', col: '#ff8a4c', pts: sp('p10'), axis: 'pct', width: 1.2 }, { name: 'Middle', col: LC.ok, pts: sp('p50'), axis: 'pct', width: 1.2 }, { name: 'High solar day', col: LC.pri, pts: sp('p90'), axis: 'pct', width: 1.2 },
       { name: 'Main plan', col: LC.ink, pts: sp('main'), axis: 'pct', width: 2, dash: [5, 4] },
@@ -1759,6 +1762,8 @@ async function helpView(){
   root.innerHTML = h; root.querySelectorAll('[data-to]').forEach(b => b.onclick = () => $(b.dataset.to).scrollIntoView({ behavior: 'smooth' }));
   const T = document.createElement('nimbus-tabs-card'), pb = root.querySelector('.htabs .pb'), draw = T._render.bind(T);
   T._render = () => { draw(); const sr = T.shadowRoot; if (!sr) return; pb.replaceChildren(...['.card-content', '.card-actions'].map(q => sr.querySelector(q).cloneNode(true))); pb.querySelectorAll('button').forEach(b => { if (b.id === 'lightstream') b.remove(); else b.onclick = () => sr.getElementById(b.id).click(); }); };
+  // it compares the Standard dashboard's tabs, not this page's own address
+  if (HOST) { if (HOST.standard === undefined || !HOST.hasStandard) { root.querySelector('.htabs').remove(); return; } T._urlPath = () => HOST.standard; T._go = HOST.go; }
   T.setConfig({}); T.hass = hass;
 }
 
@@ -1827,11 +1832,16 @@ async function redraw(v, first){
     root.style.minHeight = root.offsetHeight ? root.offsetHeight + 'px' : ''; const t = performance.now(); await views[v](); root.style.minHeight = ''; (window.nimbusLightstreamMs = window.nimbusLightstreamMs || {})[v] = Math.round(performance.now() - t);
     [...root.querySelectorAll('.sscroll,.tw')].forEach((e, i) => { if (inner[i]) e.scrollTop = inner[i]; }); if (!first) scrollTo(0, y); built[v] = true; runLoop(v); }
   catch (e) { console.error('Nimbus Lightstream: ' + v + ' could not be drawn', e); if (first) $(v).innerHTML = '<article class="p c12"><div class="pb">This view could not be drawn: ' + esc(e.message) + '. Standard Nimbus is not affected.</div></article>'; }
-  finally { drawing = false; drawnAt = Date.now(); seen = (WATCH[v] || []).map(id => S[id]); } }
+  finally { drawing = false; drawnAt = Date.now(); seen = (WATCH[v] || []).map(id => S[id]);
+    // Standard and Lightstream are two windows on the same settings: what this view lets you change is watched, so a change made anywhere shows at once
+    const root = $(v), ids = new Set([...root.querySelectorAll('[data-sset],[data-e],[data-risk]')].map(b => b.dataset.sset || b.dataset.e || b.dataset.risk)); if (root.querySelector('[data-mode]')) ids.add(DC._modeEntity).add(DC._armedEntity);
+    shown = [...ids].filter(id => S[id]).map(id => [id, S[id].state]); } }
+let shown = [];
 // not while someone is pointing at a chart, typing or dragging
 const busy = () => !!document.querySelector('.tip:not([hidden]),.ltip:not([hidden]),input:active') || ['INPUT', 'SELECT', 'TEXTAREA'].includes((document.activeElement || {}).tagName);
 if (HOST && !dashboard) { const again = setInterval(() => { if (document.hidden) return; askDashboard().then(ok => { if (ok) { clearInterval(again); placeCards(); urgent = true; } }); }, 15000); }
 if (HOST) setInterval(() => { if (document.hidden) return; const v = current(), age = (Date.now() - drawnAt) / 1000; if (!built[v] || (busy() && !urgent)) return;
+  if (!urgent && shown.some(([id, was]) => (HOST.hass.states[id] || {}).state !== was)) urgent = true;
   const due = urgent ? age > .4 : EVERY[v] ? age >= EVERY[v] : (WATCH[v] || []).some((id, i) => HOST.hass.states[id] !== seen[i]) && age > (v === 'matrix' ? 180 : 2);
   if (due) { urgent = false; redraw(v); } }, 500);
 let built = {};

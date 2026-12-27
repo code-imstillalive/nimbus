@@ -8,6 +8,25 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.153.0] - 2026-12-27
+
+**Nimbus in two looks: Standard, and Lightstream, one full-screen page.**
+
+- **Lightstream (new).** Every tab of the standard dashboard in one dark, animated page, and one more: Matrix, the whole plan as a river of light. Help, *Lightstream* adds it as a dashboard of its own; no dashboard you have is changed. Adding it needs an admin.
+  - **The same Nimbus.** Both looks read and change the same entities, so a switch pressed in one shows in the other within a second. The *Standard* button opens the matching tab, and that device remembers the choice.
+  - **It fits the home it runs in:** batteries, cars, circuits and solar as Nimbus knows them, the home's own currency, and P2P only where it is used.
+  - **Nothing from the internet.** Its fonts and 3D library come with Nimbus; the whole page is 1.1 MB and is loaded only when it is opened.
+  - **A device too slow for it** opens Standard by itself after about 15 seconds and says why, unless someone there has pressed Lightstream.
+  - On a PC, Forecaster, Power Flow, Topology, Scorecard and Matrix size themselves to one screen where their text stays readable. It is always dark.
+- **Scorecard:** last night's battery drawn, with where the plan said it would end; what made the difference, cause by cause in kWh; and one peg for each day of proof.
+- **Solver tab:** a chart under *Tonight and last night* (each cause, night by night) and under *What your battery really gives*.
+- **Help:** the setup wizard, the settings and the glossary come first, and all but the latest three releases are folded away.
+- **Topology card:** a battery sensor without a reading shows a dash, not `NaN`.
+- Install shapes (#2394): Lightstream: every install, once someone adds it; nothing runs until it is open. The Scorecard, the charts and Help: every install. Seen on the test box, and in made-up homes in Germany (euro, one battery, no P2P) and without solar. Mark Purcell's, the reference household's and the testers' installs: unseen live.
+- Mark Purcell's review follows the release (household's decision, 27 Dec).
+- Third-party files, with their licences beside them: three.js r128 (MIT), JetBrains Mono and Sora (SIL Open Font License 1.1).
+- Internal: tests 1020 -> 1020 (named parts in existing tests).
+
 ## [0.152.0] - 2026-12-27
 
 **Nimbus learns from its own price forecasts, and uses what it learned only once your own days have proved it.**
