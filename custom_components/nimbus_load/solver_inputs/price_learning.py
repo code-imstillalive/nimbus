@@ -8,8 +8,8 @@ Three steps, each hour, after the solve and off the dispatch path:
    on the forecast as it is and one on the corrected one, in dollars a day.
 3. **Use**, only when both are true: the household's switch is on
    (`switch.nimbus_solver_price_learning_live`), and the last 14 counted days
-   earned money on more days than they lost it. Should it stop earning, the
-   switch is turned off again and the household is told.
+   prove it (`price_whatif.verdict`). Then it stays in use until they stop
+   earning; the switch is turned off again and the household is told.
 
 Until then no plan reads it: the prices the solve gets are the prices it got
 before. Blocks, limits and settings are never touched, in use or not.
@@ -78,6 +78,7 @@ class _State:
         self.last_solve: datetime | None = None
         self.shift: tuple[np.ndarray, np.ndarray] | None = None
         self.using = False
+        self.in_use = False  # as saved, so a restart does not end it
         self.hour: int | None = None
         self.planned: dict[str, Any] | None = None
         self.worker: threading.Thread | None = None
@@ -127,6 +128,7 @@ def _load(state: _State) -> bool:
         state.days = [d for d in days if isinstance(d, dict)] if days else []
         state.sources = data.get("sources")
         state.stopped = data.get("stopped")
+        state.in_use = bool(data.get("in_use"))
         day = data.get("day")
         if isinstance(day, dict) and "arms" in day:
             day["gap"] = True  # Home Assistant was away: stand level again
@@ -142,6 +144,7 @@ def _save(state: _State) -> None:
         "days": state.days,
         "sources": state.sources,
         "stopped": state.stopped,
+        "in_use": state.in_use,
         "day": state.day,
     }
     spare = f"{_path()}.tmp"
@@ -210,7 +213,11 @@ def apply(
                     "date": local_now.date().isoformat(),
                     "was_used": "yes" if state.using else "no",
                 }
-            state.using = state.wanted and status == "proven" and lessons.ready()
+            # Proof to begin; then in use until it stops earning, not until a
+            # day makes the proof a little weaker.
+            enough = status == "proven" or (state.in_use and status == "unproven")
+            state.using = state.wanted and enough and lessons.ready()
+            state.in_use = state.using
             if state.using:
                 buy[:], sell[:] = fixed
             _show(state)

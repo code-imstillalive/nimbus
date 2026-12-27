@@ -510,8 +510,8 @@ dashboard rows say so:
 - **Learned prices**, on the Scorecard tab
   (`switch.nimbus_solver_price_learning_live`, off by default): the plan uses
   the price forecast with what your own forecasts have taught Nimbus put right.
-  It takes effect only after 14 of your own days have earned money with it, and
-  switches itself off if they stop. See [Price learning](entities.md#price-learning).
+  It takes effect only once 14 of your own days have proved it, and switches
+  itself off if they stop earning. See [Price learning](entities.md#price-learning).
 - **Blend drives plan (experimental)**, on the Solver tab
   (`switch.nimbus_solver_price_consolidation_live`): every price source,
   combined, prices the plan instead of your provider alone. The blend's own

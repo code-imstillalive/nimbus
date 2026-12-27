@@ -2898,7 +2898,7 @@ SETTINGS: dict[str, tuple[str, str]] = {
         "Measurement only.",
     ),
     "solver_price_learning_live": (
-        "Lets the plan use the prices Nimbus has learned to correct. Used only after 14 of your own days have earned money with them, and switched off again if they stop.",
+        "Lets the plan use the prices Nimbus has learned to correct. Used only once 14 of your own days have proved them, and switched off again if they stop earning.",
         "Off by default; on the Scorecard tab. Blocks, limits and settings are never touched.",
     ),
     "battery_learning_enabled": (

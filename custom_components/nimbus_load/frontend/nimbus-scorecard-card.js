@@ -96,6 +96,9 @@ class NimbusScorecardCard extends HTMLElement {
       case "proven": return p.using
         ? ["good", "In use", "Your plan uses the learned prices. They switch themselves off if they stop earning."]
         : ["good", "Proven here", on ? "Switched on. Your plan uses them from the next solve." : "They earned money on your own days. Switch them on when you like."];
+      case "unproven": return p.using
+        ? ["good", "In use", "Your plan uses the learned prices. They switch themselves off if they stop earning."]
+        : ["wait", "Not proven yet", `They earned money over the last 14 days, but not clearly enough: it takes twice as many good days as bad, and a gain without the two best.${on ? " Switched on, and waiting." : ""}`];
       case "no_gain": return ["bad", "Not worth it here", "They didn't earn money over the last 14 days, so your plan uses the forecast as it is."];
       default: return ["wait", "Starting", "Filled in after the next plan."];
     }

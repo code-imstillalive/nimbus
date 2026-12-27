@@ -1265,7 +1265,7 @@ CONF_SOLVER_PRICE_CONSOLIDATION_LIVE: Final = "solver_price_consolidation_live"
 DEFAULT_SOLVER_PRICE_CONSOLIDATION_LIVE: Final = False
 # Household, 27 Dec 2026: lets the plan use the prices Nimbus has learned to
 # correct (solver_inputs/price_learning.py). On, it waits until 14 of the
-# home's own days have earned money; it is turned off again if they stop.
+# home's own days have proved it; it is turned off again if they stop earning.
 CONF_SOLVER_PRICE_LEARNING_LIVE: Final = "solver_price_learning_live"
 DEFAULT_SOLVER_PRICE_LEARNING_LIVE: Final = False
 # nimbus #1797: two-stage stochastic dispatch (solar p10/p50/p90) in the main

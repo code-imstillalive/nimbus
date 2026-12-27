@@ -265,22 +265,30 @@ def closed(day: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def verdict(days: list[dict[str, Any]]) -> dict[str, Any]:
-    """What the last NIGHTS days say: `proven`, `no_gain` or `watching`."""
+    """What the last NIGHTS days say.
+
+    `proven`: they earned money, on at least twice as many days as they lost
+    it, and would have without the two best days. Days drawn at random with
+    nothing to gain pass that about 9 times in 100 (merely earning, on more
+    good days than bad: 33); a gain like the reference home's, 77.
+    `no_gain`: they earned nothing, or lost on more days, or on the last five
+    running. `unproven`: in between. `watching`: too few days to say.
+    """
     last = [d["saved"] for d in days[-NIGHTS:]]
     better = sum(s > DRAW for s in last)
     worse = sum(s < -DRAW for s in last)
     total = sum(last)
+    # A gain that rests on one or two days is said so, and proves nothing.
+    without_best = total - sum(sorted(last)[-2:]) if len(last) > 2 else None
+    lately_bad = all(s < -DRAW for s in last[-BAD_RUN:])
     if len(last) < NIGHTS:
         status = "watching"
-    elif total > 0 and better > worse:
+    elif total <= 0 or worse > better or lately_bad:
+        status = "no_gain"
+    elif better >= 2 * worse and without_best is not None and without_best > 0:
         status = "proven"
     else:
-        status = "no_gain"
-    tail = last[-BAD_RUN:]
-    if len(tail) == BAD_RUN and all(s < -DRAW for s in tail):
-        status = "no_gain" if len(last) >= NIGHTS else status
-    # A gain that rests on one or two days is said so.
-    without_best = total - sum(sorted(last)[-2:]) if len(last) > 2 else None
+        status = "unproven"
     return {
         "status": status,
         "days": len(last),

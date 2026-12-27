@@ -233,6 +233,9 @@ def test_a_forecast_counts_for_more_the_closer_it_gets(tmp_path, monkeypatch):
     assert judged([1.0] * 13) == "watching"
     assert judged([1.0] * 14) == "proven"
     assert judged([20.0] + [-0.5] * 7 + [0.0] * 6) == "no_gain"  # one lucky day
+    assert judged([9.0, 9.0] + [-0.1] * 2 + [0.0] * 10) == "unproven"  # or two
+    assert judged([0.5] * 7 + [-0.1] * 4 + [0.5] * 3) == "proven"
+    assert judged([0.5] * 7 + [-0.1] * 5 + [0.5] * 2) == "unproven"
     assert judged([-1.0] * 14 + [0.5] * 14) == "proven"  # only the last fourteen
     assert judged([3.0] * 9 + [-0.1] * 5) == "no_gain"  # five bad days running
 
@@ -323,11 +326,12 @@ def _learned_prices_are_used_only_once_proved(tmp_path, monkeypatch):
     solve(now + timedelta(minutes=10))
     assert learning.view()["days"] == 1
 
-    def with_days(saved: list[float]) -> None:
+    def with_days(saved: list[float], in_use: bool = False) -> None:
         data = json.loads(path.read_text(encoding="utf-8"))
         data["days"] = [
             {"date": f"2026-11-{i + 1:02d}", "saved": s} for i, s in enumerate(saved)
         ]
+        data["in_use"] = in_use
         path.write_text(json.dumps(data), encoding="utf-8")
         learning.reset()
 
@@ -339,6 +343,18 @@ def _learned_prices_are_used_only_once_proved(tmp_path, monkeypatch):
     cfg[learning.SWITCH] = False
     plain, used = solve(now + timedelta(minutes=30))
     assert plain == used and learning.view()["status"] == "proven"
+    # In use, a weaker proof doesn't end it, nor does a restart; before use, it
+    # isn't enough to begin.
+    weaker = [0.5] * 9 + [-0.1] * 5
+    weaker[-1] = 0.5
+    weaker[0] = -0.1
+    cfg[learning.SWITCH] = True
+    with_days(weaker)
+    solve(now + timedelta(minutes=32))
+    assert learning.view()["status"] == "unproven" and not learning.view()["using"]
+    with_days(weaker, in_use=True)
+    solve(now + timedelta(minutes=34))
+    assert learning.view()["using"]
     # It stops earning: unused at once, and the switch is asked off, once.
     cfg[learning.SWITCH] = True
     with_days([0.5] * 4 + [-0.5] * 10)
