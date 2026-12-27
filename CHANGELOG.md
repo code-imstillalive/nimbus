@@ -31,12 +31,13 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - Mark Purcell's review of price learning follows the release (household's decision, 27 Dec).
 - Internal: tests 1020 -> 1020 (named parts in existing tests).
 
-- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at b271cdf0** (the release PR's branch, installed untagged and restarted at about 13:15 AEST, 27 Dec; read through 13:16).
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at bc7f7692** (installed untagged and restarted at about 15:02 AEST, 27 Dec; read through 15:09).
   - 127 of the 131 Nimbus entities carrying a version read 0.152.0; the other four are the daily reports. Plan `optimal`, solve times as before, all 152 settings unchanged, no Nimbus ERROR line and no Nimbus repair. The recorded reference plans are identical to 0.151.0's.
+  - **The battery level taken away for five minutes** (the sensor set to unavailable): the plans held the last level, 100 %, for three minutes, then stopped; no plan ever had 0 % or a grid charge; the log named the sensor; planning was back within a minute of the reading. The missing price and the straight-after-a-restart case are covered by the tests.
   - **Price learning, every setting and the whole cycle,** with a borrowed memory on the same code earlier the same day: 20 days asked for, learning off and on, proved and in use, stopped earning and left, proved again and in use, with the notifications. The price of the current period stayed untouched, and its own memory survives a restart.
   - **Battery names:** "SoC Home battery", "SoC Test EV", and the same for planned power.
   - **Drawn in a browser with the test box's figures:** the battery chart in a light and a dark theme, the power flow card in a light one. All the Solver tab's fixed-height cards fit their boxes, and no tab but Solver, Scorecard and Help changed.
-  - A counted hour needs 20 minutes measured in each half, so an hour with a restart is not counted. The first whole hour is read on devhub before the tag is made; the tag waits for it.
+  - **The first whole hour of the what-if** (14:00 to 15:00): 16.8 kWh bought at about 2.8 c, $0.48 for both batteries, the same for both while it is still learning. An hour with a restart in it is not counted, as intended.
   - Not exercised on devhub: 14 real days, a price in `ct/kWh` on the Topology card (the card's own function is tested against the plan's for every spelling).
 - Consumer check: no entity id changes. Four new entities: `sensor.nimbus_price_learning`, `switch.nimbus_solver_price_learning_live` (off), `switch.nimbus_solver_price_learning_enabled` (on) and `number.nimbus_solver_price_learning_days` (14). Plans change only once the first switch is on and the home's own days have proved it. With more than one battery, the shown names of the per-battery SoC and planned power sensors change. For the new Scorecard tab use Help, *Check for updates*, *Add updated tabs beside mine*.
 
