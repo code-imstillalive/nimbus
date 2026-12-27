@@ -97,16 +97,27 @@ class NimbusConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]  # 
         await self.async_set_unique_id(DOMAIN)
         self._abort_if_unique_id_configured()
         try:
-            from . import device_contract_ha
+            from . import device_contract_ha, device_discovery
 
-            self._proposal, _regs = await device_contract_ha.async_propose(self.hass)
+            proposal, regs = await device_contract_ha.async_propose(self.hass)
+            self._proposal = device_discovery.ask_for_sensors(
+                proposal,
+                device_contract_ha.sensors_beside_meters(self.hass, proposal),
+                registry_ids=regs,
+            )
         except Exception:  # discovery must never stop an install
             _LOGGER.debug("Nimbus: discovery at install failed", exc_info=True)
             self._proposal = None
         if not _found_anything(self._proposal):
             return await self._async_create_hub(None)
+        # The grid and the house are always kept, so with nothing found for
+        # one there is nothing to show or untick.
         self._devices = sorted(
-            self._proposal.document["devices"],
+            (
+                d
+                for d in self._proposal.document["devices"]
+                if d.get("bindings") or d["id"] not in ("grid", "load_house")
+            ),
             key=lambda d: (_KIND_ORDER.get(str(d.get("kind")), 9), d["id"]),
         )
         return await self.async_step_device()
@@ -163,11 +174,17 @@ class NimbusConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]  # 
             index = self._questions[self._question_index]
             question = self._proposal.questions[index]
             device = next(
-                (d for d in self._devices if d["id"] == question.get("device")), {}
+                (
+                    d
+                    for d in self._proposal.document["devices"]
+                    if d["id"] == question.get("device")
+                ),
+                {},
             )
+            role = str(question.get("role") or question.get("fact") or "")
             placeholders = {
                 "name": str(device.get("name") or question.get("device")),
-                "role": str(question.get("role") or question.get("fact") or ""),
+                "role": _ROLE_WORDS.get(role, role.replace("_", " ")),
             }
             if question.get("code") == "fact_needed":
                 schema = vol.Schema(
@@ -202,7 +219,7 @@ class NimbusConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]  # 
                 if c.get("source")
             ] + [
                 selector.SelectOptionDict(
-                    value="skip", label="Leave as Nimbus proposed"
+                    value="skip", label="None of these: leave it for later"
                 )
             ]
             return self.async_show_form(
@@ -329,6 +346,13 @@ class NimbusConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]  # 
         sensors, forecast horizon, retrain hour, training window) that
         apply to every load, set once instead of re-entered per load."""
         return NimbusHubOptionsFlow(config_entry)
+
+
+#: A role in the words of a question, where its own name says too little.
+_ROLE_WORDS = {
+    "soc": "the battery's level (%)",
+    "power": "the power right now (W or kW)",
+}
 
 
 def _found_anything(proposal: Any) -> bool:

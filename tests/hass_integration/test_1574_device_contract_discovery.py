@@ -129,6 +129,86 @@ async def test_confirming_in_legacy_is_refused(hass: HomeAssistant, hass_storage
         for b in (d.get("bindings") or {}).values()
     )
 
+    # test_a_new_home_is_asked_for_the_sensors_beside_its_meters
+    # 27 Dec 2026, a brand-new install walked through: the Energy Dashboard names
+    # no battery level and no house power, and both sat in the inverter's own
+    # integration. Offered from there, never from a phone or a calculated sensor.
+    from homeassistant.helpers import entity_registry as er
+
+    registry = er.async_get(hass)
+    inverter = MockConfigEntry(domain="some_inverter")
+    inverter.add_to_hass(hass)
+    phone = MockConfigEntry(domain="mobile_app")
+    phone.add_to_hass(hass)
+
+    def sensor(owner, name, value, unit, device_class):
+        found = registry.async_get_or_create(
+            "sensor", owner.domain, name, config_entry=owner, original_name=name
+        )
+        hass.states.async_set(
+            found.entity_id,
+            value,
+            {"unit_of_measurement": unit, "device_class": device_class},
+        )
+        return found.entity_id
+
+    imported = sensor(inverter, "Real energy consumed", "9", "kWh", "energy")
+    level = sensor(inverter, "State of charge", "55", "%", "battery")
+    house_kw = sensor(inverter, "Power load consumed", "410", "W", "power")
+    sensor(inverter, "Power load", "-410", "W", "power")  # the other sign
+    sensor(inverter, "Power grid", "120", "W", "power")
+    sensor(phone, "Battery level", "80", "%", "battery")
+    prefs = {
+        "energy_sources": [
+            {"type": "grid", "stat_energy_from": imported},
+            {"type": "battery", "stat_energy_from": "sensor.out_kwh"},
+        ]
+    }
+    asked = {}
+    with (
+        _prefs(prefs),
+        patch("custom_components.nimbus_load.async_setup_entry", return_value=True),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "user"}
+        )
+        while result["type"] == FlowResultType.FORM:
+            answer = {}
+            if result["step_id"] == "device":
+                # The house has nothing found yet, so it is asked, not shown.
+                assert result["description_placeholders"]["name"] != "Whole house"
+                answer = {"keep": True}
+            elif result["step_id"] == "question":
+                field = result["data_schema"].schema["source"]
+                choices = [o["value"] for o in field.config["options"]]
+                asked[result["description_placeholders"]["name"]] = choices
+                answer = {"source": choices[0]}
+            result = await hass.config_entries.flow.async_configure(
+                result["flow_id"], answer
+            )
+    assert asked == {"Whole house": [house_kw, "skip"], "Battery": [level, "skip"]}
+    home = result["result"].data[config_flow.PENDING_DEVICE_DOCUMENT]
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_remove(result["result"].entry_id)
+    found = {
+        (d["id"], role): b["source"].get("entity_id")
+        for d in home["devices"]
+        for role, b in (d.get("bindings") or {}).items()
+    }
+    assert found["load_house", "power"] == house_kw
+    assert found["battery", "soc"] == level
+    # The house sensor becomes the Power Signal that forecasts it, once.
+    from custom_components.nimbus_load import _add_whole_house_signal
+
+    new = MockConfigEntry(domain=DOMAIN, title="Nimbus (new home)", data={})
+    new.add_to_hass(hass)
+    for _ in range(2):
+        _add_whole_house_signal(hass, new, home)
+    (signal,) = new.subentries.values()
+    assert signal.subentry_type == "power_signal"
+    assert signal.data["load_sensor"] == house_kw
+    assert await hass.config_entries.async_remove(new.entry_id)
+
     # test_a_new_install_adopts_its_site_in_shadow
     # The first setup commits that document as revision 1 in `shadow` (DC-008:
     # not `active` by default yet) and writes the settings it implies.
