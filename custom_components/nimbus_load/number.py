@@ -77,6 +77,7 @@ from .const import (
     CONF_SOLVER_BATTERY_MIN_SOC_PERCENT,
     CONF_SOLVER_BATTERY_NEED_CONTINGENCY_PERCENT,
     CONF_SOLVER_BATTERY_NEED_PREMIUM,
+    CONF_SOLVER_BATTERY_RESERVE_HOURLY_COST,
     CONF_SOLVER_BATTERY_RESERVE_PERCENT,
     CONF_SOLVER_BATTERY_RESERVE_RELEASE_PRICE,
     CONF_SOLVER_BATTERY_SELL_MARGIN,
@@ -142,6 +143,7 @@ from .const import (
     DEFAULT_SOLVER_BATTERY_CHARGE_EARLINESS_BUDGET_KW,
     DEFAULT_SOLVER_BATTERY_NEED_CONTINGENCY_PERCENT,
     DEFAULT_SOLVER_BATTERY_NEED_PREMIUM,
+    DEFAULT_SOLVER_BATTERY_RESERVE_HOURLY_COST,
     DEFAULT_SOLVER_BATTERY_RESERVE_PERCENT,
     DEFAULT_SOLVER_BATTERY_RESERVE_RELEASE_PRICE,
     DEFAULT_SOLVER_BATTERY_SELL_MARGIN,
@@ -336,7 +338,12 @@ class _CurrencyUnitMixin:
     @property
     def native_unit_of_measurement(self) -> str | None:
         unit = self._desc.unit
-        if unit not in (_CURRENCY_PER_KWH, _CURRENCY_PER_DAY, _CURRENCY):
+        if unit not in (
+            _CURRENCY_PER_KWH,
+            _CURRENCY_PER_KWH_HOUR,
+            _CURRENCY_PER_DAY,
+            _CURRENCY,
+        ):
             return unit
         hass = getattr(self, "hass", None)
         if hass is None:
@@ -346,6 +353,8 @@ class _CurrencyUnitMixin:
             return None
         if unit == _CURRENCY:
             return currency
+        if unit == _CURRENCY_PER_KWH_HOUR:
+            return f"{currency}/kWh/h"
         return f"{currency}/kWh" if unit == _CURRENCY_PER_KWH else f"{currency}/day"
 
 
@@ -355,6 +364,8 @@ class _CurrencyUnitMixin:
 #: issue #1293). Named to match sensor_flattened.py's own sentinels.
 _CURRENCY_PER_KWH = "__nimbus_currency_per_kwh__"
 _CURRENCY_PER_DAY = "__nimbus_currency_per_day__"
+# A cost for each kWh and each hour (the reserve's hourly cost).
+_CURRENCY_PER_KWH_HOUR = "__nimbus_currency_per_kwh_hour__"
 # A money amount, not a rate (the Mode Change Minimum Gain).
 _CURRENCY = "__nimbus_currency__"
 # A time of day, as an hour (5.5 = 05:30): no unit. "h"/"hour" read as a
@@ -436,6 +447,15 @@ _DESCRIPTIONS: tuple[_SolverNumberDescription, ...] = (
         20,
         0.01,
         _CURRENCY_PER_KWH,
+    ),
+    _SolverNumberDescription(
+        CONF_SOLVER_BATTERY_RESERVE_HOURLY_COST,
+        "Battery Reserve Hourly Cost",
+        DEFAULT_SOLVER_BATTERY_RESERVE_HOURLY_COST,
+        0,
+        5,
+        0.005,
+        _CURRENCY_PER_KWH_HOUR,
     ),
     # nimbus issue #2651: the overnight need (see const.py). Off at premium 0.
     _SolverNumberDescription(

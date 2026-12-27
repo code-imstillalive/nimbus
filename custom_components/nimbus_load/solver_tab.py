@@ -347,6 +347,7 @@ _RESERVE: _Card = (
     [
         ("solver_battery_reserve_percent", "Reserve"),
         ("solver_battery_reserve_release_price", "Release margin"),
+        ("solver_battery_reserve_hourly_cost", "Cost per hour under it"),
         ("solver_battery_reserve_start_hour", "Hold from"),
         ("solver_battery_reserve_end_hour", "Release at"),
         ("solver_export_floor_price", "Don't sell below"),

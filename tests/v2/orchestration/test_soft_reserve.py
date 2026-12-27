@@ -107,6 +107,33 @@ class TestReserveWindow(unittest.TestCase):
         sold = float(np.sum(plan.grid_export_kw[:6] * W_HOURS[:6]))
         self.assertGreater(sold, 5.0)
 
+        # test_the_hourly_cost_never_cuts_a_committed_block (Mark Purcell, 27
+        # Dec 2026): a block that needs energy from the reserve is delivered in
+        # full whatever an hour under the reserve costs.
+        n = 24
+        hourly = dataclasses.replace(
+            _battery(40.0, reserve=20.0), reserve_hourly_cost=0.05
+        )
+        block = np.zeros(n)
+        block[2:5] = 10.0  # 30 kWh of the 40, with a 1 kW house
+        sold = build_plan(
+            periods=PeriodGrid(np.ones(n), start=datetime(2026, 10, 11, tzinfo=UTC)),
+            grid=GridConfig(
+                import_price=np.where(np.arange(n) < 8, 0.40, 0.15),
+                export_price=np.full(n, 0.10),
+                import_limit_kw=30.0,
+                export_limit_kw=30.0,
+                fixed_export_kw=block,
+            ),
+            batteries=[hourly],
+            solar=SolarConfig(forecast_kw=np.zeros(n)),
+            loads=[LoadConfig(name="house", forecast_kw=np.ones(n))],
+        )
+        np.testing.assert_allclose(sold.grid_export_kw[2:5], 10.0, atol=1e-4)
+        level = sold.battery_soc_kwh
+        self.assertLess(level[4], 10.0)  # it did dip into the reserve
+        self.assertGreaterEqual(level[8:18].min(), 20.0 - 1e-6)  # back when cheap
+
         # test_an_empty_window_is_no_reserve
         a = _window_plan(_battery(20.0), np.full(W_N, 0.139), 0.228)
         b = _window_plan(

@@ -2398,6 +2398,7 @@ def assemble_and_solve_plan(
         reserve_release_price=_cfg_num(
             cfg, "solver_battery_reserve_release_price", 0.0
         ),
+        reserve_hourly_cost=_cfg_num(cfg, "solver_battery_reserve_hourly_cost", 0.0),
         reserve_period_indices=reserve_window_indices(
             grid_times,
             _cfg_num(cfg, "solver_battery_reserve_start_hour", 0.0),

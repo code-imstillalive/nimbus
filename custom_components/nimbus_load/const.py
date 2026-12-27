@@ -1666,6 +1666,12 @@ CONF_SOLVER_BATTERY_RESERVE_RELEASE_PRICE: Final = (
     "solver_battery_reserve_release_price"
 )
 DEFAULT_SOLVER_BATTERY_RESERVE_RELEASE_PRICE: Final = 0.0
+# Mark Purcell, 27 Dec 2026: what each kWh the battery is under its reserve
+# costs the plan for each hour it stays there, so a short dip for a price
+# spike is cheap and a long one isn't. Works with or without a release price,
+# and brings a battery that starts under the reserve back. 0 = off.
+CONF_SOLVER_BATTERY_RESERVE_HOURLY_COST: Final = "solver_battery_reserve_hourly_cost"
+DEFAULT_SOLVER_BATTERY_RESERVE_HOURLY_COST: Final = 0.0
 # nimbus issue #2651 (Mark Purcell): the overnight need. Through each night
 # the battery keeps the forecast house load until solar next covers the
 # house, plus `contingency` percent of capacity; selling below that costs
