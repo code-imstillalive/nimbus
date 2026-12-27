@@ -33,7 +33,6 @@ CAPACITY = {"code": "fact_needed", "device": "battery", "fact": "capacity"}
 def _flow(*questions) -> NimbusConfigFlow:
     flow = NimbusConfigFlow.__new__(NimbusConfigFlow)
     flow.hass = MagicMock()
-    flow._proposal = SimpleNamespace(questions=list(questions), document={})
     flow._questions = list(range(len(questions)))
     flow._question_index = 0
     flow._answers = {}
@@ -41,6 +40,9 @@ def _flow(*questions) -> NimbusConfigFlow:
         {"id": "battery", "name": "Home battery"},
         {"id": "site", "name": "Site"},
     ]
+    flow._proposal = SimpleNamespace(
+        questions=list(questions), document={"devices": flow._devices}
+    )
     flow.async_show_form = MagicMock(side_effect=lambda **kw: kw)
     flow.async_step_finish = AsyncMock(return_value="summary")
     return flow
@@ -51,7 +53,7 @@ def test_each_question_is_asked_in_turn_and_its_answer_kept():
     flow = _flow(SEVERAL, CAPACITY)
     form = asyncio.run(flow.async_step_question(None))
     assert form["step_id"] == "question"
-    assert form["description_placeholders"] == {"name": "Site", "role": "grid_power"}
+    assert form["description_placeholders"] == {"name": "Site", "role": "grid power"}
     choices = [
         o["value"]
         for o in form["data_schema"]
