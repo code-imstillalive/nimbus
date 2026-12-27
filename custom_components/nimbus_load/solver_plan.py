@@ -101,6 +101,7 @@ try:
     from . import solver_shared
     from .solver import elements, lp, network, pin_blockers, stochastic_dispatch
     from .solver_inputs import extra_batteries as extra_batteries_inputs
+    from .solver_inputs import price_learning
     from .solver_inputs.battery_soc import SocEnvelope, resolve_overnight_need
     from .solver_inputs.controllable_loads import build_controllable_loads
     from .solver_shared import (
@@ -121,6 +122,7 @@ except ImportError:  # pragma: no cover - standalone/cron path
     from solver_inputs import (  # type: ignore[no-redef]
         extra_batteries as extra_batteries_inputs,
     )
+    from solver_inputs import price_learning  # type: ignore[no-redef]
     from solver_inputs.battery_soc import (  # type: ignore[no-redef]
         SocEnvelope,
         resolve_overnight_need,
@@ -2845,6 +2847,14 @@ def assemble_and_solve_plan(
             compute_signals=False,
         ),
         deterministic_seconds=deterministic_seconds,
+    )
+    # Household, 27 Dec 2026: once an hour, off the dispatch path, what learned
+    # prices would have earned (price_learning.py).
+    price_learning.after_solve(
+        _local(now),
+        plan,
+        _build_kwargs(all_batteries, compute_offer_curve=False, compute_signals=False),
+        deterministic_seconds,
     )
     solver_shared._LOGGER.debug(
         "Nimbus #757 diag: plan.batteries immediately after build_plan() returns = %s (status=%r)",

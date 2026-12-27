@@ -95,6 +95,9 @@ _CARDS: tuple[_CardAsset, ...] = (
     # Household, 10 Dec 2026: Nimbus's own chart card, drawn with ECharts, in
     # place of apexcharts-card (HACS) on the Forecaster and Solver tabs.
     _CardAsset("nimbus-chart-card.js", "nimbus-chart-card"),
+    # Household, 27 Dec 2026: last night's plan against what happened, and
+    # what the learned prices are worth here, with their switch.
+    _CardAsset("nimbus-scorecard-card.js", "nimbus-scorecard-card"),
 )
 
 # Served beside the cards but not loaded at startup: the chart card loads

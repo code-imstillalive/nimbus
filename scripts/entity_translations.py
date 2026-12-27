@@ -39,6 +39,7 @@ PLATFORM_OF_FILE = {
     "weather.py": "weather",
     "sensor.py": "sensor",
     "sensor_flattened.py": "sensor",
+    "sensor_battery_soc.py": "sensor",
     "sensor_p5min.py": "sensor",
     "readiness_sensor.py": "sensor",
 }
@@ -121,6 +122,10 @@ def collect() -> tuple[dict[str, dict[str, str]], list[tuple[str, str, str]]]:
                         fname,
                     )
                 elif fn == "FlattenedAttrSpec":
+                    # One per battery, named at run time: those classes set
+                    # their own literal key and the battery's name (#2872).
+                    if isinstance(_arg(node, 99, "name"), ast.JoinedStr):
+                        continue
                     add(
                         platform,
                         _text(_arg(node, 99, "entity_id_suffix"), consts),

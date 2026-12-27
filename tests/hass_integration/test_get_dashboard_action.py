@@ -31,6 +31,7 @@ STANDARD = [
     "Power Flow",
     "Topology",
     "Control Panel",
+    "Scorecard",
     "Regret",
     "Help",
 ]

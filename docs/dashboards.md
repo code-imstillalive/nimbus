@@ -46,6 +46,7 @@ It holds eight tabs, in this order:
 | **Topology** | `custom:nimbus-topology-card` | the site diagram, discovered from your Nimbus config |
 | **Power Flow** | `custom:nimbus-flow-card` | a live animated flow through your inverters, strings and battery towers to the house and grid, the price being paid or earned now, whether the plan is being followed, the circuits drawing now, the Control Panel's forecast table beside it and today's totals |
 | **Control Panel** | `custom:nimbus-dispatch-card-v4` | the plan and live dispatch; battery and solar follow the Solver settings |
+| **Scorecard** | `custom:nimbus-scorecard-card` | last night's plan against what happened, and what the prices Nimbus has learned to correct are worth on your own days, with their settings |
 | **Regret** | `custom:nimbus-regret-card` ×3 | yesterday's dispatch and the two days before, each against the best possible plan |
 | **Help** | standard Home Assistant cards | setting Nimbus up and what every figure means (issue #1823) |
 
@@ -318,6 +319,24 @@ gold, battery green, grid blue).
 
 It has no settings: everything comes from Nimbus. Add it from the card
 picker ("Nimbus Power Flow") or use the standard **Power Flow** tab.
+
+## Nimbus Scorecard (`custom:nimbus-scorecard-card`) — "Scorecard"
+
+One look in the morning:
+
+- **Learned prices:** what they would have earned a day here (or earn, once in
+  use), on how many days they were better or worse, and how far the test is.
+  The four steps above it (collect, test, use, keep watch) go by themselves.
+- **Last night:** what the plan said the house, the sun, the grid and the
+  battery would do, and what they did.
+- **Settings:** Automatic, Days of proof and Price learning.
+- **Day by day:** the last 30 counted days.
+- **What it learned:** how much of a surprising price came true, by how far
+  ahead it was said, and which way your forecast leans.
+
+It works nothing out itself: it reads
+`sensor.nimbus_night_record` and `sensor.nimbus_price_learning`, explained in
+[entities](entities.md#price-learning).
 
 ## Nimbus Regret Card (`custom:nimbus-regret-card`) — "Regret"
 

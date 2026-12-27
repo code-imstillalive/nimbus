@@ -229,6 +229,25 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.152.0",
+        "27 Dec 2026",
+        (
+            (
+                "New tab, Scorecard: Nimbus learns from its own price forecasts "
+                "and shows what that is worth in your home."
+            ),
+            (
+                "Turn on Use Learned Prices there and the plan uses them by "
+                "itself once your own days have proved them, after about 18 "
+                "days. It leaves them when they stop earning."
+            ),
+            (
+                "A price in ct/kWh is right on the Topology card, the charts can "
+                "be read on a light theme, and each battery has its own name."
+            ),
+        ),
+    ),
+    (
         "0.151.0",
         "27 Dec 2026",
         (
@@ -2054,6 +2073,9 @@ _TABS = (
     "| **Control Panel** | Mode and kill switch, SoC gauge with the reason, risk "
     "sliders, the 96 h plan against actual, and economics. | Step 1; the actual "
     "line needs the battery power sensor (Configure → Forecaster settings). |\n"
+    "| **Scorecard** | Last night's plan against what happened, and what the "
+    "prices Nimbus has learned to correct are worth here, with their settings. | "
+    "Three days for the learning, 14 more for the proof. |\n"
     "| **Regret** | A scored day replayed: doing nothing, what happened, and "
     "perfect hindsight, with regret by hour. | Step 5. |\n"
     "| **Help** | This page. | Never. |"
@@ -2088,7 +2110,7 @@ FEATURES: tuple[tuple[str, str, str | tuple[str, ...] | None], ...] = (
             "really happened, prices ahead, each day's totals. *Plan status* "
             "should read `optimal`; anything else names its reason.\n\n"
             "**Reading the battery chart** (Plan, *Battery: plan against measured*). "
-            "kW, up is discharging. White: what the battery really did. Teal: "
+            "kW, up is discharging. White (dark on a light theme): what the battery really did. Teal: "
             "what each plan said to do at that moment (its first minute only); "
             "dashed teal: the plan ahead. Orange: the charge the plan is holding "
             "for the next P2P block, as % of the battery; high and never worked "
@@ -2893,6 +2915,18 @@ SETTINGS: dict[str, tuple[str, str]] = {
     "solver_nowcast_measurement_enabled": (
         "Records how the first forecast period tracks reality.",
         "Measurement only.",
+    ),
+    "solver_price_learning_live": (
+        "Automatic: the plan uses the prices Nimbus has learned to correct once your own days have proved them, leaves them when they earn nothing, and takes them up again when they are proved again.",
+        "Off by default; on the Scorecard tab. Blocks, limits and settings are never touched.",
+    ),
+    "solver_price_learning_enabled": (
+        "Collects your price forecasts and tests what correcting them is worth.",
+        "On by default. Off: nothing is learned or used, and what it knew is kept.",
+    ),
+    "solver_price_learning_days": (
+        "How many of your own days decide whether the learned prices are used.",
+        "10 to 30 days. More is surer, and takes longer.",
     ),
     "battery_learning_enabled": (
         "Learns what 1 % of the battery really gives, and shows it under Performance.",

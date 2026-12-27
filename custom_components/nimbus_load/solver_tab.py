@@ -639,8 +639,9 @@ _STOCHASTIC_NOW = {
         "| Solar day | Grid, 2 days | Battery at end |\n|:---|---:|---:|\n"
         "{% for k, label in [('p10', 'Low'), ('p50', 'Middle'), ('p90', 'High')] %}"
         "{% set v = c.get(k) %}"
-        "| {{ label }} | <font color=\"{{ '#ff5a5a' if v == hi else"
-        " ('#3ddc84' if v == lo else '#e8eaf0') }}\">{{ net(v) }}</font>"
+        "| {{ label }} | {% if v == hi or v == lo %}<font color=\"{{ '#ff5a5a' if"
+        " v == hi else '#3ddc84' }}\">{{ net(v) }}</font>{% else %}{{ net(v) }}"
+        "{% endif %}"
         " | {% if end.get(k) is not none %}{{ '%.0f' | format(end[k]) }} kWh"
         "{% else %}—{% endif %} |\n"
         "{% endfor %}"
@@ -1396,7 +1397,7 @@ def _chart() -> dict[str, Any]:
     ahead = {"extend_to": False, "show": {"in_header": False}}
     return _apex(
         "Battery: plan against measured",
-        "kW, up = discharging. White: measured. Teal: what each plan said "
+        "kW, up = discharging. White (dark on a light theme): measured. Teal: what each plan said "
         "to do at that moment (its first minute only); dashed: the plan "
         "ahead. Orange: the charge each plan held for later, before the next "
         "P2P block (% of battery); high and never worked off means the plan "
