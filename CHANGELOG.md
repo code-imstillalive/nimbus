@@ -8,6 +8,58 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.153.0] - 2026-12-27
+
+**Nimbus in two looks: Standard, and Lightstream, one full-screen page.**
+
+- **Lightstream (new).** Every tab of the standard dashboard in one dark, animated page, and one more: Matrix, the whole plan as a river of light. Help, *Lightstream* adds it as a dashboard of its own; no dashboard you have is changed. Adding it needs an admin.
+  - **The same Nimbus.** Both looks read and change the same entities, so a switch pressed in one shows in the other within a second. The *Standard* button opens the matching tab, and that device remembers the choice.
+  - **It fits the home it runs in:** batteries, cars, circuits and solar as Nimbus knows them, the home's own currency, and P2P only where it is used.
+  - **Nothing from the internet.** Its fonts and 3D library come with Nimbus; the whole page is 1.1 MB and is loaded only when it is opened.
+  - **A device too slow for it** opens Standard by itself after about 15 seconds and says why, unless someone there has pressed Lightstream.
+  - On a PC, Forecaster, Power Flow, Topology, Scorecard and Matrix size themselves to one screen where their text stays readable. It is always dark.
+- **Scorecard:** last night's battery drawn, with where the plan said it would end; what made the difference, cause by cause in kWh; and one peg for each day of proof.
+- **Solver tab:** a chart under *Tonight and last night* (each cause, night by night) and under *What your battery really gives*.
+- **Help:** the setup wizard, the settings and the glossary come first, and all but the latest three releases are folded away.
+- **Topology card:** a battery sensor without a reading shows a dash, not `NaN`.
+- Install shapes (#2394): Lightstream: every install, once someone adds it; nothing runs until it is open. The Scorecard, the charts and Help: every install. Seen on the test box, and in made-up homes in Germany (euro, one battery, no P2P) and without solar. Mark Purcell's, the reference household's and the testers' installs: unseen live.
+- Mark Purcell's review follows the release (household's decision, 27 Dec).
+- Third-party files, with their licences beside them: three.js r128 (MIT), JetBrains Mono and Sora (SIL Open Font License 1.1).
+- Internal: tests 1020 -> 1020 (named parts in existing tests).
+
+## [0.152.0] - 2026-12-27
+
+**Nimbus learns from its own price forecasts, and uses what it learned only once your own days have proved it.**
+
+- **A battery level or a price that can't be read is never taken as zero.** After a Home Assistant restart a tester's battery level was unavailable: Nimbus planned it as empty and charged it from the grid at full power. A missing buy price, where the price sensor has no forecast, was read as free power for the whole plan. Now the last good reading stands in for up to 3 minutes; past that, or straight after a restart, there is no plan, the log says which reading is missing, and the dispatch automation goes to its fallback (normally Self-Consume). Planning starts again by itself when the reading is back. A sensor that itself reports 0 is still believed.
+- **Scorecard (new tab).** Which of four steps price learning is on (learning, testing, proving, in use), what the learned prices are worth in this home, last night's plan against what happened, day by day, and what was learned, in words. Its settings are on the same card.
+- **How it works, by itself.** Every hour Nimbus keeps the price forecast the plan used and later compares it with the price that came: how far each forecast is worth believing by how far ahead it was said, and which way it leans at each time of day. It then plans two pretend batteries, one on the forecast as it is and one on the corrected one, and counts the difference in money against your real house, sun and prices.
+- **Three settings.**
+  - *Use Learned Prices* (`switch.nimbus_solver_price_learning_live`, **off**). On, the plan starts using the learned prices once they are proved, leaves them by itself when they stop earning, and takes them up again when they are proved again, with a notification each time.
+  - *Days of proof* (`number.nimbus_solver_price_learning_days`, 14, from 10 to 30).
+  - *Price Learning* (`switch.nimbus_solver_price_learning_enabled`, on). Off, nothing is learned, tested or used.
+- **What proof means.** Over the last 14 counted days the learned prices earned money, on at least twice as many days as they lost, and would have without the two best days. The first days only teach, so it takes about 18 days. The price of the next hour is never changed, and P2P blocks, limits and settings are never touched.
+- Measured by replaying 23 December days of one real house with P2P blocks: 57 c a day better, better on 15 days and worse on 5; two of those days made over half of it. The corrections were chosen on those same days, so a home's own days have to prove it again.
+- `sensor.nimbus_price_learning` (new) holds what the card shows. A failure is said there and on the card, and never reaches the plan. A machine that needs 20 seconds or more for a plan skips the test.
+- **Topology card: a price in `ct/kWh`** is shown as €0.07, not €7.32. The plan always had it right.
+- **Regret card:** "(Brisbane)" beside the date is gone.
+- **Readable on a light theme:** the near-white lines of the charts ("Measured", "Plan cost", "Main plan"), the "Now" line and the house's lines on the power flow card take the theme's text colour, in tabs added before as well.
+- **Homes with more than one battery: each is called by its own name** ("SoC Home battery", "SoC <its name>", and the same for its planned power). They were all "Battery" and "Power", or that in Home Assistant's language.
+- The last four were found by noosso in Germany ([#2872](https://github.com/code-imstillalive/nimbus/issues/2872)), with thanks.
+- Install shapes (#2394): the missing reading: every install; a car or second battery already had this protection. Price learning: every install, with no change to any plan until its switch is on and it is proved. The cents: installs with a price sensor in a hundredth of a currency. The colours: light themes. The names: installs with a car or another battery. Mark Purcell's and the testers' installs: unseen live.
+- Mark Purcell's review of price learning follows the release (household's decision, 27 Dec).
+- Internal: tests 1020 -> 1020 (named parts in existing tests).
+
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at bc7f7692** (installed untagged and restarted at about 15:02 AEST, 27 Dec; read through 15:09).
+  - 127 of the 131 Nimbus entities carrying a version read 0.152.0; the other four are the daily reports. Plan `optimal`, solve times as before, all 152 settings unchanged, no Nimbus ERROR line and no Nimbus repair. The recorded reference plans are identical to 0.151.0's.
+  - **The battery level taken away for five minutes** (the sensor set to unavailable): the plans held the last level, 100 %, for three minutes, then stopped; no plan ever had 0 % or a grid charge; the log named the sensor; planning was back within a minute of the reading. The missing price and the straight-after-a-restart case are covered by the tests.
+  - **Price learning, every setting and the whole cycle,** with a borrowed memory on the same code earlier the same day: 20 days asked for, learning off and on, proved and in use, stopped earning and left, proved again and in use, with the notifications. The price of the current period stayed untouched, and its own memory survives a restart.
+  - **Battery names:** "SoC Home battery", "SoC Test EV", and the same for planned power.
+  - **Drawn in a browser with the test box's figures:** the battery chart in a light and a dark theme, the power flow card in a light one. All the Solver tab's fixed-height cards fit their boxes, and no tab but Solver, Scorecard and Help changed.
+  - **The first whole hour of the what-if** (14:00 to 15:00): 16.8 kWh bought at about 2.8 c, $0.48 for both batteries, the same for both while it is still learning. An hour with a restart in it is not counted, as intended.
+  - Not exercised on devhub: 14 real days, a price in `ct/kWh` on the Topology card (the card's own function is tested against the plan's for every spelling).
+- Consumer check: no entity id changes. Four new entities: `sensor.nimbus_price_learning`, `switch.nimbus_solver_price_learning_live` (off), `switch.nimbus_solver_price_learning_enabled` (on) and `number.nimbus_solver_price_learning_days` (14). Plans change only once the first switch is on and the home's own days have proved it. With more than one battery, the shown names of the per-battery SoC and planned power sensors change. For the new Scorecard tab use Help, *Check for updates*, *Add updated tabs beside mine*.
+
 ## [0.151.0] - 2026-12-27
 
 **An air conditioner or a pump marked as part of the house is forecast right again, and a new home gets through setup.**

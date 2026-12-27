@@ -112,6 +112,7 @@ import json
 import logging
 import math
 import os
+import time
 import urllib.error
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -2525,6 +2526,51 @@ def finite_float(value: object) -> float:
     return number
 
 
+class MissingInput(RuntimeError):
+    """A reading no plan can be made without is missing (`needed_num`)."""
+
+
+#: How long the last good value of a needed reading stands in for a missing
+#: one: long enough for an integration that reloads, short enough that a
+#: battery at full power has moved little.
+NEEDED_HOLD_SECONDS = 180.0
+_LAST_GOOD_NEEDED: dict[str, tuple[float, float]] = {}
+
+
+def needed_num(
+    entity_id: str,
+    what: str,
+    read: Callable[[], float],
+    now: float | None = None,
+) -> float:
+    """A reading no plan can be made without: the home battery's level, the
+    buy price, the sell price. Never a stand-in zero.
+
+    A tester, 27 Dec 2026: after a Home Assistant restart his battery's level
+    was unavailable, it was planned as 0 % and the plan charged it from the
+    grid at full power. A missing buy price was the same fault: 0, so free
+    power for the whole plan. `read` gives the value, or NaN when there is
+    none. The last good one is held for `NEEDED_HOLD_SECONDS`; past that, or
+    when there never was one, `MissingInput` is raised and there is no plan,
+    so whatever follows the plan falls back to its safe mode by itself."""
+    now = time.monotonic() if now is None else now
+    value = read()
+    if math.isfinite(value):
+        _LAST_GOOD_NEEDED[entity_id] = (value, now)
+        return value
+    held = _LAST_GOOD_NEEDED.get(entity_id)
+    if held is not None and 0.0 <= now - held[1] <= NEEDED_HOLD_SECONDS:
+        _LOGGER.debug(
+            "Nimbus Solver: %s (%s) has no reading; holding %s from %.0f s ago",
+            what,
+            entity_id,
+            held[0],
+            now - held[1],
+        )
+        return held[0]
+    raise MissingInput(f"{what} ({entity_id}) has no reading")
+
+
 def safe_num(entity_id: str, fallback: float = 0.0, *, quiet: bool = False) -> float:
     """Read entity_id's current state as a float, degrading gracefully
     (WARN + fallback) instead of crashing the whole solve cycle when the
@@ -2549,14 +2595,9 @@ def safe_num(entity_id: str, fallback: float = 0.0, *, quiet: bool = False) -> f
     0.0 (the default fallback) matches this file's own established "no
     better default exists" convention for a portable/generic install
     with genuinely missing data (the P2P bonus fields, flat fee rate,
-    etc. all default the same way). Used for the three real, required
-    scalar-entity reads in main(): solver_import_price_sensor's and
-    solver_export_price_sensor's own scalar-fallback branch (only
-    reached when no forecast array exists at all), and
-    solver_battery_soc_sensor's live SoC read -- the latter is doubly
-    protected even on a 0.0 fallback: the existing initial_soc_kwh clamp
-    immediately below always has a strictly-positive floor to clamp
-    into now, thanks to resolve_min_soc_kwh() above.
+    etc. all default the same way). Never for a reading the plan can't do
+    without (the battery's level, the buy and sell price): a zero there is a
+    wrong plan, not a missing one, so those go through `needed_num()`.
     """
     try:
         return finite_float(ha_get(entity_id)["state"])

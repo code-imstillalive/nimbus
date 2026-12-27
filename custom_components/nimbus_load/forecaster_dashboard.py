@@ -105,6 +105,14 @@ STANDARD_VIEWS: tuple[dict[str, Any], ...] = (
         "path": "control-panel",
     },
     {
+        # Household, 27 Dec 2026: the morning's one look. What the plan said
+        # and what happened, and what learning from it is worth.
+        "key": "scorecard",
+        "card": "custom:nimbus-scorecard-card",
+        "title": "Scorecard",
+        "path": "scorecard",
+    },
+    {
         "key": "regret",
         "card": "custom:nimbus-regret-card",
         "title": "Regret",

@@ -170,6 +170,19 @@ function numOf(state) {
   return parseFloat(state.state);
 }
 
+// A price sensor's value in dollars (euro, ...) per kWh, by its own unit:
+// 7.32 ct/kWh is 0.0732 (nimbus #2872). The spellings are
+// price_intervals.MINOR_UNIT_SPELLINGS; anything else is taken as it stands.
+const TOPOLOGY_MINOR_UNITS = ["c", "\u00a2", "ct", "cts", "cent", "cents", "€ct", "ct€", "eurocent", "eurocents", "p", "pence", "\u00f8re", "\u00f6re", "ore", "rp", "rp.", "rappen", "gr", "grosz", "groszy"];
+function topologyPrice(state) {
+  const unit = String((state && state.attributes && state.attributes.unit_of_measurement) || "").trim().toLowerCase().replace(/ /g, "");
+  let scale = 1;
+  for (const [per, factor] of [["/kwh", 1], ["/mwh", 0.001]]) {
+    if (unit.endsWith(per)) scale = factor * (TOPOLOGY_MINOR_UNITS.includes(unit.slice(0, -per.length)) ? 0.01 : 1);
+  }
+  return numOf(state) * scale;
+}
+
 // Normalizes a power reading to watts before any magnitude/threshold
 // comparison -- entities on this system report power in either W or kW
 // depending on the sensor, and a raw-number threshold silently breaks
@@ -805,10 +818,13 @@ class TopologyCard extends HTMLElement {
     socEl.textContent = Number.isNaN(soc) ? "—" : `${soc.toFixed(0)}%`;
     group.appendChild(socEl);
 
+    // a sensor that is there but has no reading ("unavailable") is a dash too, not NaN
+    const whole = (e) => (e && Number.isFinite(numOf(e)) ? numOf(e).toFixed(0) : null);
+    const [soh, volts, temp] = [whole(sohState), whole(vState), whole(tState)];
     const stats = [
-      sohState ? `SOH ${numOf(sohState).toFixed(0)}%` : "SOH —",
-      vState ? `${numOf(vState).toFixed(0)}V` : "—V",
-      tState ? `${numOf(tState).toFixed(0)}°C` : "—°C",
+      soh === null ? "SOH —" : `SOH ${soh}%`,
+      `${volts === null ? "—" : volts}V`,
+      `${temp === null ? "—" : temp}°C`,
     ];
     const statEl = svgEl("text", { x, y: y + h / 2 - 6, "text-anchor": "middle", class: "node-value-sub", style: `fill:${COLORS.textDim}` });
     statEl.textContent = stats.join("  ·  ");
@@ -1462,8 +1478,8 @@ class TopologyCard extends HTMLElement {
     const gmY = busTop - 70;
     const meterState = this._entityState(cfg.switchboard.grid_meter);
     const meterVal = fmtValue(meterState);
-    const buyPrice = cfg.switchboard.import_price ? numOf(this._entityState(cfg.switchboard.import_price)) : NaN;
-    const sellPrice = cfg.switchboard.export_price ? numOf(this._entityState(cfg.switchboard.export_price)) : NaN;
+    const buyPrice = cfg.switchboard.import_price ? topologyPrice(this._entityState(cfg.switchboard.import_price)) : NaN;
+    const sellPrice = cfg.switchboard.export_price ? topologyPrice(this._entityState(cfg.switchboard.export_price)) : NaN;
     const impDaily = cfg.switchboard.import_energy_daily ? fmtValue(this._entityState(cfg.switchboard.import_energy_daily)) : null;
     const expDaily = cfg.switchboard.export_energy_daily ? fmtValue(this._entityState(cfg.switchboard.export_energy_daily)) : null;
     const gmSub = [];

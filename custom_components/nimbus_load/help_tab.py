@@ -229,6 +229,49 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.153.0",
+        "27 Dec 2026",
+        (
+            (
+                "Nimbus now has two looks: Standard, and Lightstream, one "
+                "full-screen page with every tab. Press Lightstream on this "
+                "tab to add it as its own dashboard; nothing of yours changes."
+            ),
+            (
+                "The Scorecard draws the night: how the battery went down, why "
+                "it ended there, and a peg for each day of proof."
+            ),
+            (
+                "The Solver tab has a chart under each of the two night cards. "
+                "Help starts with setup, settings and the glossary."
+            ),
+        ),
+    ),
+    (
+        "0.152.0",
+        "27 Dec 2026",
+        (
+            (
+                "A battery level or a price that can't be read is never taken as "
+                "zero: Nimbus makes no plan until it reads again, and your "
+                "inverter goes to its fallback."
+            ),
+            (
+                "New tab, Scorecard: Nimbus learns from its own price forecasts "
+                "and shows what that is worth in your home."
+            ),
+            (
+                "Turn on Use Learned Prices there and the plan uses them by "
+                "itself once your own days have proved them, after about 18 "
+                "days. It leaves them when they stop earning."
+            ),
+            (
+                "A price in ct/kWh is right on the Topology card, the charts can "
+                "be read on a light theme, and each battery has its own name."
+            ),
+        ),
+    ),
+    (
         "0.151.0",
         "27 Dec 2026",
         (
@@ -2016,8 +2059,11 @@ def whats_new_markdown() -> str:
         f"You are on **{{{{ state_attr('{_PLAN}', 'nimbus_version') }}}}**. "
         f'<a href="{RELEASES_URL}" target="_blank">Every release, in full</a>.\n\n'
         f"{{% for r in state_attr('{_STATUS}', 'whats_new') or [] %}}"
+        "{% if loop.index == 4 %}<details><summary><b>Earlier releases</b> "
+        "({{ loop.length - 3 }})</summary>\n\n{% endif %}"
         "**{{ r.version }}** · {{ r.date }}\n"
         "{% for i in r['items'] %}- {{ i }}\n{% endfor %}\n"
+        "{% if loop.last and loop.index > 3 %}</details>{% endif %}"
         "{% endfor %}"
     )
 
@@ -2054,6 +2100,9 @@ _TABS = (
     "| **Control Panel** | Mode and kill switch, SoC gauge with the reason, risk "
     "sliders, the 96 h plan against actual, and economics. | Step 1; the actual "
     "line needs the battery power sensor (Configure → Forecaster settings). |\n"
+    "| **Scorecard** | Last night's plan against what happened, and what the "
+    "prices Nimbus has learned to correct are worth here, with their settings. | "
+    "Three days for the learning, 14 more for the proof. |\n"
     "| **Regret** | A scored day replayed: doing nothing, what happened, and "
     "perfect hindsight, with regret by hour. | Step 5. |\n"
     "| **Help** | This page. | Never. |"
@@ -2088,7 +2137,7 @@ FEATURES: tuple[tuple[str, str, str | tuple[str, ...] | None], ...] = (
             "really happened, prices ahead, each day's totals. *Plan status* "
             "should read `optimal`; anything else names its reason.\n\n"
             "**Reading the battery chart** (Plan, *Battery: plan against measured*). "
-            "kW, up is discharging. White: what the battery really did. Teal: "
+            "kW, up is discharging. White (dark on a light theme): what the battery really did. Teal: "
             "what each plan said to do at that moment (its first minute only); "
             "dashed teal: the plan ahead. Orange: the charge the plan is holding "
             "for the next P2P block, as % of the battery; high and never worked "
@@ -2894,6 +2943,18 @@ SETTINGS: dict[str, tuple[str, str]] = {
         "Records how the first forecast period tracks reality.",
         "Measurement only.",
     ),
+    "solver_price_learning_live": (
+        "Automatic: the plan uses the prices Nimbus has learned to correct once your own days have proved them, leaves them when they earn nothing, and takes them up again when they are proved again.",
+        "Off by default; on the Scorecard tab. Blocks, limits and settings are never touched.",
+    ),
+    "solver_price_learning_enabled": (
+        "Collects your price forecasts and tests what correcting them is worth.",
+        "On by default. Off: nothing is learned or used, and what it knew is kept.",
+    ),
+    "solver_price_learning_days": (
+        "How many of your own days decide whether the learned prices are used.",
+        "10 to 30 days. More is surer, and takes longer.",
+    ),
     "battery_learning_enabled": (
         "Learns what 1 % of the battery really gives, and shows it under Performance.",
         "On by default. No plan uses it.",
@@ -3318,7 +3379,10 @@ def _banner(name: str, kind: str, line: str) -> dict[str, Any]:
 
 
 def template() -> list[dict[str, Any]]:
-    """The tab's sections with `@key` placeholders, before resolution."""
+    """The tab's sections with `@key` placeholders, before resolution.
+    What someone comes here for stands first: the wizard, the settings and
+    the glossary; the release list, longest and least needed, is last
+    (household, 27 Dec 2026: "somehow everyone needs to scroll down")."""
     return [
         _banner("Start here", "error", "Set Nimbus up so every tab works."),
         _full([_markdown(_START_HERE)]),
@@ -3327,14 +3391,6 @@ def template() -> list[dict[str, Any]]:
         _full([_markdown(_WHERE)]),
         _full([_markdown(_TRAPS)]),
         _full([_markdown(_REPORT)]),
-        _full([_markdown(whats_new_markdown())]),
-        _banner("Features", "success", "What each feature does, and how to use it."),
-        _full([_markdown(features_markdown())]),
-        _banner("Each tab", "info", "What every view shows, and what it needs."),
-        _full([_markdown(_TABS)]),
-        _banner("Settings", "warning", "Every figure and dial, with its formula."),
-        _full([_markdown(settings_markdown())]),
-        _full([_markdown(glossary_markdown())]),
         _banner("Setup wizard", "success", "Every screen, in the wizard's own words."),
         _full(
             [
@@ -3344,4 +3400,14 @@ def template() -> list[dict[str, Any]]:
                 for i in range(0, len(WIZARD_STEPS), 4)
             ]
         ),
+        _banner("Settings", "warning", "Every figure and dial, with its formula."),
+        _full([_markdown(settings_markdown())]),
+        _banner("Glossary", "warning", "What the words mean."),
+        _full([_markdown(glossary_markdown())]),
+        _banner("Each tab", "info", "What every view shows, and what it needs."),
+        _full([_markdown(_TABS)]),
+        _banner("Features", "success", "What each feature does, and how to use it."),
+        _full([_markdown(features_markdown())]),
+        _banner("What's new", "info", "The latest three releases; older ones fold."),
+        _full([_markdown(whats_new_markdown())]),
     ]
