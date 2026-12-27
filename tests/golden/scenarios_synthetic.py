@@ -121,3 +121,57 @@ for _name, _build, _cycles, _purpose in (
             cycles=_cycles,
         )
     )
+
+
+# Mark Purcell, nimbus-issues #46, 27 Dec 2026: a battery at its minimum, 0.3 kW
+# of sun forecast, 1 kW of house, power cheap only later. With the real sun at
+# 0.3 kW it is held; with 3 kW measured the current period is Self-Consume and
+# the spare sun goes into the battery, not to the grid.
+def _at_minimum(real_sun_kw: float) -> FakeHA:
+    config = {
+        **BASE_CONFIG,
+        "solver_battery_min_soc_percent": 10.0,
+        "solver_battery_max_soc_percent": 100.0,
+        "solver_solar_forecast_sensor": "sensor.fake_solar_fc",
+        "solver_solar_power_sensor": "sensor.fake_sun",
+    }
+
+    def series(unit, now, late):
+        times = [(h, m) for h in range(12, 24) for m in (0, 15, 30, 45)]
+        return {
+            "state": str(now),
+            "attributes": {
+                "unit_of_measurement": unit,
+                "forecast": [
+                    {
+                        "time": f"2026-09-06T{h:02d}:{m:02d}:00+10:00",
+                        "value": now if h < 16 else late,
+                    }
+                    for h, m in times
+                ],
+            },
+        }
+
+    states = base_states(config)
+    states["sensor.fake_soc"]["state"] = "10.0"
+    states["sensor.fake_solar_fc"] = series("kW", 0.3, 0.0)
+    states["sensor.fake_sun"] = {
+        "state": str(real_sun_kw),
+        "attributes": {"unit_of_measurement": "kW"},
+    }
+    states[LOAD] = series("kW", 1.0, 1.0)
+    states["sensor.fake_import_price"] = series("$/kWh", 0.60, 0.02)
+    states["sensor.fake_export_price"] = series("$/kWh", 0.05, 0.01)
+    return FakeHA(states=states)
+
+
+for _name, _sun in (("as_forecast", 0.3), ("far_more", 3.0)):
+    register(
+        Scenario(
+            name=f"native_at_minimum_sun_{_name}",
+            instant="2026-09-06T02:00:00+00:00",
+            build=lambda _sun=_sun: _at_minimum(_sun),
+            native=_plain_native,
+            purpose="nimbus-issues #46: held at the minimum, unless the sun is there",
+        )
+    )
