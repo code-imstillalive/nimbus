@@ -177,6 +177,7 @@ body.live .note{display:none}body.nop2p .cp2p{display:none}
 .today{grid-template-columns:repeat(3,minmax(0,1fr))}
 .pfr .today{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media (min-width:1101px){#power-flow .ft td,#power-flow .ft th{padding:3px 3px}#power-flow .ft{font-size:10px}#power-flow .ft th{letter-spacing:.06em}}
+@media (min-width:1101px) and (max-width:1520px){#power-flow .ft td,#power-flow .ft th{padding:3px 2px}#power-flow .ft{font-size:9.2px}#power-flow .ft th{letter-spacing:0}#power-flow .src{width:24px}}
 .pfc{position:absolute;inset:0;width:100%;height:100%;display:block}
 @media (max-width:560px){.today{grid-template-columns:repeat(2,minmax(0,1fr))}}
 /* today's totals as Matrix-card fields: tracked label, value beside it, no boxes */
@@ -309,10 +310,13 @@ const windowOf = (base) => { const a = timeOf('time.nimbus_solver_' + base + '_s
 const inWindow = (w) => { if (!w) return false; const n = hm(NOW); return w[0] < w[1] ? n >= w[0] && n < w[1] : n >= w[0] || n < w[1]; };
 const hm = (t) => { const d = new Date(t); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
 
+const SCORES = new Map(); let scoring = Promise.resolve();
 const hass = {
   get states() { return S; }, language: LANG, get locale() { return HOST ? HOST.hass.locale : { language: LANG }; }, get config() { return haConfig; }, themes: { darkMode: true },
   callService: (d, s, data, target, notify, answer) => {
-    if (HOST) return HOST.hass.callService(d, s, data, target, notify, answer).then(v => { urgent = true; return v; }, (e) => { toast('Not done: ' + ((e && e.message) || e)); throw e; });
+    // a question changes nothing on the page. One day's score is asked once, one day at a time, and kept until something is changed.
+    if (HOST && s === 'compute_quality_report') { const k = JSON.stringify(data); if (!SCORES.has(k)) { const p = scoring.then(() => HOST.hass.callService(d, s, data, target, notify, answer)); scoring = p.catch(() => {}); p.catch(() => SCORES.delete(k)); SCORES.set(k, p); } return SCORES.get(k); }
+    if (HOST) return HOST.hass.callService(d, s, data, target, notify, answer).then(v => { if (!answer) { SCORES.clear(); urgent = true; } return v; }, (e) => { toast('Not done: ' + ((e && e.message) || e)); throw e; });
     if (s === 'compute_quality_report') return snapJson('regret.json').then(x => { const v = (x || {})[String(data.start).slice(0, 10)]; if (!v) throw new Error('this day is not in the snapshot'); return { response: v }; });
      toast('Preview only: ' + d + '.' + s + ' was not sent'); return Promise.resolve(); },
   callApi: (...a) => HOST ? HOST.hass.callApi(...a) : Promise.resolve([]), callWS: (m) => HOST ? HOST.hass.callWS(m) : Promise.resolve({}),
@@ -628,9 +632,11 @@ function powerFlow(){
       else { const tw = R_.querySelector('.tw'); R_.style.alignSelf = L_.style.alignSelf = 'start'; tw.style.setProperty('max-height', '0px', 'important'); const base = R_.offsetHeight, room = Math.max(160, L_.offsetHeight - base); tw.style.setProperty('max-height', room + 'px', 'important'); tw.style.setProperty('overflow-y', 'auto', 'important'); tw.style.setProperty('overflow-x', 'hidden', 'important'); R_.style.alignSelf = L_.style.alignSelf = '';
         const last = tbody.lastElementChild; if (last && last.classList.contains('x') && !last.classList.contains('tot') && false) last.remove(); }
       const rows = tbody.querySelectorAll('tr:not(.tot)').length; if (sub) sub.textContent = (extra().length ? 'now onward' : 'now until midnight') + ' · ' + rows + ' periods'; } };
-  if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => requestAnimationFrame(fitTable)); else requestAnimationFrame(fitTable);
+  if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => requestAnimationFrame(fitTable));
   const host = $('pfStage'), ov = $('pfOv'), tip = $('pfTip');
-  const w = host.clientWidth, s = w / W, h = Math.round(H * s); host.style.height = h + 'px';
+  let w = host.clientWidth, s = w / W, h = Math.round(H * s); host.style.height = h + 'px';
+  { const L_ = root.querySelector('.pfl'); L_.style.alignSelf = 'start'; const over = innerWidth > 1000 ? L_.getBoundingClientRect().bottom + scrollY + (parseFloat(getComputedStyle(document.body).paddingBottom) || 0) + 2 - innerHeight : 0, k = (h - over) / h;
+    if (over > 0 && s * k >= .55) { w = Math.floor(w * k); s = w / W; h = Math.round(H * s); host.style.height = h + 'px'; host.style.width = w + 'px'; host.style.margin = '0 auto'; } L_.style.alignSelf = ''; }
   const nameOf = (id) => id === 'grid' ? 'Grid' : id === 'house' ? 'House' : /^inv/.test(id) ? (m.invs[+id.slice(3)] || {}).name : /^tow/.test(id) ? (m.site.towers[+id.slice(3)] || {}).title : /^str/.test(id) ? (m.site.strings[+id.slice(3)] || {}).label : /^ev/.test(id) ? (m.evs[+id.slice(2)] || {}).name : /^cir/.test(id) ? (m.circuits[+id.slice(3)] || {}).name : id;
   // Control Panel colours: solar gold, battery cyan, import red, export green, house white
   const flowCol = (fl) => fl.to === 'grid' ? LC.ok : ({ solar: LC.sun, battery: LC.pri, grid: LC.hot, ev: LC.pri2, house: LC.ink2 })[fl.colour] || LC.ink2;
@@ -753,6 +759,7 @@ function powerFlow(){
       if (m.grid < -0.05) fld(w / 2, 'center', bonus > 1 ? 'SELLING · P2P' : 'SELLING', bonus > 1 ? sell + bonus : sell, bonus > 1 ? LC.sun : LC.ok);
       else if (m.grid > 0.05) fld(w / 2, 'center', 'BUYING', (parseFloat(p0.import_price) || 0) * 100, LC.hot); }
   }
+  if (!document.fonts || document.fonts.status === 'loaded') fitTable();   // before the screen paints: no twitch at a refresh
   STAGES['power-flow'].push({ frame: draw });
   draw(0);
   let html = '';
@@ -799,7 +806,7 @@ function forecaster(){
   charts.forEach((c, k) => fcChart(c, SRS[k], t0, t1));
   // no page scrolling (household, 29 Nov): the charts give up whatever height the page overflows by, in proportion
   if (innerWidth > 760) { const over = document.documentElement.scrollHeight - innerHeight;
-    if (over > 0) { const tot = charts.reduce((a, c) => a + c.h, 0); charts.forEach((c, k) => { c.h = Math.max(200, Math.round(c.h - over * c.h / tot)); fcChart(c, SRS[k], t0, t1); }); } }
+    if (over > 0) { const tot = charts.reduce((a, c) => a + c.h, 0); charts.forEach((c, k) => { c.h = Math.max(170, Math.round(c.h - over * c.h / tot)); fcChart(c, SRS[k], t0, t1); }); } }
 }
 function hueHex(hh, sat, lit){ const a = sat * Math.min(lit, 1 - lit), fn = n => { const k = (n + hh / 30) % 12, c = lit - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); return Math.round(c * 255).toString(16).padStart(2, '0'); }; return '#' + fn(0) + fn(8) + fn(4); }
 function niceStep(x){ const p = Math.pow(10, Math.floor(Math.log10(x))), q = x / p; return (q < 1.5 ? 1 : q < 3 ? 2 : q < 7 ? 5 : 10) * p; }
@@ -1519,6 +1526,11 @@ function solarLab(){
 // Nimbus's own topology card draws its whole diagram for THIS install (everything it discovers from the Topology settings,
 // the Solver config and the load forecasts) -- nothing is dropped. The diagram is restyled in place in the Control Panel
 // palette and type, and brought to life like Power Flow: particle clouds round what is active, lights along live wires.
+// One screen, no scrolling, where it can be done (household, 27 Dec): a drawing gives up the height the page runs over by, down to `least`
+// of its natural size, where its text is still easy to read; past that the page scrolls. Phones always scroll.
+const pageOver = () => document.documentElement.scrollHeight - innerHeight;
+const fitDrawing = (box, least) => { if (innerWidth <= 1000 || !box) return; const w = box.offsetWidth, h = box.offsetHeight, over = pageOver(); if (over <= 0 || !h) return;
+  const k = (h - over - 2) / h; if (k >= least(w)) { box.style.width = Math.floor(w * k) + 'px'; box.style.margin = '0 auto'; } };
 function topology(){
   const root = $('topology'); dropStages('topology');
   root.innerHTML = '<article class="p c12"><div class="ph"><h2><span>01</span>Topology</h2><i>everything Nimbus found on this install, live</i></div><div class="pb">' +
@@ -1645,6 +1657,9 @@ function topology(){
   const wires = [];
   svg.querySelectorAll('line.flow-line').forEach(l => { l.classList.remove('flow-line'); l.setAttribute('stroke-opacity', '0'); const col = l.getAttribute('stroke') || LC.sun; wires.push({ el: l, col }); });
   svg.querySelectorAll('line').forEach(l => { const pg = l.parentNode && l.parentNode.querySelector(':scope > polygon'); if (pg) pg.remove(); });   // no arrows (household)
+  // the empty strip under the drawing goes, then it is made to fit the window; labels stay at 7 px or more
+  if (innerWidth > 1000) { svg.style.minWidth = '0'; const vb = svg.viewBox.baseVal, b = svg.getBBox(); if (b.height > 100 && b.y + b.height + 8 < vb.height) svg.setAttribute('viewBox', '0 0 ' + vb.width + ' ' + Math.ceil(b.y + b.height + 8));
+    fitDrawing($('topoIn'), (w) => 7 / 9.5 * vb.width / w); }
   const fx = $('topoFx'), x = fx.getContext('2d'), inner = $('topoIn');
   let sd = 29; const rnd = () => { sd = (sd * 16807) % 2147483647; return (sd - 1) / 2147483646; };
   // exactly Power Flow's web: same thread count, spread, crossing threads, weights, glow and small travelling lights
@@ -1835,7 +1850,7 @@ if (HOST && HOST.hasStandard) { const b = $('toStandard'); b.hidden = false; b.o
     if (t0 && t - t0 >= 5000) { bad = n / ((t - t0) / 1000) < 18 ? bad + 1 : 0; if (bad >= 2) return slow('Lightstream runs slowly on this device, so Nimbus opened Standard. Lightstream is still there if you want it.'); if (!bad) return; t0 = 0; n = 0; }
     requestAnimationFrame(go); }; setTimeout(() => requestAnimationFrame(go), 4000); })();
 let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { const v = location.hash.slice(1) || 'forecaster'; if (!views[v] || v === 'matrix') return; built = {}; if (HOST) return redraw(v); built[v] = true; views[v](); runLoop(v); }, 150); });
-$('foot').textContent = 'Nimbus’s own card code decides what each view shows and where each node sits; the matrix card sets the colour, type and light.';
+if (HOST) $('foot').hidden = true; else $('foot').textContent = 'Nimbus’s own card code decides what each view shows and where each node sits; the matrix card sets the colour, type and light.';
 show();
 // ---- an easter egg (household, 30 Nov): now and again a stick figure pops up from behind the top edge of a panel on the screen you are on,
 // does something quirky (peeks and wonders, waves hello, cheers, or tips its head at you), then ducks back down. Rare, brief, never under reduced motion.

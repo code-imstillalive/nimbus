@@ -2040,8 +2040,11 @@ def whats_new_markdown() -> str:
         f"You are on **{{{{ state_attr('{_PLAN}', 'nimbus_version') }}}}**. "
         f'<a href="{RELEASES_URL}" target="_blank">Every release, in full</a>.\n\n'
         f"{{% for r in state_attr('{_STATUS}', 'whats_new') or [] %}}"
+        "{% if loop.index == 4 %}<details><summary><b>Earlier releases</b> "
+        "({{ loop.length - 3 }})</summary>\n\n{% endif %}"
         "**{{ r.version }}** · {{ r.date }}\n"
         "{% for i in r['items'] %}- {{ i }}\n{% endfor %}\n"
+        "{% if loop.last and loop.index > 3 %}</details>{% endif %}"
         "{% endfor %}"
     )
 
@@ -3357,7 +3360,10 @@ def _banner(name: str, kind: str, line: str) -> dict[str, Any]:
 
 
 def template() -> list[dict[str, Any]]:
-    """The tab's sections with `@key` placeholders, before resolution."""
+    """The tab's sections with `@key` placeholders, before resolution.
+    What someone comes here for stands first: the wizard, the settings and
+    the glossary; the release list, longest and least needed, is last
+    (household, 27 Dec 2026: "somehow everyone needs to scroll down")."""
     return [
         _banner("Start here", "error", "Set Nimbus up so every tab works."),
         _full([_markdown(_START_HERE)]),
@@ -3366,14 +3372,6 @@ def template() -> list[dict[str, Any]]:
         _full([_markdown(_WHERE)]),
         _full([_markdown(_TRAPS)]),
         _full([_markdown(_REPORT)]),
-        _full([_markdown(whats_new_markdown())]),
-        _banner("Features", "success", "What each feature does, and how to use it."),
-        _full([_markdown(features_markdown())]),
-        _banner("Each tab", "info", "What every view shows, and what it needs."),
-        _full([_markdown(_TABS)]),
-        _banner("Settings", "warning", "Every figure and dial, with its formula."),
-        _full([_markdown(settings_markdown())]),
-        _full([_markdown(glossary_markdown())]),
         _banner("Setup wizard", "success", "Every screen, in the wizard's own words."),
         _full(
             [
@@ -3383,4 +3381,13 @@ def template() -> list[dict[str, Any]]:
                 for i in range(0, len(WIZARD_STEPS), 4)
             ]
         ),
+        _banner("Settings", "warning", "Every figure and dial, with its formula."),
+        _full([_markdown(settings_markdown())]),
+        _full([_markdown(glossary_markdown())]),
+        _banner("Each tab", "info", "What every view shows, and what it needs."),
+        _full([_markdown(_TABS)]),
+        _banner("Features", "success", "What each feature does, and how to use it."),
+        _full([_markdown(features_markdown())]),
+        _banner("What's new", "info", "The latest three releases; older ones fold."),
+        _full([_markdown(whats_new_markdown())]),
     ]
