@@ -18,8 +18,16 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **Setup: the Solver wizard's last page no longer stops a new home.** It asked for two forecasts a new home doesn't have yet, and closing it lost every answer. It says now what is missing and keeps the answers.
 - **The setup forms are in the home's own currency** (`EUR/kWh`, `£`, ...). The Help tab leaves out P2P and AEMO where the Solver tab does.
 - **A battery that starts under its minimum level** and has come back over it stays over it for the rest of the plan. It could be planned below it again within the first 24 hours.
-- Install shapes (#2394): the forecast: installs with a load marked part of another. The wizard: new installs. The forms and the Help tab: installs outside Australia. The minimum level: installs whose battery slips under it. Seen live on the test box, which has none of these; Mark Purcell's and the testers' installs: unseen live.
+- Install shapes (#2394): the forecast: installs with a load marked part of another. The wizard: new installs. The forms and the Help tab: installs outside Australia. The minimum level: installs whose battery slips under it. Seen live on the test box, which has a small load marked part of another and none of the rest; Mark Purcell's and the testers' installs: unseen live.
 - Internal: tests 1020 -> 1020 (named parts in existing tests).
+
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at f31b9bda** (the release PR's branch, installed untagged and restarted at about 10:55 AEST, 27 Dec; read through 11:00).
+  - 127 of the 131 Nimbus entities carrying a version read 0.151.0; the other four are the daily reports. Plan `optimal`, solve times as with 0.150.0, all 149 settings unchanged, no Nimbus ERROR line and no Nimbus repair. Every forecast came back after the restart.
+  - **A lights circuit marked part of another** reads "forecast with the house".
+  - Every tab but Help is the same as in 0.150.0, and all the Solver tab's fixed-height cards fit their boxes.
+  - The wizard and the forms in euro were walked through on a separate, brand-new Home Assistant set to Germany, before the release.
+  - Not exercised on devhub: an air conditioner marked part of another, a battery under its minimum. Covered by the tests, and the forecast by replaying one house.
+- Consumer check: no new setting and no entity id changes. House forecasts change where a load under 5 kW is marked part of another. Plans change only for a battery that starts under its minimum. The Help tab outside Australia is shorter; for the new one use Help, *Check for updates*, *Add updated tabs beside mine*.
 
 ## [0.150.0] - 2026-12-27
 
