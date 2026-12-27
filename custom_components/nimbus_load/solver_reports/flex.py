@@ -36,6 +36,10 @@ _PRICE_BAND_WIDTH = (
 
 
 try:
+    from .. import price_intervals
+except ImportError:  # pragma: no cover - standalone/cron path
+    import price_intervals  # type: ignore[no-redef]
+try:
     from .. import solver_shared
 except ImportError:  # pragma: no cover - standalone/cron path
     import solver_shared  # type: ignore[no-redef]
@@ -111,8 +115,11 @@ def _compute_flex_report_for_window(
             len(battery_hist),
         )
         return None
-    import_price_hist = sw.fetch_entity_history_range(
-        cfg["solver_import_price_sensor"], day_start, day_end
+    import_price_hist = price_intervals.history_in_dollars(
+        cfg["solver_import_price_sensor"],
+        sw.fetch_entity_history_range(
+            cfg["solver_import_price_sensor"], day_start, day_end
+        ),
     )
 
     solar_scale = sw._kw_scale_factor(solar_sensor)

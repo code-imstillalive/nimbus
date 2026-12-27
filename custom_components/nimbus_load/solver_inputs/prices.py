@@ -507,8 +507,9 @@ def build_price_arrays(
             if forecast_entity and actuals_entity:
                 entries = sw.ha_get(forecast_entity)["attributes"].get("forecast")
                 window_start = now - timedelta(minutes=30)
-                samples = sw.fetch_entity_history_range(
-                    actuals_entity, window_start, now
+                samples = price_intervals.history_in_dollars(
+                    actuals_entity,
+                    sw.fetch_entity_history_range(actuals_entity, window_start, now),
                 )
                 aemo_fc_check = sw.aemo_crosscheck.compare_forecast_to_actuals(
                     entries,
