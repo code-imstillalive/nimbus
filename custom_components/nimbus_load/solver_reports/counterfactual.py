@@ -29,9 +29,10 @@ except ImportError:  # pragma: no cover - standalone/cron path
 
 
 try:
-    from .. import price_intervals
+    from .. import price_intervals, report_helper
 except ImportError:  # pragma: no cover - standalone/cron path
     import price_intervals  # type: ignore[no-redef]
+    import report_helper  # type: ignore[no-redef]
 try:
     from .. import solver_shared
 except ImportError:  # pragma: no cover - standalone/cron path
@@ -310,7 +311,8 @@ def compute_nimbus_only_soc_counterfactual(cfg: dict, day: datetime) -> dict | N
             # exists to honestly answer "what would Nimbus-only SoC have
             # been," which stops being true if it used a different
             # degeneracy-smoothing behaviour than the real solve did.
-            plan = network.build_plan(
+            plan = report_helper.run(
+                network.build_plan,
                 periods=periods,
                 grid=grid,
                 batteries=[battery],
