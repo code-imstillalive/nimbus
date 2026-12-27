@@ -80,6 +80,10 @@ def test_every_solver_setting_starts_inside_its_own_range(monkeypatch):
     # test_a_corrupt_store_reads_as_empty_and_is_rewritten
     store = nm._SharedNumberStore(store=MemoryStore(broken=True))
     assert _run(store.async_read("k")) is None
+    # A write while it can't be read keeps every other saved setting.
+    store.store.data = {"other": {"value": 1.0, "written_at": 5.0}}
+    _run(store.async_write("k", 4.0))
+    assert store.store.data == {"other": {"value": 1.0, "written_at": 5.0}}
     store.store.broken = False
     _run(store.async_write("k", 4.0))
     assert store.store.data["k"]["value"] == 4.0
@@ -222,6 +226,30 @@ def test_every_solver_setting_starts_inside_its_own_range(monkeypatch):
     _run(n.async_set_native_value(desc.min_value))
     assert store.store.data[f"load1_{desc.key}"]["value"] == desc.min_value
     assert written == [desc.min_value]
+
+    # test_the_latest_edit_wins_and_a_blank_is_a_blank (26 Dec 2026): a later
+    # Configure save changed nothing, and a field left blank ran at a default (10
+    # starts a day, no hold) that nobody had set.
+    def come_back(form, restored):
+        sub.data = {} if form is None else {desc.key: form}
+        n = nm.NimbusControllableLoadNumber(entry, sub, desc, "0.94.485", store)
+        at = SimpleNamespace(last_updated=datetime.now(UTC))
+        n.async_get_last_number_data = lambda: _async(
+            SimpleNamespace(native_value=restored)
+        )
+        n.async_get_last_state = lambda: _async(at)
+        _run(n.async_added_to_hass())
+        return n._attr_native_value
+
+    form, live, other = desc.max_value, desc.min_value, desc.min_value + desc.step
+    assert come_back(form, live) == live  # a restart: the live edit stands
+    assert come_back(other, live) == other  # Configure saved since
+    assert come_back(other, other) == other
+    assert come_back(None, other) is None  # cleared in Configure
+    assert come_back(None, None) is None
+    # From before the form was recorded: what it ran at stays.
+    store.store.data = {}
+    assert come_back(None, live) == live
 
 
 # --- coming back after a restart ------------------------------------------------------

@@ -1818,6 +1818,70 @@ def apply_confirmation(
 _ALWAYS_KEPT = frozenset({_GRID_ID, _HOUSE_ID})
 
 
+def ask_for_sensors(
+    proposal: Proposal,
+    found: Mapping[str, Sequence[str]],
+    *,
+    registry_ids: Mapping[str, str] | None = None,
+) -> Proposal:
+    """`proposal` with a question for each essential reading it has no source
+    for, listing `found`: {"soc": [...], "load": [...]}, sensors of the same
+    integration as the Energy Dashboard's own meters.
+
+    27 Dec 2026, a brand-new install walked through: the Energy Dashboard names
+    no battery level and no house power, so a new owner was told "nothing bound
+    yet" while both sensors sat beside the meters it did name. They are offered,
+    never assumed: a name is a hint, the owner decides."""
+    regs = registry_ids or {}
+    questions = copy.deepcopy(proposal.questions)
+    asked = {(q.get("device"), q.get("role")) for q in questions}
+
+    def candidate(entity_id: str, direction: str | None) -> dict[str, Any]:
+        source = {"kind": "entity_state", "entity_id": entity_id}
+        if entity_id in regs:
+            source["registry_id"] = regs[entity_id]
+        out: dict[str, Any] = {
+            "source": entity_id,
+            "binding_source": source,
+            "evidence": [{"kind": "same_integration"}],
+        }
+        if direction:
+            out["normalization"] = {
+                "positive_direction": direction,
+                "native_positive_direction": direction,
+            }
+        return out
+
+    for kind, role, key, direction in (
+        ("load", "power", "load", "consumption"),
+        ("battery", "soc", "soc", None),
+    ):
+        offered = list(dict.fromkeys(found.get(key) or ()))
+        for device in proposal.document.get("devices") or ():
+            if (
+                not offered
+                or device.get("kind") != kind
+                or (kind == "load" and device.get("id") != _HOUSE_ID)
+                or role in (device.get("bindings") or {})
+                or (device.get("id"), role) in asked
+            ):
+                continue
+            questions.append(
+                {
+                    "code": Q_SEVERAL_SOURCES,
+                    "device": device["id"],
+                    "role": role,
+                    "candidates": [candidate(e, direction) for e in offered],
+                }
+            )
+    return Proposal(
+        document=proposal.document,
+        questions=questions,
+        findings=proposal.findings,
+        problems=proposal.problems,
+    )
+
+
 def answer_proposal(
     proposal: Proposal,
     keep: Collection[str],

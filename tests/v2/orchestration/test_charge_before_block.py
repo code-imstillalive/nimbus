@@ -48,3 +48,16 @@ def test_a_block_already_running_points_at_the_next_one():
     )
     assert out["charge_before_block_kwh"] == 10.0
     assert out["charge_before_block_pct"] is None
+
+    # test_pct_is_after_losses_and_never_above_full
+    # 95 % of a 100 kWh battery to fill at 92.6 % one way: 102.6 kWh bought,
+    # 95 % stored. A plan that cycles still reads no more than 100 %.
+    out = solver_shared.charge_before_block_summary(
+        _fixed(2, [1]), np.array([102.6, 0.0]), [1.0] * 2, _times(2), 100.0, 0.926
+    )
+    assert out["charge_before_block_kwh"] == 102.6
+    assert out["charge_before_block_pct"] == 95.0
+    out = solver_shared.charge_before_block_summary(
+        _fixed(2, [1]), np.array([150.0, 0.0]), [1.0] * 2, _times(2), 100.0, 0.926
+    )
+    assert out["charge_before_block_pct"] == 100.0

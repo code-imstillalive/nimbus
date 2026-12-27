@@ -90,6 +90,7 @@ something looks wrong.
 | … attribute `generated_at` | When this plan was made. A plan that stops updating must not be followed. |
 | … attribute `absorb_surplus` (`absorb_surplus_reason`) | True when there is spare solar the plan did not count on, and exporting it pays less than your *Don't sell below* price: put the inverter in self-consumption so the spare goes into the battery. See [Configuration reference](configuration-reference.md). |
 | … attribute `price_spike_active` | A price spike is on. Never delay acting on it. |
+| … attributes `reason_now_code`, `reason_now` | Why the plan does what it does now: a code and the same in words. The codes are `p2p_block`, `sell_now`, `charge_to_sell_later`, `charge_for_later_need`, `curtailing`, `solar_charge`, `solar_export`, `battery_covers_house`, `hold`, `grid_covers_house` and `idle`. Each row of the plan's `forecast` carries its own as `reason`. For reading and display; it doesn't change what the plan does. |
 | `sensor.nimbus_solver_current_dispatch_mode` | The mode the plan means for your site now: `self_consume` (the default: what your inverter does by itself), `hold` (the battery idle), `export` (the battery sells: it discharges beyond what the house needs) or `import` (the battery charges from the grid). Those two are the only modes that send the battery a forced command. Each row of the plan's `forecast` carries the same as `dispatch_mode`. |
 | `sensor.nimbus_solver_current_dispatch_hold` | True when the plan keeps the battery idle **while the grid supplies the house** (self-consumption would drain the battery instead). |
 | `sensor.nimbus_solver_current_dispatch_solar_charge` | True when the plan charges the battery **from solar alone** and sells nothing: self-consumption does what the plan wants, and on a duller morning than forecast it charges from the sun there is instead of the grid. Within 5 minutes of a solar charge, a hold that is short by at most 2 kW stays a solar charge, so the inverter doesn't switch modes every minute while solar is about equal to the load. |
@@ -192,8 +193,10 @@ inverter whose setpoint is AC battery power. Two other cases:
   export mode, a discharge that only covers the house sends 0 kW, and the
   meter shows a small import): set the blueprint's **Zero-export offset**, for
   example 0.25 kW. It is added only while the plan exports 0.5 kW or less;
-  above that, *Export bias* applies. Battery power mode and charging are not
-  changed.
+  above that, *Export bias* applies. With it set, a battery covering the
+  house (which the plan calls Self-Consume) stays in your sell-power mode at
+  the offset, for an inverter whose own self-consumption imports. Battery
+  power mode and charging are not changed.
 - **Your setpoint is battery (DC) side** and you see a little less export than
   planned (a 15 kW plan exporting about 14.7 kW): conversion losses, about 3 %
   each way. The export-target mode above avoids this; if your inverter has
@@ -324,6 +327,14 @@ property's main supply. It happened on one household's site: 30 kW battery
    `sensor.nimbus_battery_allowed_charge_kw` (the default). A charge is
    then never sent above what the live meter allows, and a load switching
    on is answered within seconds.
+
+   With a **Whole-house power sensor** set (a measured meter, not one worked
+   out from the grid and battery readings), the allowance is the limit less
+   that load, less any car charging outside it (a car on Automatic counts as
+   outside here), so it doesn't jump when the battery's own reading lags the
+   grid meter. The grid meter still cuts at once when import passes the
+   limit. Without one, the allowance moves only on grid and battery readings
+   taken within 2 s of each other. `worked_out_from` on the sensor says which.
 4. Also import **Nimbus site import guard**
    (`https://github.com/code-imstillalive/nimbus/blob/main/blueprints/automation/nimbus/site_import_guard.yaml`)
    and point it at the number entity that sets your battery's charge power.
@@ -436,8 +447,8 @@ buttons set it.
 | Preserve | your Hold actions (Self-Consume if you gave none) |
 | Self-Consume | your Self-Consume actions |
 
-A manual mode holds until you choose Automatic again, takes effect within a
-minute, and is never delayed by the minimum dwell. The arm switch still gates
+A manual mode holds until you choose Automatic again, takes effect as soon as
+the button is pressed, and is never delayed by the minimum dwell. The arm switch still gates
 everything: disarmed, nothing runs but the fallback.
 
 ## What the arm switch does, and why it is separate
@@ -464,6 +475,7 @@ What happens when something goes wrong, with the blueprint as shipped:
 |---|---|
 | you turn the arm switch **off** | runs your fallback once, then does nothing until you arm it again |
 | Nimbus stops publishing a plan (it is disabled, removed, or stuck) | sees the plan go stale after 10 minutes (*Stale plan after*) and runs the fallback |
+| …and that happens inside one of your P2P blocks, with *Keep a P2P block going on a stale plan* on (off by default) | keeps discharging at the block's rate (plus your *House load* in Battery power mode, plus the export bias) until the plan is back, the block ends or the battery reaches the Solver's reserve; then the fallback |
 | you save a Nimbus setting (Nimbus reloads, and its plan is unavailable for a few seconds) | keeps the last command for up to 2 minutes (*Ride through a Nimbus reload*); if the plan is still missing after that, runs the fallback |
 | the plan is `unknown`, `unavailable` or not a number for longer than that | runs the fallback, never a power command |
 | the plan did not solve properly (`status` is not `optimal`) | runs the fallback |
@@ -528,16 +540,17 @@ Assistant starts, and when the arm switch changes.
    Never delayed: a price spike, a switch straight between Charge and Discharge
    of *Reversal* kW (5) or more, or the fallback. The power setpoint within
    the current mode still follows the plan every cycle.
-   Nimbus damps flips on its own side too. Its *Direction Change Margin*
-   (`number.nimbus_solver_period0_hysteresis`, 1 cent by default) keeps the
-   plan's first period in its mode (self-consume, hold, export or import)
-   unless switching saves more than that. Two plans in the same mode are
-   never a switch: the battery moving between covering the house and
-   charging from the sun is all Self-Consume. A held charge that would buy from the grid is cut to
-   what the solar surplus carries rather than dropped, so a sunny midday
-   holds a steady charge instead of flipping between charge and idle every
-   few minutes (0.94.492). The plan's `period0_hysteresis` attribute says what
-   it did on each solve (`same_mode`, `kept`, `kept_from_surplus`, `switched`, ...).
+   Nimbus damps flips on its own side too, in the plan. Its *Mode Change
+   Minimum Gain* (`number.nimbus_solver_period0_hysteresis`, 1 cent by
+   default) is what leaving Self-Consume or Hold for Hold, a grid charge or a
+   sale must earn, over as long as the new mode would last (up to 15
+   minutes). A change that earns it is made at once; one that does not is
+   not made. Going back to Self-Consume, and ending a grid charge or a sale,
+   are never held back. Two plans in the same mode are never a change: the
+   battery moving between covering the house and charging from the sun is
+   all Self-Consume. The plan's `period0_hysteresis` attribute says what it
+   did on each solve (`same_mode`, `kept`, `switched`, `self_consume`,
+   `left_forced`, ...) and `period0_hysteresis_delta` what the change earns.
    **Why the dwell is in the follower at all.** The rule for a follower is that
    it only turns the plan into what the device accepts and protects hardware
    limits the plan cannot see; it does not add logic to change the outcome. The
@@ -574,7 +587,7 @@ warning rather than dropped silently.
 | **The mode helper says `FALLBACK`** | The plan was refused: the trace says why (stale, failed or not a number). Nimbus's own log (Settings → System → Logs, filter "Nimbus") usually names the cause. |
 | **The battery doesn't reach the planned power** | Your *Maximum battery power* setting, your inverter's own limits, and your *Set charge/discharge power* action's units (W or kW). |
 | **It charged from the grid on a dull morning** | Set the blueprint's *Nimbus solar-charge signal* input (step 4): a charge the plan takes from solar then runs as Self-Consume. |
-| **It switches mode often** | The plan's `period0_hysteresis` attribute shows what Nimbus did each solve. A mode switch within 3 minutes of the last one is held back by the dwell. If it still switches more than you'd like, raise *Minimum dwell*. |
+| **It switches mode often** | The plan's `period0_hysteresis` attribute shows what Nimbus did each solve, and `period0_hysteresis_delta` what each change earns. Raise *Mode Change Minimum Gain* to ask more of a change. In the follower, a mode switch within the *Minimum dwell* of the last one is held back; raise it only if you accept the delay. |
 | **Something else is also controlling the battery** | Disable any other battery automation while Nimbus is armed (see below). |
 
 If you're unsure, turn the arm switch off. That is always safe.

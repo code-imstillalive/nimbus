@@ -104,16 +104,18 @@ def _solver_writer():
     return solver_writer
 
 
-def _participants_charging_now_kw() -> float:
-    """What battery participants are charging now, kW (a car charging inside
-    the whole-house meter); imported late, like `_solver_writer()`."""
+def _participants_charging_now_kw(meter_kw: float | None = None) -> float:
+    """What battery participants charging inside the whole-house meter are
+    charging now, kW (nimbus-issues #38: `meter_kw` is that meter's reading,
+    for the participants on Automatic); imported late, like
+    `_solver_writer()`."""
     try:
         from .extra_batteries import participants_charging_now_kw
     except ImportError:  # pragma: no cover - standalone/cron path
         from solver_inputs.extra_batteries import (  # type: ignore[no-redef]
             participants_charging_now_kw,
         )
-    return participants_charging_now_kw()
+    return participants_charging_now_kw(meter_kw)
 
 
 @dataclass(frozen=True)
@@ -563,7 +565,12 @@ def build_load_arrays(cfg, grid_times, n_periods, now) -> LoadArrays:
             # is also planned as a battery participant; take its live
             # charging off so it is counted once (extra_batteries.
             # participants_charging_now_kw). live_load_kw stays the meter.
-            load_kw[0] = max(0.0, live_load_kw - _participants_charging_now_kw())
+            # nimbus-issues #38: only the participants whose charging is in
+            # this meter (their own setting; on Automatic, a charge that fits
+            # in the meter's reading), so a DC charger's car is not taken off.
+            load_kw[0] = max(
+                0.0, live_load_kw - _participants_charging_now_kw(live_load_kw)
+            )
             load_lower_kw[0] = load_kw[0]
             load_upper_kw[0] = load_kw[0]
         except (ValueError, KeyError, TypeError):

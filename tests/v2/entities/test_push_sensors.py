@@ -101,7 +101,7 @@ def clock(monkeypatch):
     return c
 
 
-def _make(name, *, last_state=None):
+def _make(name, *, last_state=None, saved=None):
     cls = getattr(sm, name)
     sensor = cls(ENTRY, "0.94.485")
     writes = []
@@ -111,7 +111,11 @@ def _make(name, *, last_state=None):
     async def last():
         return last_state
 
+    async def last_extra():
+        return saved
+
     sensor.async_get_last_state = last
+    sensor.async_get_last_extra_data = last_extra
     return sensor, writes
 
 
@@ -276,6 +280,29 @@ def test_a_pushed_plan_is_published_and_goes_stale_after_five_minutes(
                 sensor, _ = _make("NimbusSolverQualityReportSensor", last_state=state)
                 asyncio.run(sensor.async_added_to_hass())
                 assert sensor.native_value is None and sensor._attrs == {}
+
+    # test_a_daily_report_survives_a_restart_while_it_is_unavailable (#2891):
+    # the lapsed state is empty, so the report is saved beside it. A plan is not.
+    report = {"latest_date": "2026-12-26", "epr": 0.9}
+    lost = SimpleNamespace(state="unavailable", attributes={})
+    for name, (_id, _unit, daily, _group) in PUSH.items():
+        with monkeypatch.context() as mp:
+            c = Clock()
+            mp.setattr(sm, "time", ModuleTime(c))
+            mp.setattr(sm, "async_track_time_interval", lambda *a: lambda: None)
+            before, _ = _make(name)
+            before.update_from_solver(90.0, report)
+            assert before.extra_restore_state_data is None  # its state is saved
+            c.now += 10 * 60  # one plan late
+            assert before.available is (daily or name == "NimbusFlexTelemetrySensor")
+            c.now += 60
+            saved = before.extra_restore_state_data
+            assert (saved is not None) is daily
+            after, _ = _make(name, last_state=lost, saved=saved)
+            asyncio.run(after.async_added_to_hass())
+            assert (after.native_value, after._attrs) == (
+                (90.0, report) if daily else (None, {})
+            )
 
     # test_a_failing_restore_never_blocks_setup
     with monkeypatch.context() as mp:

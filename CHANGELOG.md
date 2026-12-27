@@ -8,6 +8,473 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.153.0] - 2026-12-27
+
+**Nimbus in two looks: Standard, and Lightstream, one full-screen page.**
+
+- **Lightstream (new).** Every tab of the standard dashboard in one dark, animated page, and one more: Matrix, the whole plan as a river of light. Help, *Lightstream* adds it as a dashboard of its own; no dashboard you have is changed. Adding it needs an admin.
+  - **The same Nimbus.** Both looks read and change the same entities, so a switch pressed in one shows in the other within a second. The *Standard* button opens the matching tab, and that device remembers the choice.
+  - **It fits the home it runs in:** batteries, cars, circuits and solar as Nimbus knows them, the home's own currency, and P2P only where it is used.
+  - **Nothing from the internet.** Its fonts and 3D library come with Nimbus; the whole page is 1.1 MB and is loaded only when it is opened.
+  - **A device too slow for it** opens Standard by itself after about 15 seconds and says why, unless someone there has pressed Lightstream.
+  - On a PC, Forecaster, Power Flow, Topology, Scorecard and Matrix size themselves to one screen where their text stays readable. It is always dark.
+- **Scorecard:** last night's battery drawn, with where the plan said it would end; what made the difference, cause by cause in kWh; and one peg for each day of proof.
+- **Solver tab:** a chart under *Tonight and last night* (each cause, night by night) and under *What your battery really gives*.
+- **Help:** the setup wizard, the settings and the glossary come first, and all but the latest three releases are folded away.
+- **Topology card:** a battery sensor without a reading shows a dash, not `NaN`.
+- Install shapes (#2394): Lightstream: every install, once someone adds it; nothing runs until it is open. The Scorecard, the charts and Help: every install. Seen on the test box, and in made-up homes in Germany (euro, one battery, no P2P) and without solar. Mark Purcell's, the reference household's and the testers' installs: unseen live.
+- Mark Purcell's review follows the release (household's decision, 27 Dec).
+- Third-party files, with their licences beside them: three.js r128 (MIT), JetBrains Mono and Sora (SIL Open Font License 1.1).
+- Internal: tests 1020 -> 1020 (named parts in existing tests).
+
+## [0.152.0] - 2026-12-27
+
+**Nimbus learns from its own price forecasts, and uses what it learned only once your own days have proved it.**
+
+- **A battery level or a price that can't be read is never taken as zero.** After a Home Assistant restart a tester's battery level was unavailable: Nimbus planned it as empty and charged it from the grid at full power. A missing buy price, where the price sensor has no forecast, was read as free power for the whole plan. Now the last good reading stands in for up to 3 minutes; past that, or straight after a restart, there is no plan, the log says which reading is missing, and the dispatch automation goes to its fallback (normally Self-Consume). Planning starts again by itself when the reading is back. A sensor that itself reports 0 is still believed.
+- **Scorecard (new tab).** Which of four steps price learning is on (learning, testing, proving, in use), what the learned prices are worth in this home, last night's plan against what happened, day by day, and what was learned, in words. Its settings are on the same card.
+- **How it works, by itself.** Every hour Nimbus keeps the price forecast the plan used and later compares it with the price that came: how far each forecast is worth believing by how far ahead it was said, and which way it leans at each time of day. It then plans two pretend batteries, one on the forecast as it is and one on the corrected one, and counts the difference in money against your real house, sun and prices.
+- **Three settings.**
+  - *Use Learned Prices* (`switch.nimbus_solver_price_learning_live`, **off**). On, the plan starts using the learned prices once they are proved, leaves them by itself when they stop earning, and takes them up again when they are proved again, with a notification each time.
+  - *Days of proof* (`number.nimbus_solver_price_learning_days`, 14, from 10 to 30).
+  - *Price Learning* (`switch.nimbus_solver_price_learning_enabled`, on). Off, nothing is learned, tested or used.
+- **What proof means.** Over the last 14 counted days the learned prices earned money, on at least twice as many days as they lost, and would have without the two best days. The first days only teach, so it takes about 18 days. The price of the next hour is never changed, and P2P blocks, limits and settings are never touched.
+- Measured by replaying 23 December days of one real house with P2P blocks: 57 c a day better, better on 15 days and worse on 5; two of those days made over half of it. The corrections were chosen on those same days, so a home's own days have to prove it again.
+- `sensor.nimbus_price_learning` (new) holds what the card shows. A failure is said there and on the card, and never reaches the plan. A machine that needs 20 seconds or more for a plan skips the test.
+- **Topology card: a price in `ct/kWh`** is shown as €0.07, not €7.32. The plan always had it right.
+- **Regret card:** "(Brisbane)" beside the date is gone.
+- **Readable on a light theme:** the near-white lines of the charts ("Measured", "Plan cost", "Main plan"), the "Now" line and the house's lines on the power flow card take the theme's text colour, in tabs added before as well.
+- **Homes with more than one battery: each is called by its own name** ("SoC Home battery", "SoC <its name>", and the same for its planned power). They were all "Battery" and "Power", or that in Home Assistant's language.
+- The last four were found by noosso in Germany ([#2872](https://github.com/code-imstillalive/nimbus/issues/2872)), with thanks.
+- Install shapes (#2394): the missing reading: every install; a car or second battery already had this protection. Price learning: every install, with no change to any plan until its switch is on and it is proved. The cents: installs with a price sensor in a hundredth of a currency. The colours: light themes. The names: installs with a car or another battery. Mark Purcell's and the testers' installs: unseen live.
+- Mark Purcell's review of price learning follows the release (household's decision, 27 Dec).
+- Internal: tests 1020 -> 1020 (named parts in existing tests).
+
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at bc7f7692** (installed untagged and restarted at about 15:02 AEST, 27 Dec; read through 15:09).
+  - 127 of the 131 Nimbus entities carrying a version read 0.152.0; the other four are the daily reports. Plan `optimal`, solve times as before, all 152 settings unchanged, no Nimbus ERROR line and no Nimbus repair. The recorded reference plans are identical to 0.151.0's.
+  - **The battery level taken away for five minutes** (the sensor set to unavailable): the plans held the last level, 100 %, for three minutes, then stopped; no plan ever had 0 % or a grid charge; the log named the sensor; planning was back within a minute of the reading. The missing price and the straight-after-a-restart case are covered by the tests.
+  - **Price learning, every setting and the whole cycle,** with a borrowed memory on the same code earlier the same day: 20 days asked for, learning off and on, proved and in use, stopped earning and left, proved again and in use, with the notifications. The price of the current period stayed untouched, and its own memory survives a restart.
+  - **Battery names:** "SoC Home battery", "SoC Test EV", and the same for planned power.
+  - **Drawn in a browser with the test box's figures:** the battery chart in a light and a dark theme, the power flow card in a light one. All the Solver tab's fixed-height cards fit their boxes, and no tab but Solver, Scorecard and Help changed.
+  - **The first whole hour of the what-if** (14:00 to 15:00): 16.8 kWh bought at about 2.8 c, $0.48 for both batteries, the same for both while it is still learning. An hour with a restart in it is not counted, as intended.
+  - Not exercised on devhub: 14 real days, a price in `ct/kWh` on the Topology card (the card's own function is tested against the plan's for every spelling).
+- Consumer check: no entity id changes. Four new entities: `sensor.nimbus_price_learning`, `switch.nimbus_solver_price_learning_live` (off), `switch.nimbus_solver_price_learning_enabled` (on) and `number.nimbus_solver_price_learning_days` (14). Plans change only once the first switch is on and the home's own days have proved it. With more than one battery, the shown names of the per-battery SoC and planned power sensors change. For the new Scorecard tab use Help, *Check for updates*, *Add updated tabs beside mine*.
+
+## [0.151.0] - 2026-12-27
+
+**An air conditioner or a pump marked as part of the house is forecast right again, and a new home gets through setup.**
+
+- **A load marked "Part of another circuit" is forecast with the house, unless it is a big burst such as a car.** 0.150.0 took every marked load out and put it back at full power in its usual hours and at its average in all others. It forecast too much, and an air conditioner no longer followed the weather (found by Mark Purcell). Now only a load that usually runs at 5 kW or more is forecast on its own.
+  - Made-up loads, error over the next 24 hours, 0.150.0 and now: 1.8 kW at changing hours, up to +2.5 kWh and -0.1 to -1.0; an air conditioner on the hottest third of days -15.6 and -2.3, on the coolest +24.0 and +1.3.
+  - A small car charger (3.6 kW) marked this way, not set up as a car, is 1.4 % worse than before.
+- **Setup: the Solver wizard's last page no longer stops a new home.** It asked for two forecasts a new home doesn't have yet, and closing it lost every answer. It says now what is missing and keeps the answers.
+- **The setup forms are in the home's own currency** (`EUR/kWh`, `£`, ...). The Help tab leaves out P2P and AEMO where the Solver tab does.
+- **A battery that starts under its minimum level** and has come back over it stays over it for the rest of the plan. It could be planned below it again within the first 24 hours.
+- Install shapes (#2394): the forecast: installs with a load marked part of another. The wizard: new installs. The forms and the Help tab: installs outside Australia. The minimum level: installs whose battery slips under it. Seen live on the test box, which has a small load marked part of another and none of the rest; Mark Purcell's and the testers' installs: unseen live.
+- Internal: tests 1020 -> 1020 (named parts in existing tests).
+
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at f31b9bda** (the release PR's branch, installed untagged and restarted at about 10:55 AEST, 27 Dec; read through 11:00).
+  - 127 of the 131 Nimbus entities carrying a version read 0.151.0; the other four are the daily reports. Plan `optimal`, solve times as with 0.150.0, all 149 settings unchanged, no Nimbus ERROR line and no Nimbus repair. Every forecast came back after the restart.
+  - **A lights circuit marked part of another** reads "forecast with the house".
+  - Every tab but Help is the same as in 0.150.0, and all the Solver tab's fixed-height cards fit their boxes.
+  - The wizard and the forms in euro were walked through on a separate, brand-new Home Assistant set to Germany, before the release.
+  - Not exercised on devhub: an air conditioner marked part of another, a battery under its minimum. Covered by the tests, and the forecast by replaying one house.
+- Consumer check: no new setting and no entity id changes. House forecasts change where a load under 5 kW is marked part of another. Plans change only for a battery that starts under its minimum. The Help tab outside Australia is shorter; for the new one use Help, *Check for updates*, *Add updated tabs beside mine*.
+
+## [0.150.0] - 2026-12-27
+
+**Nimbus outside Australia: your own currency, prices in `ct/kWh`, and no settings you can't use. Found by noosso in Germany ([#2872](https://github.com/code-imstillalive/nimbus/issues/2872), [#2871](https://github.com/code-imstillalive/nimbus/issues/2871)), with thanks.**
+
+- **A price in `ct/kWh` is read as cents.** It was read as whole euros, 100 times too dear. Cents are recognised by their usual spellings, and so are pence, øre/öre, rappen and grosz.
+- **Money is in your own currency.** The Solver and Help tabs and the Control Panel, Regret and Topology cards follow the currency set in Home Assistant (`€` and `ct`, `£` and `p`, `kr` and `öre`, ...). For every dollar currency nothing changes. The setup forms still say `$/kWh`.
+- **P2P, AEMO and P5MIN are left out where they can't be used:** on the Solver tab, the Control Panel card and the setup forms, when Home Assistant's country is not Australia. Anything in use stays, and with no country set everything is shown. The Help tab still explains them.
+- **A load marked "Part of another circuit" no longer drops out of the house's forecast.** It was taken out of the total whole, and put back only where it had passed 1 kW at a habitual hour, so a small heat pump was lost completely and an air conditioner mostly.
+  - Measured by replaying one real house, 30 days, one circuit marked at a time (energy missing from the next 24 hours' forecast, kWh a day, before and after): lights 5.4 and 2.1, two air conditioners 10.7 and 2.2, and 10.0 and 3.5, a power circuit 7.5 and 2.2, hot water 1.7 and 1.4. With nothing marked it is 2.9.
+- **The Solver tab's sliders** showed "Configuration error" where another card has "mushroom" in its file name. Only the Mushroom cards themselves count now.
+- **Far fewer database rows.** `sensor.nimbus_battery_allowed_charge_kw` wrote one on every meter reading (found by a tester). It writes when its figure changes, when charging starts or stops, and at least every 5 minutes; a fall is still published at once. The figure is rounded down to 0.1 kW and rises in steps of 0.2 (it was 0.01 and 0.1). Worked out on one real day of readings: about 1,700 rows instead of 16,500.
+- **Texts.** The role *Whole house* also keeps the pattern learner off a signal, and with two batteries the home battery goes first: both are now said in the forms and the docs.
+- Install shapes (#2394): the currency and what is left out: installs outside Australia, unseen live there. The price spellings: a price sensor in one of them. The forecast fix: installs with a load marked part of another. The database rows: installs with a Site Import Limit. Seen live on the test box, which is in Australia; Mark Purcell's and the testers' installs: unseen live.
+- Internal: tests 1020 -> 1020 (named parts in existing tests).
+
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at 8b8331fe** (`release/0.150.0`; installed untagged from the release PR's branch, whose `custom_components/` is identical, and restarted at about 09:02 AEST, 27 Dec; read through 09:16).
+  - 127 of the 131 Nimbus entities carrying a version read 0.150.0; the other four are the daily reports. Plan `optimal`, all 149 settings unchanged, no Nimbus ERROR line and no Nimbus repair.
+  - **In Australia nothing moves:** every tab but Help is the same as in 0.149.0, and all the Solver tab's fixed-height cards fit their boxes.
+  - **Database rows of the allowed charge sensor, measured over about 40 minutes of each:** 9.4 a minute before and 2.8 after, or 70 % fewer. That is less than the day worked out above.
+  - **The Control Panel card for a German home** was drawn with the test box's figures and the country and currency switched: `€` and `ct` throughout, no P2P.
+  - Not exercised on devhub: a home outside Australia (the setup forms there are covered by a test on a real Home Assistant), a price in `ct/kWh`, a small load marked part of another, another card with "mushroom" in its name. Covered by the tests, and the forecast by replaying one house.
+- Consumer check: no new setting and no entity id changes. `sensor.nimbus_battery_allowed_charge_kw` is in steps of 0.1 kW and can be up to 0.2 kW under the real room. House forecasts change where a load is marked part of another. Outside Australia the Solver tab, the setup forms and the Control Panel leave P2P and AEMO out until they are used; for the new Solver tab use Help, *Check for updates*, *Add updated tabs beside mine*.
+
+## [0.149.0] - 2026-12-27
+
+**Who is home is in the load forecast, and a full review of the code: what it found is fixed.**
+
+- **Household members (new).** Add the people who live or stay with you: a name, their usual nights, and if you like what says they are home (a phone, a calendar, a schedule, a helper). Nobody has to be a Home Assistant user. Nimbus learns what each one adds to each load and forecasts it for the hours they are expected. Each has a **Home** switch (`switch.nimbus_<name>_home`) that follows their usual nights and can be tapped. It needs 3 nights home and 3 away.
+  - Measured by replaying one real house (31 nights, energy used 17:00-06:00, forecast at 17:00, average miss): 3.0 to 2.3-2.4 kWh. One house and one summer, and the nights someone was home were taken from the nights the air conditioner in their room ran, not from anyone's word. A second house and a winter are not proven.
+- **Blocks.** A P2P block bigger than the inverter can carry over the house now shows how far short it is; it was planned as delivered. A block may run over midnight, up to 12 hours; it was dropped without a word. A block that starts or ends off the half hour carries its own energy.
+- **A battery under its minimum** is charged back at the cheapest time within a day, not at once at any price.
+- **Selling.** Battery Sell Margin also counts what the battery covers in the house so that more solar can be sold.
+- **Battery dispatch blueprint: import it again.** With *Keep a P2P block going on a stale plan* on (off by default), it sent the block's rate plus the house through every block and never looked at the plan, so a price-spike sale or a charge planned inside a block was not carried out. It follows the plan now and falls back to the block only when there is no usable plan. A mode held for its minimum time no longer runs at the power of the opposite plan. A change of plan while the battery holds is followed, and a manual charge follows a change in the allowed power at once. The allowed charge stands for 2 minutes when a meter drops out.
+- **Switched loads.** The cap on switch-ons a day also counts the ones it had held back. A blank setting stays blank (*unknown*) instead of getting a default; loads set up before keep their values. The latest edit wins, wherever it is made. Renaming a load or a car keeps its settings.
+- **Start-up and files.** The first plan waits until every setting is restored. Backups no longer fail because a Nimbus file was replaced meanwhile. Two settings saved together are both kept, and a settings file that can't be read for a moment is not overwritten. A leftover planning lock clears itself. Deleting Nimbus removes its files.
+- **Forecasts.** A car that has gone to sleep is off, not charging at its last power. How long a load has been running counts to now.
+- **Clock changes.** The plan's hours and the night's record are right when summer time starts or ends.
+- **Cards.** Power Flow, Topology and Dispatch follow the grid meter's sign setting. "Value left at end" no longer includes the cost of a short block.
+- Price Spike Discharge Rate goes to 1000 kW.
+- Install shapes (#2394): household members: any install, once one is added (the *+ Add household member* button on the integration page); without one, forecasts are exactly as before. The block, minimum-level, sell-margin and daily-cap changes: installs with a P2P block, a battery that slips under its minimum, a sell margin, or a capped switched load. The grid meter's sign on the cards: installs that set *positive is export*. The backup fix: every install. Seen live on the test box; Mark Purcell's and the tester's installs: unseen live.
+- Internal: tests 1020 -> 1020 (named parts in existing tests).
+
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at 14c3bbec** (`release/0.149.0`; installed untagged from the release PR's branch, whose `custom_components/` is identical, and restarted at about 06:13 AEST, 27 Dec; read through 06:49. The same code but for the release text ran there from the afternoon of 26 Dec, through the evening and the night).
+  - 127 of the 131 Nimbus entities carrying a version read 0.149.0; the other four are the daily reports. Plan `optimal`, all settings unchanged, no Nimbus ERROR line since the restart or overnight, and no Nimbus repair.
+  - **Household members:** one was added, its Home switch followed its usual nights, and it was removed again. Nothing else was lost, renamed or created anew, on adding, restarting or removing.
+  - **The blueprint, old and new side by side through a P2P block 17:00-24:00 and the night (recorded only):** the same mode at every change. The new one carried the plan's power 99 % of the time; the rest is the plan's own row for a minute whose price had just changed. The old one ran a median 1.9 kW below the plan inside the block.
+  - The automatic backup at 04:55 completed.
+  - Solve times: the same as 0.148.0 on one real home's plan; about 20 % longer on 120 random homes, where more blocks are now worked out as short.
+  - Not exercised on devhub: what a member is learned to add (it needs 3 nights home and 3 away), a block over midnight, a clock change, a battery slipping under its minimum, a car that goes to sleep, deleting Nimbus. Covered by the tests, and the learning by replaying one house.
+- Consumer check: *+ Add household member* on the integration page, and a Home switch for each one added. No other entity id or name changes. Plans change for a P2P block the inverter can't carry over the house, a block over midnight or off the half hour, a battery under its minimum, and a sell margin with solar. The battery dispatch blueprint has to be imported again to get its fixes.
+
+## [0.148.0] - 2026-12-26
+
+**A big load that is running is in the plan.**
+
+- **A car charger, spa, oven or any other big load that is running now is counted while it runs.** Since 0.137.0 the load forecast looked at the quarter hour just begun, still empty, and took a running load for off. The plan then expected it to be gone within a minute: it planned battery charging the grid connection had no room for, and waited for cheaper prices it had no time for.
+  - A load marked part of the whole house is read live, so starting, stopping and slowing down count at the next update. One that goes on and off by itself, like a heat pump, counts by its average.
+  - A load without a meter of its own counts once the house has held 3 kW more than the forecast for 5 minutes, and is dropped again once it has held 3 kW less. A kettle doesn't.
+  - Between quarter hours the forecast no longer moves with every reading.
+  - Measured on 19 real car charges at one house (forecast against use, average miss over the next 45 minutes, 6 minutes after the start): 7.0 to 1.1 kWh with the charger's own meter, 7.3 to 3.4 with only the house meter. How long a run goes on is still a guess from earlier ones: over three hours the miss is 9 to 13 kWh. An oven at the same time every day, seen only by the house meter, is forecast very slightly worse (0.39 to 0.44 kWh).
+  - A car set up as a Battery Participant is planned on its own, as before.
+- Install shapes (#2394): every install with a load forecast. Seen live on the test box; Mark Purcell's and the tester's installs: unseen live.
+- Internal: tests 1020 -> 1020 (named parts in existing tests).
+
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at 6a8cbda0** (`release/0.148.0`; installed untagged from the release PR's branch, whose `custom_components/` is identical, and restarted at about 12:17 AEST, 26 Dec; read through 12:29).
+  - 127 of the 131 Nimbus entities carrying a version read 0.148.0; the other four are the daily reports. Plan `optimal`, all 149 settings unchanged, no Nimbus ERROR line and no Nimbus repair.
+  - **A real car charge, on the build just before this one (same forecast code):** the charger stopped at 12:04:30, and at 12:09 the house forecast came down from 12.8 to the 7.4 kW the house was using, and the charger's from 6.7 to 0.
+  - Not exercised on devhub: a load marked part of the house (none is on the test box), a heat pump, a load Nimbus switches itself. Covered by the tests and by replaying recorded charges.
+- Consumer check: no new setting, entity or card. Load forecasts, and the plans made from them, change while a big load runs and when it stops.
+
+## [0.147.0] - 2026-12-26
+
+**Load forecasts follow the weather: cooling on hot days, heating on cold nights.**
+
+- **A load's forecast follows the temperature it has shown it follows.** Until now each load's forecast repeated its recent days whatever the weather, so the day a heatwave broke it still expected the heatwave. Each load now learns from its own history what it uses past which temperature, at night, in the morning, by day and in the evening, and how many hours the building stays warm or cold. Its forecast then follows the temperature forecast ahead. Nothing is configured, and it works for cooling and for electric heating.
+  - It is used only on a load whose days really rise and fall with the weather. A pool pump, gas heating or a home without either keeps its forecast as it was, and so does a load whose air conditioner has gone.
+  - Measured by replaying one real house (kWh used 17:00-06:00, forecast at 17:00, 31 warm nights, average miss): 3.4 to 2.7 with every circuit forecast, 3.6 to 3.0 from one whole-house meter. No change over 27 milder nights (1.9). With fixed export blocks it earned no more: the forecast is truer, not the evening richer. A real winter and a second real house are not proven yet.
+  - **Load Forecast Follows Weather** (`switch.nimbus_load_weather_enabled`, new, on by default) switches it off for every load. On the Solver tab's Features card, which is two rows taller.
+  - What was learned is on each forecast sensor, under `pattern`, `weather`.
+- Install shapes (#2394): every install whose hub has a Temperature sensor (°C or °F) and about nine days of history; beyond the days the recorder keeps, it learns from Home Assistant's hourly statistics. Without one, forecasts are exactly as before. Mark Purcell's and the tester's installs: unseen live.
+- Internal: tests 1020 -> 1020 (named parts in existing tests).
+
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at 18d61eae** (`release/0.147.0`; installed untagged from the release PR's branch and restarted at about 10:08 AEST, 26 Dec; the code since then differs by one comment in `const.py`; read through 10:30).
+  - 127 of the 131 Nimbus entities carrying a version read 0.147.0; the other four are the daily reports. Plan `optimal`, the settings from before unchanged and the new switch on, no Nimbus ERROR line and no Nimbus repair.
+  - **The weather's part:** the test box keeps about 10 days of readings. With the hourly statistics it is used on 4 of its 18 load forecasts: the whole house and the three air conditioning circuits. The other 14 are left as they were.
+  - **The switch:** turned off (on an earlier build of this change), every load read `off` at the next quarter hour; it was turned on again after.
+  - **Card heights:** all 18 fixed-height cards of the Solver tab fit. 17 are unchanged since they were measured in a browser with cards 457 px wide. Features was not measured again: its earlier height plus an upper bound for the new row and note is 1,509 px in a 1,528 px box.
+  - Not exercised on devhub: heating (it is summer there), a Fahrenheit sensor, an install without hourly statistics. Covered by the tests.
+- Consumer check: one new switch, listed above. Load forecasts of loads that cool or heat change, and the plans made from them. No entity id, name or other setting changes. An existing Solver tab gets the switch's row from the Help tab: *Check for updates*, then *Add updated tabs beside mine*.
+
+## [0.146.1] - 2026-12-26
+
+**No scrollbars in the Solver tab's settings cards.**
+
+- **The Solver tab's Basic settings, Advanced settings and score cards are tall enough again.** Each row of cards has one fixed height, and the settings added in 0.144.0 and 0.146.0 made some cards taller than it (the household, 26 Dec 2026). To get it on a tab you already have: the Help tab, *Check for updates*, then *Add updated tabs beside mine*.
+- Install shapes (#2394): every install with the standard Solver tab. No plan, setting or entity changes.
+- Internal: a named part in the Solver tab test checks that every settings card fits its box (count unchanged).
+
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at 095bc33b** (`release/0.146.1`; installed untagged from the release PR's branch, whose `custom_components/` is identical, and restarted at 08:43 AEST, 26 Dec; read through 08:54).
+  - 127 of the 131 Nimbus entities carrying a version read 0.146.1; the other four are the daily reports. Plan `optimal`, all 148 settings unchanged, no Nimbus ERROR line and no Nimbus repair.
+  - **Card heights:** all 18 fixed-height cards of the Solver tab fit. Their content was measured in a browser with cards 457 px wide; their boxes were read from the tab devhub returns on 0.146.1. The tightest are Features (1,373 px in 1,400) and Battery, now (474 in 504). The new tab itself was not drawn on a screen, and narrower cards wrap onto more lines and can still scroll.
+- Consumer check: nothing but the height of three rows of cards on the Solver tab. An existing tab gets it from the Help tab: *Check for updates*, then *Add updated tabs beside mine*.
+
+## [0.146.0] - 2026-12-26
+
+**Nimbus shows how each night really went, and a restart no longer drops what it has learned.**
+
+- **The house load forecast no longer learns the car's charging.** A car charging inside the house is in the whole-house meter, and it is also planned on its own as a Battery Participant. Since 0.109.0 its charging was taken off the plan's current minute, but the forecast still learned from the meter with the car in it, so the morning after a few charges showed 13 kW of house load at the hour the car usually charges, with the car's own plan on top (a tester, 23 Dec 2026). The forecast on the Whole-house cross-check sensor now learns from the meter less what the participants charged, by the same rule and the same *Charging is in the whole-house meter* setting as the current minute. It takes full effect after the next nightly retrain.
+- Install shapes (#2394): installs with a Battery Participant and a forecast on their Whole-house cross-check sensor (the tester's). The reference household has no car participant: unchanged. Mark Purcell's cars on a DC charger outside the meter: left in by the same rule. Unseen live.
+- Internal: tests 1020 -> 1020 (a named part in the existing retrain test: 11.4 kW at the car's hour without the change, under 1 kW with it).
+- Consumer check: no entity id, name or setting changes. The whole-house forecast and what reads it are lower at the hours a car usually charges.
+- **What Nimbus has learned about a load survives a restart.** A load's forecast is adjusted by the pattern learner and the home/away profile, both built from history in the background after every start. Until they were there, the plan used the model's bare forecast: a busy house's night could drop by about 40 %, or a planned trip be forgotten, for some minutes. The last finished forecast is now held, by clock time, until both are back.
+  - **Forecast Hold Time** (`select.nimbus_forecast_hold_time`, new): the longest it may be held: 10 minutes, 30 minutes, 1 hour, 3 hours or 6 hours (the default). On the Solver tab's Features card.
+- Install shapes (#2394): every install with a load the pattern learner or a home/away sensor adjusts.
+- **A nightly record** (`sensor.nimbus_night_record`, new, and a card under Performance): what the plan said for the night against what the meters say, the miss in kWh split into its causes, and every kWh accounted for with the remainder on its own line. Two nights in a row with the remainder off the same way log one warning: a load or a meter no reading sees. With more than one battery in the plan the home battery's own forecast is used. No plan reads it.
+- **How the coming night may really end** (on the same sensor and card): a range made of this install's own last misses, and whether the night may have to buy, in words. Shown from about an hour before the night, after 14 recorded nights. Not shown on a night a car is planned. No plan reads it.
+- **What 1 % of the battery really gives** (`sensor.nimbus_battery_learned`, new, and a card): learned from Home Assistant's long-term statistics, below 20 %, 20 to 50 % and above 50 %, beside what the settings say and which came closer on the last 30 nights. No plan reads it.
+  - **Battery Learning** (`switch.nimbus_battery_learning_enabled`, new, on by default) switches it off; the card stays and says so.
+- Install shapes (#2394): installs with a battery level and a battery power sensor set on the Solver. Without them, or without Home Assistant statistics for them, the cards say what is missing.
+- Internal: tests 1020 -> 1020 (named parts in existing tests).
+
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at 0acf5abb** (`release/0.146.0`; the code was installed untagged through Home Assistant's marketplace from the release PR's branch, whose `custom_components/` is identical, and restarted at 08:00 AEST, 26 Dec; read through 08:10).
+  - 127 of the 131 Nimbus entities carrying a version read 0.146.0; the other four are the daily reports. Plan `optimal`. All 148 settings unchanged across the restart. No Nimbus ERROR line and no Nimbus repair. The WARNING lines are known ones (the test car's departure target, a drift note, the stochastic plan skipped on a slow box).
+  - Solve time: median 6.2 s over the first ten solves, as for 0.145.0.
+  - **Forecast Hold Time:** set to 10 minutes before the restart; it survived it. After the restart 26 forecasts read `held`, made about 14 minutes earlier, and by 08:10 none did: the learner was back.
+  - **Battery Learning:** switched off, the sensor read `off` after the next solve; switched on, it had learned again within a minute (60 nights).
+  - **Nightly record and the battery card:** both draw. The record's one night so far was captured by an earlier build whose fault with a car in the plan has since been fixed, so it says nothing about a plan.
+  - Not exercised on devhub: a car charging inside the house meter (none there), the home/away profile held through a restart, the coming night's range (it needs 14 recorded nights), and a night recorded from start to end by this version. Covered by the tests.
+- Consumer check: two new sensors and two new settings, listed above. No entity id, name or other setting changes. An existing Solver tab doesn't gain the new cards by itself: run the *Get dashboard* action for the current one.
+
+## [0.145.0] - 2026-12-25
+
+**Steadier charging under a site import limit, and better plans for cars.**
+
+- **Allowed charge comes from the house meter, so a stale battery reading can't cut a charge** (purcell-lab nimbus-issues#41). `sensor.nimbus_battery_allowed_charge_kw` added the battery's own reading to the room left at the grid meter, and the two meters report at different moments: on the reference household's site (21 Dec, limit 44 kW, charging about 38 kW) it read 1.4, 16.2 and 39.1 kW within ten seconds.
+  - With a **Whole-house power sensor** (a measured meter), the allowance is the limit, less that load, less any car charging outside the meter (a car on Automatic counts as outside here).
+  - The grid meter is the backstop: when import passes the limit, the allowance is cut at once by the excess.
+  - Without a house meter, the allowance moves only on grid and battery readings taken within 2 s of each other, or after 30 s without such a pair.
+  - New attributes: `worked_out_from`, `house_sensor`, `house_kw`, `cars_outside_house_meter_kw`, `readings_paired_within_s`.
+- Known limits, from Mark Purcell's review: over the limit with a stale battery reading, the backstop can cut further than needed (the safe side); a car outside the house meter whose power sensor is unavailable counts as 0 kW until the grid meter catches it.
+- Install shapes (#2394): installs with a Site Import Limit set. The reference household takes the house-meter path; Mark Purcell's install has chargers outside the meter.
+- **Car awake draw while charging** (`number.nimbus_<car>_car_awake_draw_kw`, new, one per car, default 0 = off; purcell-lab nimbus-issues#42). A car draws power at the wall while it is awake to charge, whatever the rate, so a slow charge costs more than its kWh show. When set, the plan counts that draw as load while the car charges in the next 6 hours, and further out as if the car charged at its full rate. Leave it at 0 if the car's charging efficiency was measured from wall to battery: the draw is already in it.
+- Install shapes (#2394): installs with a car participant. At the default of 0 no plan changes.
+- Internal: tests 1020 -> 1020 for both (named parts; two step tests folded into one).
+- Consumer check for the two above: one new number per car, new attributes on the allowed-charge sensor, no renamed entity.
+- **Tomorrow's car charge is planned at full speed from spare solar again, not as a thin trickle from sun-up.** Since the charger start cost (0.142.0), charging more than 6 hours ahead cost more the higher its rate, so the plan spread it thin and even (a tester saw 2.3 kW all morning against a 4.1 kW charger minimum). Later charging now costs one start whatever its rate. The next 6 hours were already costed per start and are unchanged.
+- Install shapes (#2394): any install with a car participant whose Charger start cost is above 0 (a tester's install; Mark Purcell's cars are on Vehicle with the default cost).
+- Internal: tests 1020 -> 1020 (a named part in the existing start-cost test; fails on the old code).
+- **A car on "Report as: Automatic" is a car without a wizard departure hour.** On Automatic, a participant with a charger session entity or a charger-car entity now counts as a car (an availability entity alone does not: a stationary battery can have one), as well as one with a departure hour or a trip calendar. So it gets 0.142.0's charger start cost and charger minimum, and flex telemetry reports it as a vehicle. Mark Purcell's two cars, on Automatic with their departure in the live entities, had neither (purcell-lab nimbus-issues#36). Report as: Stationary still wins. One rule now serves the plan and flex telemetry (`participant_live.is_car()`).
+- Install shapes (#2394): Mark Purcell's install (cars on Automatic) changes; the reference household has no car participant, and the test box's car on Automatic already counted as one through its departure hour. The new rule itself is unseen live.
+- Internal: tests 1020 -> 1020 (named parts in an existing test).
+- **Charge Start Wait For Firm Price works on Amber Express.** Amber marks a provisional price with `estimate: true` on the price sensor (beside `start_time` / `end_time`); the firm price arrives 15 to 26 s into the interval with `estimate: false`. Nimbus now reads that, so with the wait switched on a grid charge starts as soon as Amber's price is firm instead of after a fixed 40 s, and a stale state from an interval already over counts as provisional. The wait never runs more than 90 s into an interval, and not at all on a price state more than one interval old, so a stuck feed can't block grid charging (Mark Purcell's review); the guard's price still applies. The guard changes nothing on Amber: its provisional price is the last firm price carried over (Mark Purcell's recorder, 25 intervals, 21 Dec; purcell-lab nimbus-issues#37). LocalVolts is read as before.
+- Install shapes (#2394): Amber Express installs (Mark Purcell's install) see the wait end on Amber's own flag. LocalVolts installs (the reference household, the test box): unchanged. Unseen live on an Amber install yet.
+- Internal: tests 1020 -> 1020 (named parts in the existing firm-price test).
+- **Period 0's house load no longer reads 0 while a car charges outside the whole-house meter** (purcell-lab/nimbus-issues #38). Since 0.109.0 (22 Nov 2026) period 0 took every Battery Participant's live charging off the whole-house meter, for a car charging inside the house. A car on a DC charger on the inverter's DC side is never in that meter. On Mark Purcell's site on 21 Dec 2026, a 20.9 kW charge taken off a 1.67 kW meter left the plan's current period with no house load, so it planned 1.7 to 4 kW too little import while a car charged. A new optional participant setting, **Charging is in the whole-house meter**, decides:
+  - *Automatic* (the default, and every participant saved before it): taken off only while the meter reads at least that much, with 0.5 kW or 10 % of room;
+  - *Inside*: always taken off (the 0.109.0 behaviour);
+  - *Outside*: never taken off.
+  The tester's case (13.0 kW meter with the car's 11 kW in it) reads 2.0 kW as before.
+- Internal: nine cases added to the parametrised test in `tests/v2/orchestration/test_ev_charging_not_counted_twice.py`, which also changes one existing case (5.0 kW meter, 11 kW car: 0.0 before, 5.0 now on Automatic). 6 of the 15 fail against 0.144.0's code.
+- Install shapes (#2394): installs with a Battery Participant and a Whole-house cross-check sensor. Mark Purcell's install (two cars on a DC-coupled charger): period 0 keeps the meter. The tester's AC charger inside the meter: unchanged. Unseen live: the test box's car wasn't charging.
+- Consumer check: one new optional participant setting (`battery_participant_charger_metering`, default `auto`); no entity id, name or other setting changes. A participant on Automatic whose charge is bigger than the meter's reading (plus room) is no longer taken off period 0's house load.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at ad1e51e2** (`release/0.145.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 09:15 AEST, 25 Dec; read through 09:21).
+  - 127 of the 131 Nimbus entities carrying a version read 0.145.0; the other four are the daily reports. Plan `optimal` (09:16, and after two reloads). All 65 Solver numbers present and unchanged from before the restart. No Nimbus ERROR line and no Nimbus repair. The WARNING lines are known ones (the stochastic plan skipped on a slow box, a flex price clamped, a drift note, one solve stopped at its time limit).
+  - Solve time: median 6.2 s over the first six solves, against 6.0 s that morning before the install. One of the six ran past 9.5 s; so did 19 to 44 of about 180 solves in the same hours on 22 to 24 Dec.
+  - **Allowed charge:** `worked_out_from` reads `house meter`. The change itself had been on devhub since 22 Dec, following the reference household's live meters. From 09:00 to 16:00 on 22, 23 and 24 Dec its figure fell by 10 kW or more twice, both times with import really over the 44 kW limit; 0.144.0's figure, on the reference household itself, did so 144 times. One of the two falls went to 0 for 2 s because the battery reading was late: the known limit above.
+  - **Car awake draw:** the test car's new number is there at 0. Set to 0.5 kW, the plan carried exactly 0.5 kW more load in each of the eight half hours from 10:30 to 14:30 that the car charged; back at 0 it carried none. Left at 0.
+  - **Charging is in the whole-house meter:** saved as Outside through the car's settings form, read back, and restored to Automatic; nothing else in the form changed, and the plan returned within 44 s each time.
+  - Not exercised on devhub: a car charge planned beyond 6 hours (the test car's charge fell within 6 hours), a car charging outside the meter, a car recognised only by its session or charger-car entity, and an Amber price. Covered by the tests.
+- Consumer check: one new number per car (`number.nimbus_<car>_car_awake_draw_kw`, default 0), one new optional participant setting (`battery_participant_charger_metering`, default `auto`) and new attributes on `sensor.nimbus_battery_allowed_charge_kw`. No entity id, name or other setting changes.
+
+## [0.144.0] - 2026-12-21
+
+**A grid charge no longer starts on a price that is only the retailer's forecast.**
+
+- **Charge Start Firm Price Guard** (`switch.nimbus_solver_charge_start_firm_guard_enabled`, new, **on** by default). Some retailers show their forecast for an interval as the current price for its first seconds (LocalVolts: the `Fcst` row, replaced by the firm price 12 to 36 s in). While the current price is that forecast, the current five minutes are priced at the dearer of the forecast and the last firm price (if under 15 minutes old). There is no deliberate wait: a charge worth it at that price starts at once; if the price really did drop, the charge starts when the firm price arrives. Not applied to a price below 0.
+- **Charge Start Wait For Firm Price** (`switch.nimbus_solver_charge_start_wait_firm_enabled`, new, off by default). When on, no grid charge starts from Self-Consume or Hold until the price is firm, unless the price is below 0. The plan sensor's `period0_hysteresis` then reads `wait_firm`. With no quality on the price sensor, the first 40 s of an interval count as provisional.
+- Firmness comes from the price sensor's own `detailedForecast` rows (`quality`, `intervalEnd`, `intervalDuration`). A sensor without them: the guard does nothing, the wait uses the 40 s.
+- Neither touches a charge already running, a discharge, a P2P block or a price spike; on the AEMO fallback nothing changes. Both switches sit next to Mode Change Minimum Gain on the Solver tab.
+- Why (reference household, 13 to 20 Dec 2026, read from its recorder): in daylight the forecast price ran cheap (the firm price was 1.8 c/kWh dearer on average at 09:00 to 13:00 and 4.6 c at 13:00 to 17:00). Of 19 grid charges lasting 95 s or less, 16 started on a forecast price and stopped within 25 s of the firm price arriving.
+- Household decision, 20 Dec 2026: no wait by default; the guard on; the wait a tick box, off, "so everyone can run their own style".
+- Battery dispatch blueprint (users re-import it from main; merged 20 Dec): at a price change, the old plan's next row is used only after 20 s, so a new plan has time to arrive (#2835).
+- Internal: tests 1020 -> 1020 (named parts in existing tests). No golden snapshot changes.
+- Install shapes (#2394): installs whose price sensor carries `detailedForecast` quality rows (LocalVolts; the reference household and the test box) see the guard act. Other installs: the guard does nothing; the wait, if switched on, uses the first 40 s.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.2) at 3a4b9ad3** (`release/0.144.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 16:31 AEST, 20 Dec; read through 16:34).
+  - 127 of the 131 Nimbus entities carrying a version read 0.144.0; the other four are the daily reports. Plan `optimal` (16:32). 65 Solver numbers present, none unavailable. No Nimbus line in the system log since the restart and no Nimbus repair. Unavailable: BaaBaa's two test sensors, not part of this release.
+  - The new code runs: `switch.nimbus_solver_charge_start_firm_guard_enabled` is on and `switch.nimbus_solver_charge_start_wait_firm_enabled` off, as their defaults, and `sensor.nimbus_solver_config` carries both. The test box's import price is a LocalVolts copy whose `detailedForecast` rows carry `quality` (an `Fcst` row for the next interval was seen at 16:33), so the guard's path runs there.
+  - Not seen on devhub: a solve in the first seconds of an interval priced at the dearer of the forecast and the last firm price, or the wait holding a charge back (it is off). Covered by the tests and by the reference household's recorder (13 to 20 Dec).
+  - Merged on the household's decision of 20 Dec 2026 ("no wait default", the wait a tick box), without Mark Purcell's review (he is away).
+- Consumer check: two new switches, `switch.nimbus_solver_charge_start_firm_guard_enabled` (on) and `switch.nimbus_solver_charge_start_wait_firm_enabled` (off); the plan sensor's `period0_hysteresis` may read `wait_firm`. No entity id, name or other setting changes.
+
+## [0.143.0] - 2026-12-20
+
+**One rule for a change of mode: it must earn its keep, and nothing is delayed.**
+
+- **Mode Change Minimum Gain** (`number.nimbus_solver_period0_hysteresis`, the setting that was Direction Change Margin; same entity, same value, $ per change, default 0.01, 0 = off). When Self-Consume or Hold is running and a new plan wants Hold, a grid charge or a sale, the change is made only when it earns at least this much over as long as the new mode would last (up to 15 minutes). Otherwise the plan that stays is published. A change that earns it is made at once.
+- **Never held back:** going back to Self-Consume, and ending a grid charge or a sale the plan no longer wants. A change the previous plan had already scheduled for this minute (a charge block starting on time) is not weighed either, and a P2P commitment or a price spike is outside the rule, as before.
+- **Removed: the limit of 6 mode changes an hour.** It delayed changes the plan wanted. On the reference household on 20 Dec 2026 it kept the battery feeding a car charger for 10 minutes while the plan wanted the grid to carry it, after only 4 commands to the inverter in 37 minutes (it counted some changes twice).
+- **Removed: Hold Minimum Saving** (`number.nimbus_solver_hold_min_saving`, 0.140.0). Its job is done by the one rule, in dollars per change for every mode, not dollars per kWh for Holds only. The entity is removed on the first start. If you had set it, check that Mode Change Minimum Gain suits you (1 cent by default).
+- **Removed: the kept previous power.** The old rule kept the previous plan's kW for period 0, with three exceptions. What stays is now a mode, worked out from this solve's own readings (Hold: the battery idle; Self-Consume: the battery balancing the house and the sun).
+- Why (reference household, 13 to 20 Dec 2026, read from its recorder): 301 mode changes in 7.4 days. Of the 113 unscheduled entries to Hold, a grid charge or a sale that the plan itself had priced, 64 were worth under 1 cent, 14 cents in all. 16 were one-minute grid charges on the first price of a five-minute interval, which firmed up dearer a minute later.
+- The plan sensor's `period0_hysteresis` now reads `off`, `no_previous`, `same_mode`, `self_consume`, `left_forced`, `blocked`, `floor`, `kept` or `switched`, and `period0_hysteresis_delta` what the change earns. `period0_hold_check` stays as a record (`pays`, `self_consume`, `floor`, `no_check`, `not_holding`).
+- Household decision, 20 Dec 2026: one minimum gain per change (1 cent) instead of the Hold Minimum Saving per kWh, the 6-an-hour cap, the pinned previous power and a minimum time on the mode.
+- Battery dispatch blueprint (users re-import it from main; merged the same day): the Zero-export offset applies again when the plan calls a battery covering the house Self-Consume (#2831); new opt-in **Keep a P2P block going on a stale plan**, and Control Panel buttons act at once (#2832).
+- Internal: tests 1020 -> 1020 (named parts in existing tests). One golden snapshot changes two lines (`kept` becomes `left_forced`); no plan value moves.
+- Install shapes (#2394): every install with a battery (the rule decides period 0's mode for all). Installs that had set Hold Minimum Saving above 0 (the reference household, 5 c/kWh) lose that setting; its job is done by Mode Change Minimum Gain at 1 cent.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.2) at 80459764** (`release/0.143.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 12:03 AEST, 20 Dec; read through 12:06).
+  - 127 of the 131 Nimbus entities carrying a version read 0.143.0; the other four are the daily reports. Plan `optimal` (12:05). 65 Solver numbers present, none unavailable (66 less the retired Hold Minimum Saving). No Nimbus ERROR and no repair. Warnings since the restart: the test box's known flex telemetry clamp, forecast drift note and stochastic note. Unavailable: BaaBaa's two test sensors, not part of this release.
+  - The new code runs: `number.nimbus_solver_period0_hysteresis` is named "Mode Change Minimum Gain" at 0.01; `number.nimbus_solver_hold_min_saving` is gone from the state machine and the entity registry; the plan reads `period0_hysteresis: same_mode`.
+  - Not seen on devhub: a change refused for earning under 1 c (none arose in the minutes read). Covered by the tests and the week's replay on the reference household's recorder.
+  - Merged on the household's decision ("1c it is. We evaluate"), without Mark Purcell's review (he is away; the pin removal is his own nimbus-issues #19 decision).
+- Consumer check: `number.nimbus_solver_hold_min_saving` is removed; `number.nimbus_solver_period0_hysteresis` keeps its entity id and value under a new name; the plan sensor's `period0_hysteresis` attribute has new values. No other entity id, name or setting changes.
+
+## [0.142.0] - 2026-12-20
+
+**A car charger is no longer switched on and off for a few cents.**
+
+- **Each start of a car's charging now costs the plan** (new setting per car, `number.nimbus_<car>_charger_start_cost`, $ per start, default 0.10; 0 turns it off). With only spare solar, a kWh into the house battery and a kWh into the car are worth almost the same, so each new plan could tip the car's charging on or off for a fraction of a cent. 0.138.0 stopped most of it; a car charging on under about 1 kW of leftover solar still started and stopped (a tester's car charger, the morning of 19 Dec 2026). The plan now only restarts the charger when that gains more than the start cost. Starts are counted for the next 6 hours of the plan.
+- **A car's charger minimum** (new setting per car, `number.nimbus_<car>_charger_minimum_kw`, default 1.4 kW, 6 A on one phase; a three-phase charger's is about 4.1). While the plan charges the car it charges at no less than this, so the charger is never asked for a rate it cannot hold. It is never more than the charger can give in a period, and the last few minutes before the car is full may be planned below it. Used only while the start cost is above 0.
+- Both settings are on each car's device and are read live, with no reload. A house battery or second battery gets neither and plans exactly as before; an install without a car plans exactly as before.
+- Internal: tests 1020 -> 1020 (named parts in existing tests). One golden snapshot changes (the site with a car): each solve costs one start (10.2 c) more.
+- Install shapes (#2394): installs with a car set up as a Battery Participant (testers, Mark Purcell's install, the test box's test car). The reference household has no car in Nimbus: unchanged.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.2) at 4c45533c** (`release/0.142.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 07:47 AEST, 20 Dec; read through 07:51).
+  - 127 of the 131 Nimbus entities carrying a version read 0.142.0; the other four are the daily reports. Plan `optimal`. All 66 Solver numbers present, none unavailable. No Nimbus ERROR and no Nimbus repair. Warnings since the restart: the test box's known flex telemetry clamp, forecast drift note and stochastic note, and its test car's unreachable departure target and live SoC below its own floor. Unavailable: BaaBaa's two test sensors, not part of this release.
+  - The new code runs: the test car's `number.nimbus_test_ev_charger_start_cost` (0.1) and `number.nimbus_test_ev_charger_minimum_kw` (1.4) are live, where on 0.141.0 the first was an unavailable leftover.
+  - Solve time unchanged with the start cost on: 5.65 to 6.50 s after the restart, against a 6.47 s median (136 solves) in the two hours before.
+  - Not seen on devhub: a car switching on spare solar (its test car is far below its floor and charging continuously). Merged on green as a household-requested dispatch change, without Mark Purcell's review (he is away); opened on his Forgejo (PR 40) for review later.
+- Consumer check: two new entities per car (`number.nimbus_<car>_charger_start_cost`, `number.nimbus_<car>_charger_minimum_kw`); no entity id, name or setting changes elsewhere. Sites without a car plan exactly as before.
+
+## [0.141.0] - 2026-12-18
+
+**The Help tab's update card opens the new tab by itself.**
+
+- **"Add updated tabs beside mine" now opens the new tab.** After saving, the card reloads the page on the first tab it added. Before, the new tab often didn't appear until the page was reloaded by hand, which was easy to miss (seen on the reference household's install on 18 Dec 2026). Nothing else changes: the same tabs are added beside yours, and your own tabs are never changed or removed.
+- Internal: tests 1020 -> 1020.
+- Install shapes (#2394): every install that uses the Help tab's update card (the card runs in the browser of whoever presses it).
+- Devhub validation: **confirmed live on devhub (HA 2026.12.2) at 71c12da5** (`release/0.141.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 17:05 AEST, 18 Dec; read through 17:08).
+  - 127 of the 131 Nimbus entities carrying a version read 0.141.0; the other four are the daily reports. Plan `optimal`. All 66 Solver numbers present, none unavailable. No Nimbus ERROR and no Nimbus repair. Warnings since the restart: the test box's known flex telemetry clamp and stochastic note, two skipped ticks while the first solve ran, and its test car below its own floor. Unavailable: BaaBaa's two test sensors and the test box's leftover `number.nimbus_test_ev_charger_start_cost`, not part of this release.
+  - The new code runs: the served `nimbus-tabs-card.js` carries the reload onto the first added tab.
+  - Not pressed on devhub: its tabs were already up to date, so the card had nothing to add. The change was asked for after the household pressed the button on NUC1 and the new tab didn't show until a manual reload.
+  - Merged on green as a household-requested display fix, without Mark Purcell's review; opened on his Forgejo (PR 39).
+- Consumer check: no entity id, name or setting changes; nothing outside the Help tab's update card changes.
+
+## [0.140.0] - 2026-12-18
+
+**The Solver tab's cards line up, the plan chart's note fits, and "Charge held for later" never reads above 100 %.**
+
+- **Charge held for later** (the orange line on the plan chart, `charge_before_block_pct` on `sensor.nimbus_solver_battery_forecast`) is now the share of the battery the plan's charging fills before the next P2P block, **after charging losses, never above 100 %**. It used to count the energy bought at the inverter, before losses, so filling a nearly empty battery read 103 to 106 % (the reference household's daily highs from 9 to 17 Dec) and the line ran off the top of the chart. The kWh figure, `charge_before_block_kwh`, is unchanged, and the plan is unchanged. The chart also draws the line no higher than 100 %, so the history from before this release stays on the graph.
+- **Solver tab: every card in a row ends at the same line.** The Money row (four cards), Advanced settings, More settings and the Stochastic row each share one height, measured in a browser at two and four columns; a card that ever needs more room scrolls inside. Add the updated tab from the card at the top of the Help tab ("Add updated tabs beside mine"); your own tab is not changed.
+- **Plan chart: the note above the graph no longer overlaps it.** The title, figures and note keep their size and the graph takes the rest.
+- Internal: tests 1020 -> 1020 (a named part added to an existing test). Four golden snapshots change, only in `charge_before_block_pct`.
+- Install shapes (#2394): every install. The held-charge figure reads lower by the charging loss on every install with a P2P block (the reference household, the test box); installs without a P2P block publish no figure, as before. The tab layout reaches an install only when its owner adds the updated tab.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.2) at fec883aa** (`release/0.140.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 16:13 AEST, 18 Dec; read through 16:15).
+  - 127 of the 131 Nimbus entities carrying a version read 0.140.0; the other four are the daily reports. Plan `optimal`. All 66 Solver numbers present, none unavailable. No Nimbus ERROR and no Nimbus repair. Warnings since the restart: the test box's known forecast drift note, flex telemetry clamp and stochastic note. Unavailable: BaaBaa's two test sensors and the test box's leftover `number.nimbus_test_ev_charger_start_cost`, not part of this release.
+  - The new code runs: "Charge held for later" read 2.1 % for 4.14 kWh bought (after losses), and the served `nimbus-chart-card.js` carries the header and note `flex:none`.
+  - Seen on screen in the household's browser on the branch before the release: every Solver tab row's cards end at the same line at two and four columns (Money 504 px, Basic 952, Advanced 1,336, More 632, Stochastic 696), and the plan chart's note sits clear of the graph. The household confirmed the orange line still ran off the top on the old figure, which is what this release changes.
+  - Merged on green as a household-requested display fix, without Mark Purcell's review; opened on his Forgejo (PR 38).
+- Consumer check: no entity id, name or setting changes. `charge_before_block_pct` on `sensor.nimbus_solver_battery_forecast` now reads lower by the charging loss and is capped at 100; `charge_before_block_kwh` and the plan are unchanged. The Solver tab's row heights reach an install only when the owner adds the updated tab.
+
+## [0.139.0] - 2026-12-18
+
+**Hold minimum saving: you choose what a hold must save.**
+
+- **A new setting, Hold minimum saving** (`number.nimbus_solver_hold_min_saving`, Solver tab, $/kWh, **0 = off**, the default). A hold keeps the battery idle while the house runs from the grid, to save the battery for later. Above 0, a hold stands only when Nimbus's own re-check of the plan shows it saves at least this much per kWh the battery would otherwise have covered; below that, the battery covers the house. The reserve and Min SoC still hold whatever the setting. On the reference household's night of 17 to 18 Dec, four holds between 02:00 and 04:00 bought 0.73 kWh to save about 2 c/kWh, each starting on a one-minute dip of the buy price to 19.8 c; at 5 c/kWh none of them would have held. An install that leaves it at 0 plans and dispatches exactly as before.
+- Internal: CI's new mypy 2.5.0 and import-linter 2.18 failed main; one call in `solver/network.py` now spells out its arguments' type, and the import contract uses `ignored_imports` (import-linter 2.18 or later). Tests 1020 -> 1020 (a named part added to an existing test).
+- Install shapes (#2394): every install, only once the owner sets it above 0; at 0 nothing changes (the test box, the reference household, Mark Purcell's install, testers).
+- Devhub validation: **confirmed live on devhub (HA 2026.12.1) at 9666612d** (`release/0.139.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 08:01 AEST, 18 Dec; read through 08:03).
+  - 127 of the 131 Nimbus entities carrying a version read 0.139.0; the other four are the daily reports. Plan `optimal`. 66 Solver numbers present, none unavailable, including `number.nimbus_solver_hold_min_saving`, which kept the 0.05 set on the test box earlier that morning through the restart and reaches the solver's config. No Nimbus ERROR or WARNING since the restart and no Nimbus repair. Unavailable: BaaBaa's two test sensors and the test box's leftover `number.nimbus_test_ev_charger_start_cost`, not part of this release.
+  - Not seen live: a hold released by the setting. At 08:01 the test box's plan was not holding (`period0_hold_check: not_holding`); the release of a hold is covered by its test on the 17-18 Dec price shape. The setting stays at 0.05 on the test box to catch one overnight.
+  - The Solver tab's new row was not looked at on screen (the tab is pasted or added by the household; the browser pane was not signed in to devhub).
+  - Merged without Mark Purcell's review on the household's say-so (18 Dec: an optional setting, off by default); opened on his Forgejo (PR 37).
+- Consumer check: one new setting, `number.nimbus_solver_hold_min_saving` (default 0). At 0 the Hold check only records, as before, and `dispatch_hold` is unchanged. No entity id, name or other setting changes.
+
+## [0.138.0] - 2026-12-14
+
+**A car is no longer switched on and off under spare solar, and the house battery comes first.**
+
+- **A car's charger is no longer switched off and on every few minutes under spare solar.** The rule that keeps a car charging unless stopping saves more than 1 c (0.134.0) never acted on a car: the plan stored between solves held only the sum of all batteries under the home battery's name, and a hold on a car was ignored by the solve. Every battery's plan is now stored under its own name and a hold applies to any battery. Only a stop of charging is put off, for at most 30 minutes in a row: a start never waits, so a car plugged in under spare solar starts at once, and a second battery is never held discharging. **The house battery comes first** (household, 13 Dec): where spare solar or a cheap import could go to the home battery or to a car or second battery for the same money, the home battery fills first, at its full rate, and the car takes what it cannot; at night the home battery carries the house before a second battery does. It is a tie-break only: it outbids no price, a car's required charge by its departure still comes before it, and a car that is away changes nothing. In a rolling simulation of one car on spare solar, the car switched 0 times in 2 hours (6 before) and once in 33 hours (65 before), the home battery took the same 7.9 kWh in the 2 hours, the car more (6.4 kWh against 6.0) and nothing was sold (0.4 kWh before). A site with no car or second battery plans exactly as before.
+
+- Internal: tests 1020 -> 1020 (named parts added to existing tests).
+- Install shapes (#2394): touches installs with a battery participant (a car or a second battery: Mark Purcell's install, testers, the test box); an install with no participant plans exactly as before (seen identical in simulation). Unseen live on a second-battery site.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.1) at 187875e2** (`release/0.138.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 12:06 AEST, 14 Dec; read through 12:17).
+  - 127 of the 131 Nimbus entities carrying a version read 0.138.0; the other four are the daily reports. Plan `optimal`. All 65 Solver numbers present. No Nimbus ERROR. Unavailable: BaaBaa's two test sensors and `number.nimbus_test_ev_charger_start_cost`, a leftover from installing the unreleased start-cost branch (#2813) on the test box, not part of this release.
+  - The new code runs: the saved plan between solves holds each battery by name (`home`, `Test EV`, 203 periods each), where 0.137.0 stored only the sum under the home battery's name.
+  - Warnings since the restart: the test box's known stochastic note and flex telemetry clamp.
+  - The keep rule and house-first behaviour were measured in two independent rolling simulations of the live path (see #2816), not watched on devhub: the test box's car was not seen switching during the check. Not looked at on screen by the household.
+  - Released without Mark Purcell's review on the household's say-so (14 Dec); opened on his Forgejo (PR 36) for review afterwards.
+- Consumer check: no entity id, name or setting changes. The stored plan file gains a `batteries` list; an old file still loads. Installs with no car or second battery plan exactly as before.
+
+## [0.137.0] - 2026-12-13
+
+**A car's departure time and required charge as entities; "Part of" the house total sticks; the EV blueprint only takes a car's planned power.**
+
+- **A car's departure time and required charge are entities** (`time.nimbus_<car>_departure`, `number.nimbus_<car>_required_charge_by_departure`), for every install: change them from a dashboard or an automation, with no reload; the departure counts to the minute; 0 % means no deadline. The latest change wins over the car's Configure form. The "Part of another circuit" help no longer says it is display only.
+- **EV charger blueprint: only a car's planned power can be picked.** Its car field offers only power sensors (kW). A sensor that isn't in kW (such as the car's planned charge level, which read as "no charge" so the charger never started) runs the fallback and raises a notification naming the sensor, instead of being read as power. Re-import the blueprint to get it.
+- **"Part of" the whole-house total is kept.** Setting a load (a car charger) as part of the house total, then "Keep my change" on the repair, used to clear it again; it now stays, and the learner takes that load out of the total. "Keep my change" now refuses, rather than saving something else, if it can't keep a value.
+- Internal: tests 1020 -> 1020 (named parts added to existing tests).
+- Install shapes (#2394): car entities touch every install with a battery participant (test box, Mark Purcell's install, testers); "Part of" touches installs in active device setup (reference household); the blueprint change reaches users who re-import it.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.1) at 3359e83a** (`release/0.137.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 12:17 AEST, 13 Dec; read through 12:26).
+  - 127 of the 131 Nimbus entities carrying a version read 0.137.0; the other four are the daily reports. Plan `optimal`. All 65 Solver numbers present. No Nimbus integration entity unavailable (the two with "nimbus" in their name are BaaBaa's test sensors). No Nimbus ERROR and no Nimbus repair.
+  - The test car got `time.nimbus_test_ev_departure` 08:00 and `number.nimbus_test_ev_required_charge_by_departure` 80, both taken from its Configure form. Set to 13:00 and 100 % (12:24): the next plan reported "Test EV" 57 kWh short of the deadline, with the integration `loaded` throughout (no reload). Set back to 08:00 and 80 %: the next plan cleared it (12:26).
+  - The EV charger blueprint was road-tested on main before this release (10:35): current set, charger started, current set again when the plan charges. The power-only guard is covered by its test, not by a live wrong-sensor run.
+  - "Part of" the whole-house total: covered by its import/keep test; not exercised on devhub, whose device setup is not in active mode. The reference household checks it after install.
+  - Warnings since the restart: the expected "cannot reach its departure target" from the 13:00 test, and the test box's known stochastic note, flex telemetry clamp and a battery residual-drift warning (the drift warning's redesign is not in this release).
+  - Not looked at on screen by the household on devhub.
+- Consumer check: two new entities per battery participant (`time.nimbus_<car>_departure`, `number.nimbus_<car>_required_charge_by_departure`); the plan and the scorer read them, falling back to the form's values when they are missing. The departure now counts to the minute; whole hours match as before (golden plans unchanged). No entity id renamed or removed.
+
+## [0.136.0] - 2026-12-13
+
+**The house load forecast keeps up with how the house is used now; every plan row says why.**
+
+- **The house load forecast keeps up with how the house is used now.** Every learned load forecast is adjusted each quarter hour by several forecasters scored against each other on the load's own recent days (the model, the same time yesterday and lately, a match of the last 24 hours against earlier days, and others), and by part of its own recent misses. A new pattern (guests staying, a hot spell, the workshop) shows within a day or two instead of weeks. Loads marked "Part of" a signal (a car charger inside the whole-house total) are taken out and forecast on their own. On the reference household's last 25 days, the average miss over every horizon fell from 1.04 to 0.88 kW, and overnight from 0.375 to 0.276 kW (0.81 to 0.43 on the last five nights).
+- **Every row of the plan says why.** Each row of the plan's `forecast` carries a `reason` code: `p2p_block`, `sell_now`, `charge_to_sell_later` (a later sale pays for the grid charge), `charge_for_later_need` (no later sale does), `curtailing`, `solar_charge`, `solar_export`, `battery_covers_house`, `hold`, `grid_covers_house` or `idle`. The plan sensor also has `reason_now_code` and `reason_now`, the same for now in words. Until now the reasons were written only by the dispatch card, for now only, so an automation or the diagnostics couldn't read them (Mark Purcell's audit of the golden rules, rule 12). It describes the plan and changes nothing it does.
+- Internal: tests 1020 -> 1020 (named parts added to existing tests).
+- Install shapes (#2394): every install with a learned load forecast (test box, reference household, Mark Purcell's install, testers); a load marked "Part of" a signal is taken out of it. The plan rows' reasons touch every install and change no plan value.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.1) at fc88da3c** (`release/0.136.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 09:12 AEST, 13 Dec; read through 09:17).
+  - 127 of the 131 Nimbus entities carrying a version read 0.136.0; the other four are the daily reports. Plan `optimal`. All 65 Solver numbers present and unchanged since 08:30. No Nimbus integration entity unavailable (the two with "nimbus" in their name are BaaBaa's test sensors). No Nimbus ERROR and no Nimbus repair.
+  - Every one of the plan's 202 rows carries a `reason`; `reason_now` read "Charging from the grid at 10.6c/kWh (42.0 kW) to sell later for up to 61.9c/kWh."
+  - The load learner filled its history in the background within about 3 minutes of the restart, staggered by subentry (13 forecasts at 09:15, all 18 eligible by 09:17), each publishing `pattern: on` with a summary of about 1 KB; the 17 forecasts it leaves alone (weather, battery, grid, fixed schedules) publish none.
+  - Warnings since the restart: the test box's known stochastic note and flex telemetry clamp, and one residual-drift warning on the test box's synthetic pool pump (a test device, not real hardware; its one-step error 0.371 against a usual 0.047 kW). Not from this release: that forecast is a fixed rule (1.0 kW on its schedule), which the learner leaves alone (`pattern` none), while the synthetic device read 1.37 kW (09:12-09:18).
+  - The learner's accuracy was measured offline on the reference household's history (see the line above), not on devhub, whose loads are copies of production's readings.
+  - Not looked at on screen by the household on devhub.
+- Consumer check: each learned load forecast gains a `pattern` attribute (kept out of the recorder); the plan gains `reason` on every row and `reason_now_code` / `reason_now`. No entity ids, names or settings change. A load marked "Part of" a signal now changes that signal's forecast (it was display only).
+
+
+## [0.135.0] - 2026-12-12
+
+**A small spike before a P2P block can sell what the evening won't use; four fixes.**
+
+- **A small spike before a P2P block can sell what the block won't use.** With P2P blocks, stored energy is credited where the day's first block opens. That credit was paid on every stored kWh, so a spike a few cents above the evening's price lost to it: from a full battery, a 20 c spike before a 5 kW block sold 8.7 kWh and kept 4.6 kWh the block could never use. The opening now credits only what the evening needs from the battery (the blocks, and the house until the last block closes, counted at the load forecast's upper band so an evening that uses more than forecast doesn't leave the block short). So the same spike sells 13.3 kWh, as a clear spike does, and the block is still delivered in full.
+- **Regret says when it can't be read.** Each day carries a reason (stale price, oracle, battery level, meter) when its regret is not reliable, the Score by day chart draws such a day grey, and the history table refills from the 120-day archive after a restart.
+- **The last good weather forecast survives a restart.** During a weather provider outage, a restart kept no forecast; the last good one per weather entity is now saved, and the outage logs one warning and one recovery line, not one per load.
+- **Training leaves out hours with no temperature or humidity reading.** They were trained as 22 C and 50 %; they are now left out, unless that leaves too few hours to train.
+- **Delivery limits compare the home battery with its own plan.** On a site with a battery participant (an EV), the check read the whole fleet's planned power against the home battery's measured power.
+- Internal: tests 1020 -> 1020 (named parts added to existing tests).
+- Install shapes (#2394): the P2P opening credit touches sites with P2P blocks (the reference household; the test box with its test blocks); the weather, training and regret fixes touch every install; the delivery-limits fix only sites with a participant (the test box, a tester's install, Mark Purcell's install).
+- Devhub validation: **confirmed live on devhub (HA 2026.12.1) at b7636c5b** (`release/0.135.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 15:58 AEST, 12 Dec; read through 15:59).
+  - 127 of the 131 Nimbus entities carrying a version read 0.135.0; the other four are the daily reports. Plan `optimal` (solved 15:59:13). All 65 Solver numbers present and unchanged from their history since 15:20. No Nimbus integration entity unavailable (the two unavailable entities with "nimbus" in their name are BaaBaa's test sensors). No Nimbus ERROR in the log and no Nimbus repair; the one Nimbus warning since the restart is the test box's known stochastic note, not from this release's code.
+  - The quality report carries the new regret reason fields. The P2P opening credit cap was not seen acting: it changes the plan only before a block opens with a spike above the evening's price, and none fell in the minutes read.
+  - Not looked at on screen by the household on devhub.
+- Consumer check: the quality report gains `regret_reason` per day and the Score by day chart draws an unreliable day grey; no entity ids, names or settings change. The weather, training and delivery-limits fixes change no published names.
+
+
+## [0.134.0] - 2026-12-12
+
+**An EV stays on, or off, instead of switching every couple of minutes; the EV charger blueprint sets the current before starting.**
+
+- **An EV no longer switches between charging and idle every couple of minutes.** When charging the car now and selling now were worth almost the same, each new plan could tip the other way, starting and stopping the charger (seen on a tester's car at 11 kW). A participant now keeps what it was doing for up to 15 minutes unless switching saves more than the period-0 margin (`solver_period0_hysteresis`, 1 c by default), the same rule the home battery already follows. A setting it can't keep (the car unplugged) is dropped at once.
+- **EV charger blueprint: the charging current is set before the charger starts.** Before, it started the charger and then set the current, so a charger that starts at its own last setting (a Wattpilot, up to 22 kW) ran at full power until the new current landed. The current is now set first, and once more just after the start for a charger that ignores a setting sent while it is idle. Re-import the blueprint to get it.
+- Internal: tests 1020 -> 1020 (a named part added to an existing test).
+- Install shapes (#2394): sites with a battery participant (an EV) only: the reference household and the test box have one; a tester's install, where it was seen, has one. Sites without a participant are unchanged; the golden master did not move.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.1) at f2ed1df9** (`release/0.134.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 14:11 AEST, 12 Dec; read through 14:13).
+  - 127 of the 131 Nimbus entities carrying a version read 0.134.0; the other four are the daily reports. Plan `optimal` (solved 14:12:57). All 65 Solver numbers present and unchanged from their history before the install. No Nimbus integration entity unavailable (the two unavailable entities with "nimbus" in their name are BaaBaa's test sensors). No Nimbus ERROR in the log and no Nimbus repair; the one Nimbus warning since the restart is the test box's known stochastic note (its main plan is too slow for the drive budget), not from this release's code.
+  - The participant keep rule acts only when a participant changes state between two solves; it was not seen acting in the two minutes read. The golden master, which includes sites with an EV, did not move.
+  - Not looked at on screen by the household on devhub.
+- Consumer check: no entity ids, names, attributes or settings change. The plan's own `participant_hysteresis` field is new and not published. The EV charger blueprint's inputs are unchanged; only the order of its actions.
+
+
+## [0.133.1] - 2026-12-11
+
+**Chart cards line up and stay inside their box.**
+
+- **Every Nimbus chart card fills the space the dashboard gives it.** Cards in a row now end at the same height, the chart fills what is left, and nothing is drawn outside a card. Before, each card sized itself to its own content, so cards in one row ended at different heights and a card with many numbers ran into the next one (the Solver tab's "At a glance", "Score by day" and "Where the plan's cost comes from", seen at a 1505 px window).
+- Header numbers shrink with the card's width, and a long name is cut short instead of spilling.
+- "At a glance": the rings are sized to fit the card, with the legend beside them when there is room and above them when not, redone whenever the window changes size.
+- "Where the plan's cost comes from": the bar labels round when the bars are narrow, so they never run into each other.
+- Internal: tests 1020 -> 1020 (presentation only).
+- Install shapes (#2394): every install's Forecaster and Solver charts (test box, reference household, Mark Purcell's install); the plan and dispatch are unchanged.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.1) at 1f256530** (`release/0.133.1`, installed untagged through Home Assistant's marketplace by branch and restarted at 10:39 AEST, 11 Dec; read through 10:41).
+  - 127 of the 131 Nimbus entities carrying a version read 0.133.1; the other four are the daily reports. Plan `optimal` (solved 10:40). All 65 Solver numbers present and unchanged from a read before the install. No Nimbus integration entity unavailable (the two unavailable entities with "nimbus" in their name are BaaBaa's test sensors). No Nimbus ERROR in the log and no Nimbus repair; the warnings since the restart are the usual long-term-statistics sanity warning, the flex telemetry clamp and the first solve's time-limited phase, none from this release's code.
+  - The served `nimbus-chart-card.js` is this release's (it carries the fill-the-slot and resize changes).
+  - Layout checked in a page running this card with the reference household's data, at 1700, 1505 and 1249 px wide: every chart card in the Solver tab's performance row equals its slot (504 of 504 px), nothing is drawn outside any card, the rings are whole and the bar labels do not touch.
+  - Not looked at on screen by the household on devhub.
+- Consumer check: no entity ids, names, attributes or card options change. Only how the chart card lays itself out inside its dashboard slot.
+
+
+## [0.133.0] - 2026-12-10
+
+**Nimbus draws its own charts: nothing to install from HACS for the Forecaster or Solver tabs.**
+
+- **Nimbus's own chart card.** The Forecaster and Solver tabs' charts are now drawn by `custom:nimbus-chart-card`, which Nimbus ships with Apache ECharts 6.1.0 (Apache-2.0, unchanged, with its licence in `frontend/ECHARTS_LICENSE.txt`), in place of apexcharts-card from HACS. A new install needs nothing else for its charts. The card reads the chart settings Nimbus already wrote (header, graph span, Now line, axes, series, transforms and generators), so the tabs keep their look: same series, colours, dashes, steps, shading and legends. The legend sits under each chart and a click hides or shows a series; scroll or pinch zooms in time.
+- **Lighter on the browser.** History is read once and then only what is new since the last read; each chart redraws once a minute (its own update interval), never on every sensor change; ECharts (about 1.1 MB) loads the first time a chart is shown and the browser keeps it.
+- **On a site with more than one battery the house battery's state of charge is shaded,** lightly behind now and stronger ahead, like the one-battery chart; a car or other participant stays a plain line (household, 10 Dec 2026).
+- **A reading that has not changed is drawn up to now,** as a held line, not left as one point (a weather reading that stayed the same all day).
+- To get the new Solver tab, press the Nimbus tabs card's button: it adds the updated tab beside yours. A saved tab keeps working if apexcharts-card stays installed; Nimbus itself no longer needs it.
+- Internal: tests 1020 -> 1020 (the new checks are named parts of the existing forecast card and Solver tab tests).
+- Install shapes (#2394): every install's Forecaster and Solver charts (test box, reference household, Mark Purcell's install); seen live on the test box only. The plan and dispatch are unchanged.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.1) at 1b93b8c8** (`release/0.133.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 16:54 AEST, 10 Dec; read through 16:56).
+  - 127 of the 131 Nimbus entities carrying a version read 0.133.0; the other four are the daily reports. Plan `optimal` (solved 16:55). All 65 Solver numbers present and unchanged from a read before the install (16:53). No Nimbus integration entity unavailable (the two unavailable entities with "nimbus" in their name are BaaBaa's test sensors). No Nimbus ERROR in the log, no Nimbus repair.
+  - The served `nimbus-chart-card.js` is this release's (it works on a copy of the frozen card config); `echarts.min.js` is served (1,121,883 bytes).
+  - On screen (the household, on devhub, 10 Dec, the same card code as this release): the Forecaster's charts draw, temperature and humidity history held up to now; every Solver chart draws after adding the updated Solver tab with the Nimbus tabs card; the prices chart is correct; the house battery's state of charge is shaded ("shading is there now").
+  - Not exercised on devhub: a single-battery Solver chart (devhub has two batteries); it was checked against the reference household's recorded data beside apexcharts-card.
+- Consumer check: no entity ids or names change. New card type `custom:nimbus-chart-card` and a served `echarts.min.js`. The Forecaster card now renders through `nimbus-chart-card`; a Solver tab saved before this release keeps its `custom:apexcharts-card` charts until the updated tab is added with the Nimbus tabs card.
+
 ## [0.132.0] - 2026-12-09
 
 **The solar forecast respects each inverter's limit, and a day's likely range is the day's own.**
@@ -19,6 +486,11 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **The solar nowcast check grades in kW.** With the Nowcast Measurement switch on, the check compares the live solar reading and the first forecast step against what the PV sensor then measured. For a PV sensor in W, the measured value was read in W while the other two are in kW, so every recorded error read in the thousands of "kW" and its forecast-closer count only showed which number was larger. The measured value is now converted like the live reading. It is a measurement only and never changes a plan; the check keeps a rolling 24 hours, so it reads right within a day of the update.
 - Internal: tests 1020 -> 1020 (each new check is a named part of the existing solar forecaster test). New document: `docs/architecture/exception-register.md`, every place behaviour is decided outside the plan's maths.
 - Install shapes (#2394): installs whose panels are larger than their inverter (a string flat at its inverter's limit around clear middays, Mark Purcell's shape) see the solar forecast and its P90 stop at that limit; installs where no string clips see no change in the 5-minute forecast. Every install with the solar forecaster sees each day's P10/P90 total narrow to its own range (Solar Lab, `sensor.nimbus_solar_forecast`); the 5-minute rows the plan reads are unchanged by that. Plans change only where the Solver plans on Nimbus's own solar forecast and a string clips. The allowed-charge, Min SoC note and nowcast changes are display or log only.
+- Devhub validation: **confirmed live on devhub (HA 2026.11.3) at 22f72bcd** (`release/0.132.0`, installed untagged through Home Assistant's marketplace by branch and restarted at 09:56 AEST, 9 Dec; read through 09:59).
+  - 127 of the 131 Nimbus entities carrying a version read 0.132.0; the other four are the daily reports. Plan `optimal` (solved 09:57), mode `self_consume`. All 65 Solver numbers present and unchanged from a read before the install. No Nimbus entity unavailable (the only two unavailable entities with "nimbus" in their id belong to another integration's test bridge). No Nimbus Repair. Since the restart the Nimbus log has the usual long-term-statistics sanity warning and a flex telemetry clamp warning; this release changes no flex code.
+  - The served Solar Lab card carries the day-range score line; each array in `sensor.nimbus_solar_forecast` publishes `inverter_limit_kw` (none on devhub: no string there clips, as expected). The solar forecaster on devhub is ready, scoring 38 days.
+  - Not exercised on devhub yet: the day's own range and the learned inverter limit take effect at the forecaster's next nightly training (03:30); until then the model trained before the install is used, so the day totals still show the summed range. A string that clips (devhub has none). The allowed-charge sensor at a Site Import Limit of 0 (devhub's is 44 kW) and Min SoC 0 % (devhub's is above 0) are covered by tests only. Not looked at on screen by the household.
+- Consumer check: no entity ids or names change. New attributes: `inverter_limit_kw` on each solar array, `day_band_scale` and `day_p10_p90_cover` in the solar forecaster's score. Each day's solar P10/P90 total narrows after the first nightly training on this version; the 5-minute forecast changes only where a string clips. Allowed charge reads `unknown` (`status: off`) at a Site Import Limit of 0, where it read unavailable.
 
 ## [0.131.0] - 2026-12-06
 

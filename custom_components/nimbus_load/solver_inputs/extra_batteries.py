@@ -45,9 +45,10 @@ try:
 except ImportError:  # pragma: no cover - standalone/cron path
     from solver import elements  # type: ignore[no-redef]
 try:
-    from .. import availability, solver_shared
+    from .. import availability, participant_live, solver_shared
 except ImportError:  # pragma: no cover - standalone/cron path
     import availability  # type: ignore[no-redef]
+    import participant_live  # type: ignore[no-redef]
     import solver_shared  # type: ignore[no-redef]
 
 # nimbus issue #563 item 3: no wizard field exists yet for a battery
@@ -188,9 +189,17 @@ def _solver_writer():
     return solver_writer
 
 
-def participants_charging_now_kw() -> float:
-    """What the battery participants are charging right now, kW, from each
-    one's own power sensor (a required participant field).
+#: nimbus-issues #38: room `auto` allows for the meter and a participant's
+#: own power sensor updating at different moments (a car ramping up reads
+#: ahead of the meter): 0.5 kW, or 10 % of the participant's charging.
+_METER_SLACK_KW = 0.5
+_METER_SLACK_SHARE = 0.10
+
+
+def participants_charging_now_kw(meter_kw: float | None = None) -> float:
+    """What the battery participants charging inside the whole-house meter
+    are charging right now, kW, from each one's own power sensor (a required
+    participant field).
 
     A tester, 22 Nov 2026 (0.109.0): period 0's house load is the live
     whole-house meter, and that meter already carries a car charging inside
@@ -198,6 +207,19 @@ def participants_charging_now_kw() -> float:
     planned as the participant's own battery, so the plan counted it twice,
     saw no spare solar, held the house battery and exported at -0.1c every
     minute the car charged. `build_load_arrays()` takes this off the meter.
+
+    nimbus-issues #38 (Mark's site, 21 Dec 2026): a car on a DC charger on
+    the inverter's DC side is never in the meter. Taking its 20 kW off a
+    1.7 kW meter left period 0 with no house load at all. Each participant's
+    **Charging is in the whole-house meter** setting decides:
+    - `inside`: always taken off (the 22 Nov behaviour);
+    - `outside`: never taken off;
+    - `auto` (the default, and any participant saved before the setting):
+      taken off only while what is left of `meter_kw` holds it, with
+      `_METER_SLACK_KW` or `_METER_SLACK_SHARE` of room for the two sensors
+      updating at different moments. A charge bigger than the whole meter
+      cannot be inside it. With no meter reading, `auto` takes it off, as
+      before.
 
     Charging only (a participant discharging is not taken off). An unreadable
     sensor counts as nothing, so the meter is used as before.
@@ -208,16 +230,22 @@ def participants_charging_now_kw() -> float:
         return 0.0
     try:
         from ..const import (
+            CONF_BATTERY_PARTICIPANT_CHARGER_METERING,
             CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE,
             CONF_BATTERY_PARTICIPANT_POWER_SENSOR,
             DOMAIN,
+            PARTICIPANT_CHARGER_METERING_INSIDE,
+            PARTICIPANT_CHARGER_METERING_OUTSIDE,
             SUBENTRY_TYPE_BATTERY_PARTICIPANT,
         )
     except ImportError:  # pragma: no cover - standalone/cron path
         from const import (  # type: ignore[no-redef]
+            CONF_BATTERY_PARTICIPANT_CHARGER_METERING,
             CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE,
             CONF_BATTERY_PARTICIPANT_POWER_SENSOR,
             DOMAIN,
+            PARTICIPANT_CHARGER_METERING_INSIDE,
+            PARTICIPANT_CHARGER_METERING_OUTSIDE,
             SUBENTRY_TYPE_BATTERY_PARTICIPANT,
         )
     try:
@@ -226,11 +254,15 @@ def participants_charging_now_kw() -> float:
         return 0.0
     if not entries:
         return 0.0
+    room = meter_kw if meter_kw is not None and math.isfinite(meter_kw) else None
     total = 0.0
     for subentry in entries[0].subentries.values():
         if subentry.subentry_type != SUBENTRY_TYPE_BATTERY_PARTICIPANT:
             continue
         data = subentry.data
+        metering = data.get(CONF_BATTERY_PARTICIPANT_CHARGER_METERING)
+        if metering == PARTICIPANT_CHARGER_METERING_OUTSIDE:
+            continue
         sensor = data.get(CONF_BATTERY_PARTICIPANT_POWER_SENSOR)
         if not sensor:
             continue
@@ -241,10 +273,18 @@ def participants_charging_now_kw() -> float:
             continue
         if not math.isfinite(kw):
             continue
-        charging = (
-            kw if data.get(CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE) else -kw
+        charging = max(
+            0.0,
+            kw if data.get(CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE) else -kw,
         )
-        total += max(0.0, charging)
+        if charging <= 0.0:
+            continue
+        if metering != PARTICIPANT_CHARGER_METERING_INSIDE and room is not None:
+            slack = max(_METER_SLACK_KW, _METER_SLACK_SHARE * charging)
+            if charging > room + slack:
+                continue
+            room = max(0.0, room - charging)
+        total += charging
     return total
 
 
@@ -441,7 +481,17 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
     for subentry in entries[0].subentries.values():
         if subentry.subentry_type != SUBENTRY_TYPE_BATTERY_PARTICIPANT:
             continue
-        data = subentry.data
+        # The car's departure time and required charge as live entities
+        # (13 Dec 2026): their values win over the form's, no reload.
+        live_states = solver_shared.SubentryStates(
+            solver_shared.NATIVE.hass,
+            participant_live.entity_ids(
+                subentry.subentry_id, getattr(subentry, "title", None)
+            ),
+        )
+        data = participant_live.resolve(
+            subentry.data, getattr(subentry, "title", None), live_states
+        )
         name = data.get(CONF_BATTERY_PARTICIPANT_NAME) or subentry.subentry_id
         solver_shared._LOGGER.debug(
             "Nimbus #757 diag: found battery_participant subentry name=%r data_keys=%s",
@@ -701,13 +751,13 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
         elif departure_hour is not None and periods is not None:
             period_starts = periods.period_starts
             if period_starts is not None:
-                for idx, start in enumerate(period_starts):
-                    if sw._local(start).hour == int(departure_hour):
-                        must_have_soc_by_period_index = idx
-                        must_have_soc_kwh = (
-                            capacity_kwh * float(must_have_soc_pct) / 100.0
-                        )
-                        break
+                # To the minute (a time entity can say 07:30).
+                found = participant_live.departure_index(
+                    list(period_starts), float(departure_hour), sw._local
+                )
+                if found is not None:
+                    must_have_soc_by_period_index = found
+                    must_have_soc_kwh = capacity_kwh * float(must_have_soc_pct) / 100.0
                 # No matching period in THIS horizon -- a real, expected
                 # no-op (short manual solve, or the hour already passed
                 # today with no later occurrence in range), not an error.
@@ -886,6 +936,27 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
                 must_have_soc_kwh=must_have_soc_kwh,
                 shared_charger_group=shared_charger_group,
                 shared_charger_max_kw=shared_charger_max_kw,
+                charge_start_cost=participant_live.start_cost(
+                    data,
+                    getattr(subentry, "title", None),
+                    live_states,
+                    participant_live.is_car(data),
+                ),
+                charge_min_kw=min(
+                    participant_live.min_charge_kw(
+                        data,
+                        getattr(subentry, "title", None),
+                        live_states,
+                        participant_live.is_car(data),
+                    ),
+                    max_charge_kw,
+                ),
+                charge_awake_kw=participant_live.awake_kw(
+                    data,
+                    getattr(subentry, "title", None),
+                    live_states,
+                    participant_live.is_car(data),
+                ),
             )
         )
     solver_shared._LOGGER.debug(

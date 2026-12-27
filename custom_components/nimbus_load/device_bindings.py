@@ -386,7 +386,7 @@ def _price_scale(
     unit: Any, currency: str | None
 ) -> tuple[float | None, str | None, str | None]:
     """Exactly $/kWh, $/MWh and c/kWh (Mark Purcell, #1774), scaled once by
-    price_intervals.price_unit_scale. `¢/kWh` is the same cent unit, and the
+    price_intervals.price_unit_scale. `¢/kWh` and `ct/kWh` are the same cent unit, and the
     site's ISO code may stand for `$` (`AUD/kWh`, `AUD/MWh`). Another
     currency is refused (no FX); anything else, a unitless price included,
     is not a price unit."""
@@ -399,7 +399,9 @@ def _price_scale(
     money = money.strip()
     code = currency.upper()
     accepted = {f"{m}/{p}" for m in _SITE_MONEY_SYMBOLS - {"c", "¢"} for p in _PER}
-    accepted |= {f"{code}/{p}" for p in _PER} | {"c/kWh", "¢/kWh"}
+    accepted |= {f"{code}/{p}" for p in _PER}
+    # `ct/kWh` is c/kWh under its German name (nimbus #2872).
+    accepted |= {f"{c}/kWh" for c in price_intervals.CENT_SPELLINGS}
     if text in accepted:
         return price_intervals.price_unit_scale(text), f"{currency}/kWh", None
     foreign = _CURRENCY_SYMBOLS.get(money, money.upper()) != code

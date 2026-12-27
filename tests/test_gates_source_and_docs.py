@@ -927,7 +927,9 @@ EXPECTED_SPLIT = {
     # nimbus #1786: 16 -> 18 optional (the site's TNI and DLF code sensors).
     # Household, 20 Oct 2026: 18 -> 14, the four AEMO fields moved to the
     # Grid Prices step (above).
-    "_solver_sources_schema": (2, 14),
+    # 27 Dec 2026: 2 -> 0 required here. The two forecasts go through `_needed()`:
+    # empty is allowed only while nothing is chosen or found (a new home).
+    "_solver_sources_schema": (0, 14),
     "_switchboard_schema": (0, 1),
 }
 
@@ -1018,7 +1020,9 @@ class TestTheConfigSurfaceIsMeasured(unittest.TestCase):
         required = sum(r for r, _o in actual.values())
         self.assertEqual(
             required,
-            5,
+            # 27 Dec 2026: 5 -> 4, a new home may leave both forecasts empty
+            # (`_needed()`, which names Required once).
+            4,
             f"the number of genuinely required fields is now {required}, "
             f"not 5. If that went UP, a household's minimum setup just got "
             f"harder -- the one direction #448 is most concerned with."
@@ -1461,7 +1465,9 @@ def test_the_section_detector_sees_a_fully_qualified_import(tmp_path):
         assert "value of 0" in dumped, name
         assert "holds forward" in dumped, name
         desc = blob["options"]["step"]["solver_grid"]["data_description"]
-        assert "{" not in desc["solver_price_event_sensor"], name
+        # A brace nothing fills in breaks the form; `{money}` is filled in.
+        event = desc["solver_price_event_sensor"].replace("{money}", "")
+        assert "{" not in event, name
 
     # test_1179_the_solver_never_branches_on_the_weight_it_reports
     for name in ("lp.py", "network.py"):
@@ -1876,6 +1882,7 @@ _EXPECTED_HASHES = {
     3: "11f0ea93fda61d94b545172f6035e39af40a9edf38e1cf3dd26e33fe4488a64d",
     4: "9ea656c1af6164288b86f941218fb1309d1fd0bf457f015c1b0c529ea64c522c",
     5: "530dd57d6ec12d04ea0a7495b3eff9f16cd8c9d7d936a385e5e70ea207d84825",
+    6: "3802d5f64cf36a7f9cd06aca289b3907a2a0777b75cce4a8cffbb66afec3427c",
 }
 
 

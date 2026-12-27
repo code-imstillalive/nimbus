@@ -38,6 +38,7 @@ from ..const import (
     CONF_BATTERY_PARTICIPANT_CHARGE_LIMIT_ENTITY,
     CONF_BATTERY_PARTICIPANT_CHARGE_POWER_FORECAST_ENTITY,
     CONF_BATTERY_PARTICIPANT_CHARGER_CAR_ENTITY,
+    CONF_BATTERY_PARTICIPANT_CHARGER_METERING,
     CONF_BATTERY_PARTICIPANT_DEGRADATION_COST_PER_KWH,
     CONF_BATTERY_PARTICIPANT_DEPARTURE_HOUR,
     CONF_BATTERY_PARTICIPANT_DISCHARGE_POWER_FORECAST_ENTITY,
@@ -84,6 +85,9 @@ from ..const import (
     PARTICIPANT_ASSET_KIND_AUTO,
     PARTICIPANT_ASSET_KIND_STATIONARY,
     PARTICIPANT_ASSET_KIND_VEHICLE,
+    PARTICIPANT_CHARGER_METERING_AUTO,
+    PARTICIPANT_CHARGER_METERING_INSIDE,
+    PARTICIPANT_CHARGER_METERING_OUTSIDE,
 )
 from . import form_action_placeholders, missing_entity_errors
 
@@ -399,6 +403,24 @@ def _schema(defaults: dict[str, Any], currency: str | None = None) -> vol.Schema
                     PARTICIPANT_ASSET_KIND_STATIONARY,
                 ],
                 translation_key=CONF_BATTERY_PARTICIPANT_ASSET_KIND,
+            )
+        ),
+    )
+    # nimbus-issues #38: whether this participant's charging is inside the
+    # whole-house meter (const.py), for period 0's house load.
+    _optional_field(
+        schema_dict,
+        CONF_BATTERY_PARTICIPANT_CHARGER_METERING,
+        defaults.get(CONF_BATTERY_PARTICIPANT_CHARGER_METERING)
+        or PARTICIPANT_CHARGER_METERING_AUTO,
+        selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=[
+                    PARTICIPANT_CHARGER_METERING_AUTO,
+                    PARTICIPANT_CHARGER_METERING_INSIDE,
+                    PARTICIPANT_CHARGER_METERING_OUTSIDE,
+                ],
+                translation_key=CONF_BATTERY_PARTICIPANT_CHARGER_METERING,
             )
         ),
     )

@@ -350,6 +350,7 @@ def test_a_broken_registry_never_breaks_the_price_check(monkeypatch, providers):
         const.SUBENTRY_TYPE_BATTERY_TOWER,
         const.SUBENTRY_TYPE_CONTROLLABLE_LOAD,
         const.SUBENTRY_TYPE_BATTERY_PARTICIPANT,
+        const.SUBENTRY_TYPE_HOUSEHOLD_MEMBER,
     }
     assert (
         type(

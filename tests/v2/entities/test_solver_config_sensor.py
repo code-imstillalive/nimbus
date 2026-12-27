@@ -170,23 +170,19 @@ def test_a_setting_still_restoring_or_unreadable_is_unresolved(monkeypatch, capl
         )
 
     subs = {
-        "s1": participant("Car", **{sm.CONF_BATTERY_PARTICIPANT_DEPARTURE_HOUR: 0}),
+        "s1": participant("Car", battery_participant_departure_hour=0),
         "s2": participant(
-            "Van", **{sm.CONF_BATTERY_PARTICIPANT_TRIP_CALENDAR_ENTITY: "calendar.van"}
+            "Van", battery_participant_trip_calendar_entity="calendar.van"
         ),
         "s3": participant("Shed battery", battery_participant_kwh_per_100km=18.0),
         "s4": SimpleNamespace(subentry_type=sm.SUBENTRY_TYPE_LOAD, data={}),
         # Mark's "do both": "Report as" overrides the default either way.
         "s5": participant(
             "House battery with a deadline",
-            **{
-                sm.CONF_BATTERY_PARTICIPANT_DEPARTURE_HOUR: 17,
-                sm.CONF_BATTERY_PARTICIPANT_ASSET_KIND: "stationary",
-            },
+            battery_participant_departure_hour=17,
+            battery_participant_asset_kind="stationary",
         ),
-        "s6": participant(
-            "Bike", **{sm.CONF_BATTERY_PARTICIPANT_ASSET_KIND: "vehicle"}
-        ),
+        "s6": participant("Bike", battery_participant_asset_kind="vehicle"),
     }
     with monkeypatch.context() as mp:
         attrs = _sensor(mp, _numbers(), subentries=subs).extra_state_attributes
@@ -205,6 +201,8 @@ def test_a_setting_still_restoring_or_unreadable_is_unresolved(monkeypatch, capl
         _const.CONF_SOLVER_PRICE_SPIKE_OVERRIDE_ARMED,
         _const.CONF_SOLVER_CALIBRATED_OBJECTIVE_ENABLED,
         _const.CONF_SOLVER_NOWCAST_MEASUREMENT_ENABLED,
+        _const.CONF_SOLVER_CHARGE_START_FIRM_GUARD_ENABLED,
+        _const.CONF_SOLVER_CHARGE_START_WAIT_FIRM_ENABLED,
     )
     assert [
         k for k in read_by_the_solve if k not in sm._SOLVER_SWITCH_ENTITY_KEYS
@@ -232,6 +230,10 @@ def test_a_setting_still_restoring_or_unreadable_is_unresolved(monkeypatch, capl
     ):  # the two fields of the 2026-08-23 incident
         assert key in sm._SOLVER_ALL_KEYS
 
+    # no_plan_is_made_from_settings_still_being_restored
+    with monkeypatch.context() as mp:
+        _no_plan_is_made_from_settings_still_being_restored(mp)
+
 
 # --- every setting the solve reads reaches it (#485, 2026-08-23) -----------------------------
 # The solver reads its settings only through this sensor's attributes. A key
@@ -243,3 +245,38 @@ _hub_options = importlib.import_module(
     "custom_components.nimbus_load.flows.hub_options"
 )
 _const = importlib.import_module("custom_components.nimbus_load.const")
+
+
+def _no_plan_is_made_from_settings_still_being_restored(monkeypatch):
+    """26 Dec 2026: only the required settings held the first plan back; a P2P
+    block or a cost still being restored read as "not set"."""
+    key = "solver_p2p_block_1_rate_kw"
+    assert key in sm._SOLVER_NUMBER_ENTITY_KEYS and key not in sm._SOLVER_REQUIRED_KEYS
+    eid = f"number.nimbus_{key}"
+    states = {**_numbers(), eid: SimpleNamespace(state="unavailable")}
+    clock = SimpleNamespace(now=100.0)
+    waits, written = [], []
+    monkeypatch.setattr(sm.time, "monotonic", lambda: clock.now)
+    monkeypatch.setattr(
+        sm, "async_call_later", lambda _h, delay, fn: waits.append(fn) or (lambda: None)
+    )
+    s = _sensor(monkeypatch, states, renamed={f"hub1_{key}": eid})
+    reg = SimpleNamespace(disabled_by=None)
+    Registry.async_get = lambda self, _eid: reg
+    s.async_write_ha_state = lambda: written.append(s.native_value)
+    asyncio.run(s.async_added_to_hass())
+    assert s.native_value == "unconfigured"
+    attrs = s.extra_state_attributes
+    assert attrs["restoring"] is True and attrs["settings_restoring"] == [key]
+    # Back: said at once, not at the next poll.
+    states[eid] = SimpleNamespace(state="14.0")
+    waits.pop()(object())  # the timer
+    assert written == ["configured"]
+    # One that never comes back, or that the user disabled, stops nothing.
+    states[eid] = SimpleNamespace(state="unknown")
+    reg.disabled_by = "user"
+    assert s.native_value == "configured"
+    reg.disabled_by = None
+    assert s.native_value == "unconfigured"
+    clock.now += sm.SETTLE_S + 1
+    assert s.native_value == "configured"

@@ -170,6 +170,19 @@ function numOf(state) {
   return parseFloat(state.state);
 }
 
+// A price sensor's value in dollars (euro, ...) per kWh, by its own unit:
+// 7.32 ct/kWh is 0.0732 (nimbus #2872). The spellings are
+// price_intervals.MINOR_UNIT_SPELLINGS; anything else is taken as it stands.
+const TOPOLOGY_MINOR_UNITS = ["c", "\u00a2", "ct", "cts", "cent", "cents", "€ct", "ct€", "eurocent", "eurocents", "p", "pence", "\u00f8re", "\u00f6re", "ore", "rp", "rp.", "rappen", "gr", "grosz", "groszy"];
+function topologyPrice(state) {
+  const unit = String((state && state.attributes && state.attributes.unit_of_measurement) || "").trim().toLowerCase().replace(/ /g, "");
+  let scale = 1;
+  for (const [per, factor] of [["/kwh", 1], ["/mwh", 0.001]]) {
+    if (unit.endsWith(per)) scale = factor * (TOPOLOGY_MINOR_UNITS.includes(unit.slice(0, -per.length)) ? 0.01 : 1);
+  }
+  return numOf(state) * scale;
+}
+
 // Normalizes a power reading to watts before any magnitude/threshold
 // comparison -- entities on this system report power in either W or kW
 // depending on the sensor, and a raw-number threshold silently breaks
@@ -323,6 +336,25 @@ function topologyIgnoredEntries(config, attrs) {
 function liveEntityFromForecast(forecastEntityId) {
   const m = /^sensor\.nimbus_(.+)_forecast$/.exec(forecastEntityId);
   return m ? `sensor.${m[1]}` : null;
+}
+
+// The home's own currency sign and the name of its hundredth, from Home
+// Assistant's currency (nimbus #2872): "$" and "c" for every dollar, "€" and
+// "ct" for the euro. `amount` is the sign as it stands before a number.
+function nimbusTopologyMoney(hass) {
+  const code = (hass && hass.config && hass.config.currency) || "AUD";
+  let sign = "$";
+  try {
+    const parts = new Intl.NumberFormat("en", { style: "currency", currency: code, currencyDisplay: "narrowSymbol" }).formatToParts(0);
+    sign = parts.find((p) => p.type === "currency").value;
+  } catch (e) { /* not a currency code: the dollar sign, as before */ }
+  const cent = { EUR: "ct", GBP: "p", INR: "p", CHF: "Rp", SEK: "öre", NOK: "øre", DKK: "øre", PLN: "gr" }[code];
+  return {
+    sign,
+    amount: /[A-Za-zł]$/.test(sign) && sign !== "R" ? sign + " " : sign,
+    cent: cent || "c",
+    centSign: cent || "\u00a2",
+  };
 }
 
 class TopologyCard extends HTMLElement {
@@ -786,10 +818,13 @@ class TopologyCard extends HTMLElement {
     socEl.textContent = Number.isNaN(soc) ? "—" : `${soc.toFixed(0)}%`;
     group.appendChild(socEl);
 
+    // a sensor that is there but has no reading ("unavailable") is a dash too, not NaN
+    const whole = (e) => (e && Number.isFinite(numOf(e)) ? numOf(e).toFixed(0) : null);
+    const [soh, volts, temp] = [whole(sohState), whole(vState), whole(tState)];
     const stats = [
-      sohState ? `SOH ${numOf(sohState).toFixed(0)}%` : "SOH —",
-      vState ? `${numOf(vState).toFixed(0)}V` : "—V",
-      tState ? `${numOf(tState).toFixed(0)}°C` : "—°C",
+      soh === null ? "SOH —" : `SOH ${soh}%`,
+      `${volts === null ? "—" : volts}V`,
+      `${temp === null ? "—" : temp}°C`,
     ];
     const statEl = svgEl("text", { x, y: y + h / 2 - 6, "text-anchor": "middle", class: "node-value-sub", style: `fill:${COLORS.textDim}` });
     statEl.textContent = stats.join("  ·  ");
@@ -932,6 +967,13 @@ class TopologyCard extends HTMLElement {
 
   // Live proportional supply mix (solar / battery-discharge / grid-import)
   // feeding the switchboard right now -- null when idle. Unit-normalized.
+  // 1 for a grid meter that reads positive while importing, -1 for one that
+  // counts the other way (Solver tab: grid meter positive is import).
+  _gridSign() {
+    const s = this._hass && this._hass.states["sensor.nimbus_solver_config"];
+    return s && (s.attributes || {}).solver_grid_meter_positive_is_import === false ? -1 : 1;
+  }
+
   _busMix(cfg) {
     let solarW = 0;
     (cfg.inverters || []).forEach((inv) => (inv.pv_strings || []).forEach((s) => {
@@ -940,7 +982,7 @@ class TopologyCard extends HTMLElement {
     }));
     const battW = cfg.switchboard.battery_power ? toWatts(this._entityState(cfg.switchboard.battery_power)) : NaN;
     const batteryW = !Number.isNaN(battW) && battW > 0 ? battW : 0;
-    const gridW = toWatts(this._entityState(cfg.switchboard.grid_meter));
+    const gridW = toWatts(this._entityState(cfg.switchboard.grid_meter)) * this._gridSign();
     const gridImportW = !Number.isNaN(gridW) && gridW > 0 ? gridW : 0;
     const total = solarW + batteryW + gridImportW;
     if (total < 5) return null;
@@ -1436,13 +1478,14 @@ class TopologyCard extends HTMLElement {
     const gmY = busTop - 70;
     const meterState = this._entityState(cfg.switchboard.grid_meter);
     const meterVal = fmtValue(meterState);
-    const buyPrice = cfg.switchboard.import_price ? numOf(this._entityState(cfg.switchboard.import_price)) : NaN;
-    const sellPrice = cfg.switchboard.export_price ? numOf(this._entityState(cfg.switchboard.export_price)) : NaN;
+    const buyPrice = cfg.switchboard.import_price ? topologyPrice(this._entityState(cfg.switchboard.import_price)) : NaN;
+    const sellPrice = cfg.switchboard.export_price ? topologyPrice(this._entityState(cfg.switchboard.export_price)) : NaN;
     const impDaily = cfg.switchboard.import_energy_daily ? fmtValue(this._entityState(cfg.switchboard.import_energy_daily)) : null;
     const expDaily = cfg.switchboard.export_energy_daily ? fmtValue(this._entityState(cfg.switchboard.export_energy_daily)) : null;
     const gmSub = [];
+    const money = nimbusTopologyMoney(this._hass);
     if (!Number.isNaN(buyPrice) || !Number.isNaN(sellPrice)) {
-      gmSub.push(`Buy ${Number.isNaN(buyPrice) ? "—" : "$" + buyPrice.toFixed(2)}  ·  Sell ${Number.isNaN(sellPrice) ? "—" : "$" + sellPrice.toFixed(2)}`);
+      gmSub.push(`Buy ${Number.isNaN(buyPrice) ? "—" : money.amount + buyPrice.toFixed(2)}  ·  Sell ${Number.isNaN(sellPrice) ? "—" : money.amount + sellPrice.toFixed(2)}`);
     }
     if (impDaily || expDaily) {
       gmSub.push(`↓${impDaily ? impDaily.text : "—"}  ↑${expDaily ? expDaily.text : "—"}`);
@@ -1451,7 +1494,8 @@ class TopologyCard extends HTMLElement {
     // against a live reading (-11.5kW while genuinely selling): negative =
     // exporting/selling, positive = importing/buying -- matches how
     // _busMix() already treats this same entity elsewhere in this file.
-    const meterW = toWatts(meterState);
+    // A meter that counts the other way is turned round (_gridSign).
+    const meterW = toWatts(meterState) * this._gridSign();
     const exporting = meterVal.healthy && !Number.isNaN(meterW) && meterW < -5;
     const importing = meterVal.healthy && !Number.isNaN(meterW) && meterW > 5;
     const gridActive = exporting || importing;

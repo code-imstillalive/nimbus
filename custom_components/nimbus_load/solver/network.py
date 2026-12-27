@@ -421,6 +421,43 @@ DEFAULT_ADEQUACY_EARLINESS_BUDGET_KW: float = MIN_CHARGE_DISCHARGE_COST_SPREAD
 # genuinely coexist rather than one silently overpowering the other.
 DEFAULT_BATTERY_CHARGE_EARLINESS_BUDGET_KW: float = MIN_CHARGE_DISCHARGE_COST_SPREAD / 2
 
+# House battery first (household, 13 Dec 2026: "House battery first always").
+# On a site with participants (a car, a second battery), spare energy that
+# can go to the home battery or to a participant for the same money goes to
+# the home battery first; a participant takes what the home battery cannot
+# (it is full, or at its charge rate). All of it only beside a participant
+# that is there for this solve (plugged in) and only in the tie-break (secondary) objective, so a site with
+# one battery is unchanged and no real price is outbid:
+# - WHEN: the home battery's charge-earliness budget is this many times the
+#   others' (0.2 against 0.005 $/kWh across the whole horizon), so of two
+#   plans that fill both, the one that fills the home battery first wins;
+# - HOW MUCH: each kWh charged into a participant carries that same 0.2
+#   $/kWh, more than charging the home battery costs at any time in the
+#   plan, so when there is not enough for both the home battery gets it
+#   (without this the earliness cost alone sent it to the participant);
+# - the home battery is tied to its previous plan (proximal_weight) for
+#   period 0 only, and there doing MORE than that plan said, charging or
+#   carrying the house, is free. Measured with the tie as it was: after a
+#   car's departure charge had taken all the spare solar, the home
+#   battery's plan of 0 kW held it idle while 4.4 kW was sold; and on a
+#   morning with more sun than the previous plan expected it stayed on
+#   that plan's slow ramp;
+# - a kWh taken OUT of a participant that can discharge (a second battery)
+#   carries the same 0.2 $/kWh. Without this and the line above the second
+#   battery picked up every wobble of the house's use at night (measured:
+#   73 starts and stops in 33 hours against 17).
+# The size is measured: at 10x the anchor and the smoothness term (0.005
+# $/kW and 0.005 $/kWh a step) still held a 5 kW home battery at 2.6 kW
+# beside a car; at 40x it charges at 5 kW. These are tie-break weights, not
+# prices: whatever their size they cannot move the plan's real cost by more
+# than the slack the tie-break solve is given on it (lp.py's
+# _LEX_PRIMARY_TIE_ABS_SLACK, $1e-7, and $1e-5 on its one retry: a
+# thousandth of a cent). A car's required charge by its departure is a constraint,
+# above every cost. With the calibrated objective off there is no tie-break
+# objective and none of this is added: as real costs they would outbid
+# prices.
+HOME_FIRST_EARLINESS_FACTOR: float = 40.0
+
 # nimbus issue #328 (Mark Purcell) -- multiplier applied to the LARGEST
 # real $/kWh figure in play (peak import price, peak export price, and
 # the highest terminal_value_breakpoints rate if configured) to derive
@@ -458,6 +495,53 @@ def complete_offer_curve(plan: Plan) -> Plan:
     if plan.offer_curve_deferred is None:
         return plan
     return replace(plan, **plan.offer_curve_deferred(), offer_curve_deferred=None)
+
+
+def excess_and_short_rates(
+    import_price: Any, export_price: Any, bonus_price: Any = None
+) -> tuple[float, float]:
+    """($/kWh for importing over the limit, $/kWh a P2P block falls short).
+
+    A short kWh (#1761) costs ten times the dearest import (at least $5) and
+    more than it could earn or save anywhere else, so a block is delivered
+    whenever something real can. The excess (#390) costs more still, also after
+    the sale it would pay for: until 26 Dec 2026 it cost less, and a block
+    bigger than the inverter can carry over the house was planned as delivered
+    in full, the house "imported" beside the export, which one meter can't
+    show."""
+
+    def largest(prices: Any) -> float:
+        return 0.0 if prices is None else float(np.max(np.abs(prices)))
+
+    real = largest(import_price) + largest(export_price) + largest(bonus_price)
+    base = max(10.0 * float(np.max(import_price)), 5.0)
+    return 1.1 * base + 2.0 * real, base + real
+
+
+#: A battery that starts under its minimum has this long to get back to it.
+MIN_SOC_RECOVERY_HOURS = 24.0
+
+
+def soc_floor_kwh(battery: BatteryConfig, hours: Any) -> NDArray[np.float64]:
+    """The lowest level the plan may use at the end of each period, kWh:
+    `min_soc_kwh`, or for a battery already under it, the level it is at now
+    until MIN_SOC_RECOVERY_HOURS have gone by, or until `recovery_hours`, the
+    time the plan is back over it (`_minimum_applies_once_back`).
+
+    The penalty for being under the minimum counts in every period and beats
+    any price, so such a battery was filled back up at once, at the evening's
+    dearest price if that is when a sensor slipped 0.1 % under it (26 Dec
+    2026). #328 asks for "charging at cheap import windows, waiting through
+    export windows": it may now wait for the best one within a day, never goes
+    lower meanwhile, and gives nothing out below where it is."""
+    floor = np.full(len(hours), float(battery.min_soc_kwh))
+    if battery.initial_soc_kwh < battery.min_soc_kwh:
+        ends = np.cumsum(np.asarray(hours, dtype=np.float64))
+        until = MIN_SOC_RECOVERY_HOURS
+        if battery.recovery_hours is not None:
+            until = min(until, float(battery.recovery_hours))
+        floor[ends <= until + 1e-9] = max(0.0, float(battery.initial_soc_kwh))
+    return floor
 
 
 def soft_soc_penalty(
@@ -992,17 +1076,16 @@ class Plan:
     #   "still_two_way" every re-solve was optimal and pairs are still two-way
     direction_exclusivity: str = "not_checked"
     direction_two_way_pairs: int = 0
-    # nimbus issue #1654 (option A): what the period-0 direction hysteresis
-    # did on this solve. One of "off", "no_previous", "same_mode" (the same
-    # site mode as the previous plan: no switch, nothing pinned),
-    # "kept" (the previous direction, pinned, cost within the margin),
-    # "switched" (the switch saved more than the margin, or the pin was
-    # infeasible), "blocked" (a period-0 constraint rules the previous
-    # direction out, so no pinned re-solve ran; #773), "export_floor" and
-    # "grid_charge" (the pin was refused: it sold more below the export
-    # floor, or bought its charge from the grid; #2066), "kept_from_surplus"
-    # (the previous charge, cut to what the solar surplus carries, kept).
-    # `period0_hysteresis_delta` is pinned minus free cost, $.
+    # What the rule for a change of mode in period 0 did on this solve
+    # (solver_plan.period0_mode_gate). One of "off", "no_previous",
+    # "same_mode" (the mode running: no change), "self_consume" (back to the
+    # default) and "left_forced" (an import or export ended): both published
+    # at once; "blocked" (a period-0 commitment rules staying out), "floor"
+    # (staying would take the battery to its floor), "switched" (the change
+    # earns the Mode Change Minimum Gain or more) and "kept" (it earns less:
+    # this is the plan that stays). `period0_hysteresis_delta` is what the
+    # change earns over its dwell, $ (the staying plan's cost less the
+    # changing plan's).
     period0_hysteresis: str = "off"
     # The mode each period means for the site (solver_plan.site_modes:
     # self_consume / hold / export / import), set by the assembly once the
@@ -1010,18 +1093,19 @@ class Plan:
     site_modes: tuple[str, ...] = ()
     period0_hysteresis_delta: float | None = None
     # nimbus #1654 step 1 (3 Dec 2026): whether period 0's Hold while
-    # importing pays -- "not_holding", "pays", "self_consume" (it doesn't:
-    # publish Self-Consume), "floor" (the battery would reach its Min SoC or
-    # reserve covering the import: hold), "no_check" (the re-solve failed),
-    # "hold_kept_switch_cap" / "self_consume_switch_cap" (a flip the 6-an-hour
-    # backstop refused while the check acts: the Hold, or Self-Consume, last
-    # published is kept).
+    # importing pays -- "not_holding", "pays", "self_consume" (it doesn't),
+    # "floor" (the battery would reach its Min SoC or
+    # reserve covering the import: hold), "no_check" (the re-solve failed).
+    # A record: it changes nothing published.
     # `period0_hold_check_delta` is covering-the-import minus holding, $.
     period0_hold_check: str = "not_holding"
     period0_hold_check_delta: float | None = None
-    # True only on a record-only Hold check flip that the switch backstop
-    # would have refused had the check acted (solver_plan.period0_hold_check).
-    period0_hold_check_would_cap: bool | None = None
+    # A participant's (an EV's) period-0 keep rule (solver_plan.
+    # period0_participant_hysteresis; a tester's car, 12 Dec 2026): per
+    # participant name, "kept" (its previous setting kept: stopping it saved
+    # no more than the margin), "switched", or "failed" (the pinned re-solve
+    # did not solve, or did not hold it). {} when the plan stops none.
+    participant_hysteresis: dict = field(default_factory=dict)
     # nimbus issue #788 (Mark Purcell, real live finding: a ~$34 credit
     # leaking into terminal_value_credit that #781's own soc_penalty fix
     # didn't touch). Root cause: grid_import_excess[t]'s own LP cost is
@@ -1442,6 +1526,8 @@ def _add_proximal_penalty(
     proximal_weight: float,
     *,
     use_secondary: bool = False,
+    free_increase: bool = False,
+    free_decrease: bool = False,
 ) -> None:
     """Add the L1-linearized deviation penalty (mechanism 1, this
     module's own docstring) for one dispatch-variable family across every
@@ -1502,19 +1588,24 @@ def _add_proximal_penalty(
         # only thing standing between the LP and flip-flopping the live
         # command, which is why its magnitude there matters.
         penalty_cost = proximal_weight
+        # `free_increase` (house battery first, HOME_FIRST_EARLINESS_FACTOR):
+        # going ABOVE the previous value costs nothing; going below it does.
+        increase_cost = 0.0 if free_increase else penalty_cost
+        # `free_decrease`: the same for going BELOW it (selling less).
+        decrease_cost = 0.0 if free_decrease else penalty_cost
         dev_pos = p.add_variable(
             f"prox_pos_{family}_{new_idx}",
             lb=0.0,
-            cost=0.0 if use_secondary else penalty_cost,
+            cost=0.0 if use_secondary else increase_cost,
         )
         dev_neg = p.add_variable(
             f"prox_neg_{family}_{new_idx}",
             lb=0.0,
-            cost=0.0 if use_secondary else penalty_cost,
+            cost=0.0 if use_secondary else decrease_cost,
         )
         if use_secondary:
-            p.set_secondary_cost(dev_pos, penalty_cost)
-            p.set_secondary_cost(dev_neg, penalty_cost)
+            p.set_secondary_cost(dev_pos, increase_cost)
+            p.set_secondary_cost(dev_neg, decrease_cost)
         p.add_eq_constraint(
             {var_names[new_idx]: 1.0, dev_pos: -1.0, dev_neg: 1.0}, prev_value
         )
@@ -1583,6 +1674,145 @@ def _add_intraplan_smoothness_penalty(
             {var_names[t]: 1.0, var_names[t - 1]: -1.0, dev_pos: -1.0, dev_neg: 1.0},
             0.0,
         )
+
+
+#: Above this a battery counts as charging (kW).
+_CHARGING_KW = 0.05
+
+#: A charger's starts are counted period by period this far ahead (hours).
+#: A binary for every period of a two-day plan took a one-car solve from
+#: 0.1 s to 6-8 s and a two-car solve to 10-40 s (measured 13 Dec 2026, 200
+#: periods, three price sets); counted for the first 6 hours it is 0.35-0.6 s.
+#: The switching this stops is in the next minutes, and the plan is solved
+#: again long before the later hours arrive.
+CHARGE_START_HORIZON_H = 6.0
+
+
+# $ per kWh of awake draw that a period "on" at no charge costs, with no
+# start cost set: above the deepest negative price the NEM allows (-$1/kWh),
+# so being paid to stay awake is never worth it.
+_AWAKE_SHORTFALL_PER_KWH = 2.0
+
+
+def _add_charge_start_cost(
+    p: LPProblem,
+    name: str,
+    charge_names: Sequence[str],
+    start_cost: float,
+    *,
+    hours: NDArray[np.float64] | Sequence[float],
+    min_kw: float = 0.0,
+    charging_before: bool,
+    horizon_h: float = CHARGE_START_HORIZON_H,
+    awake_kw: float = 0.0,
+    max_kw: float = 0.0,
+) -> dict[int, dict[str, float]]:
+    """Each start of this battery's charging costs `start_cost` $ (13 Dec
+    2026, a tester's car charger on/off 9 times in two hours).
+
+    For each period starting inside `horizon_h`, a binary `on[t]` bounds the
+    charge by its own upper bound, and `start[t]` is at least
+    `on[t] - on[t-1]`; period 0 is compared with whether it was charging in
+    the previous plan, so continuing costs nothing and each new start costs.
+    Past `horizon_h` no period has its own binary: any later charging at all
+    costs one start, through one binary for the whole stretch, so putting
+    the charge off to tomorrow is not a free way round the cost. Its rate
+    is free: a cost in proportion to the highest late rate (a plain variable,
+    #2828) pushed tomorrow's charge into a thin, even trickle from sun-up
+    instead of full speed from spare solar (a tester, 21 Dec 2026). It is
+    an approximation, one `start_cost` in total, and a charge that runs
+    across the boundary pays it too; the boundary moves on with every
+    solve, so neither reaches the periods that are dispatched.
+
+    While on, the charge is at least the charger's minimum, `min_kw` (never
+    more than the period's own bound: a period that can only charge slowly
+    still charges). That floor is soft. A car within a few minutes of full,
+    or one that must reach exactly its capacity, can need less than
+    minimum x period; a hard floor made that plan infeasible. Running a
+    whole period under the floor costs what a start costs, in proportion to
+    the shortfall, so staying "on" at nothing is never cheaper than
+    stopping, and any charge the bounds allow stays possible: the model is
+    feasible exactly when it was without this cost.
+
+    A car awake while it charges (purcell-lab nimbus-issues #42, Mark
+    Purcell, 22 Dec 2026): `awake_kw` is drawn at the wall for as long as it
+    charges, whatever the rate, so slow charging costs more than its kWh
+    show. Inside `horizon_h` it is load in the power balance while `on[t]`,
+    so the plan itself works out whether it comes from the grid, spare solar
+    or the battery. Past it there are no per-period binaries, so each kWh
+    charged carries `awake_kw / max_kw` kWh of load, the draw as if the car
+    charged at its full rate: linear, the least the draw can cost, and it
+    stops charge moved past the horizon looking cheaper. The returned
+    coefficients are what the power balance adds as demand, by period.
+    With only the awake draw set, the charger-minimum floor still holds,
+    its shortfall costed above any negative price, so "on" with no charge
+    is never chosen just to be paid for the draw.
+
+    Adds nothing when both the start cost and the awake draw are 0, or the
+    battery can never charge."""
+    awake_load: dict[int, dict[str, float]] = {}
+    if start_cost <= 0.0 and awake_kw <= 0.0:
+        return awake_load
+    bounds = [(v, p.upper_bound(v)) for v in charge_names]
+    if not any(ub > 0.0 for _v, ub in bounds):
+        return awake_load
+    previous: str | None = None
+    elapsed_h = 0.0
+    late: list[tuple[str, float]] = []
+    for t, (v, ub) in enumerate(bounds):
+        # (the margin: summed period lengths are not exact)
+        counted = t == 0 or elapsed_h < horizon_h - 1e-6
+        elapsed_h += float(hours[t])
+        if not counted:
+            if ub > 0.0:
+                late.append((v, ub))
+                if awake_kw > 0.0 and max_kw > 0.0:
+                    awake_load[t] = {v: awake_kw / max_kw}
+            continue
+        on = p.add_variable(f"charge_on_{name}_{t}", binary=True)
+        if ub > 0.0:
+            # on <=> charging: at most its bound when on.
+            p.add_ub_constraint({v: 1.0, on: -ub}, 0.0)
+            if awake_kw > 0.0:
+                awake_load[t] = {on: awake_kw}
+            # At least the floor when on, less a costed shortfall. (A bound
+            # that is itself under a trickle has no floor to hold.)
+            floor = min(max(min_kw, 2 * _CHARGING_KW), ub)
+            if (start_cost > 0.0 or awake_kw > 0.0) and floor >= 2 * _CHARGING_KW:
+                # A whole period under the floor costs a start, or, with
+                # only the awake draw set, more than the most a negative
+                # price could pay for that draw (Mark Purcell, nimbus-issues
+                # #42: otherwise a full car stays "on" at nothing to be paid
+                # for the extra load).
+                shortfall = max(
+                    start_cost, awake_kw * float(hours[t]) * _AWAKE_SHORTFALL_PER_KWH
+                )
+                under = p.add_variable(
+                    f"charge_under_{name}_{t}",
+                    lb=0.0,
+                    ub=floor,
+                    cost=shortfall / floor,
+                )
+                p.add_ub_constraint({v: -1.0, under: -1.0, on: floor}, 0.0)
+        else:
+            p.add_ub_constraint({on: 1.0}, 0.0)
+        if start_cost <= 0.0:
+            previous = on
+            continue
+        start = p.add_variable(f"charge_start_{name}_{t}", lb=0.0, cost=start_cost)
+        if previous is None:
+            # start >= on - before
+            p.add_ub_constraint({on: 1.0, start: -1.0}, 1.0 if charging_before else 0.0)
+        else:
+            # start >= on[t] - on[t-1]
+            p.add_ub_constraint({on: 1.0, previous: -1.0, start: -1.0}, 0.0)
+        previous = on
+    if not late or start_cost <= 0.0:
+        return awake_load
+    on_late = p.add_variable(f"charge_on_{name}_late", binary=True, cost=start_cost)
+    for v, ub in late:
+        p.add_ub_constraint({v: 1.0, on_late: -ub}, 0.0)
+    return awake_load
 
 
 def _add_group_direction_binary(
@@ -2369,6 +2599,11 @@ def _build_plan_once(
     # secondary costs, so a MIP solve is exactly as safe to route
     # through the secondary channel as a pure LP one).
     _use_secondary_costs = solve_options is not None
+    # House battery first (HOME_FIRST_EARLINESS_FACTOR): a tie-break, so only
+    # where there is a secondary objective, and only beside a participant.
+    # A participant that is away for this solve (unplugged) does not count:
+    # that site plans exactly as one with no participant.
+    _home_first = _use_secondary_costs and any(b.available for b in batteries[1:])
 
     # nimbus issue #493 (Signals 4/7 of #489): grid.import_limit_kw/
     # export_limit_kw may now be a plain scalar (every existing caller)
@@ -2526,6 +2761,7 @@ def _build_plan_once(
     discharge_vars: dict[str, list[str]] = {}
     soc_vars: dict[str, list[str]] = {}
     underfill_vars: dict[str, list[str]] = {}
+    soc_floors: dict[str, NDArray[np.float64]] = {}
     overfill_vars: dict[str, list[str]] = {}
     for b_idx, b in enumerate(batteries):
         # nimbus issue #563 item 2 / #779: b.available=False makes both
@@ -2692,9 +2928,11 @@ def _build_plan_once(
         # period0_pin_net_kw. Equality ROWS rather than bounds, so a pin the
         # other constraints cannot meet shows up as a non-optimal status on
         # the diagnostic re-solve instead of an lb > ub ValueError.
+        # Any battery (13 Dec 2026): it was batteries[0] only, so the pin the
+        # cars' keep rule (#2794) set on a car was dropped, and its "pinned"
+        # re-solve was the free plan again, judged "kept" at no cost.
         if (
-            b_idx == 0
-            and b.available
+            b.available
             and b.period0_pin_net_kw is not None
             and n > 0
             and 0 not in gated_periods
@@ -2744,6 +2982,7 @@ def _build_plan_once(
         # could otherwise "unlock" extra terminal-value credit, or extra
         # discharge headroom, by pretending SoC is lower than it really
         # is).
+        soc_floors[b.name] = soc_floor_kwh(b, hours)
         underfill_vars[b.name] = [
             p.add_variable(
                 f"battery_soc_underfill_{b.name}_{t}", lb=0.0, ub=b.min_soc_kwh
@@ -2759,10 +2998,10 @@ def _build_plan_once(
             for t in range(n)
         ]
         for t in range(n):
-            # soc[t] + underfill[t] >= min_soc_kwh
+            # soc[t] + underfill[t] >= min_soc_kwh (the recovery floor before it)
             p.add_ub_constraint(
                 {soc_vars[b.name][t]: -1.0, underfill_vars[b.name][t]: -1.0},
-                -b.min_soc_kwh,
+                -float(soc_floors[b.name][t]),
                 name=shadow_prices.soc_min_row(b.name, t),
             )
             # soc[t] - overfill[t] <= max_soc_kwh
@@ -2779,6 +3018,7 @@ def _build_plan_once(
             p.set_cost(underfill_vars[b.name][t], soft_soc_penalty_per_kwh)
             p.set_cost(overfill_vars[b.name][t], soft_soc_penalty_per_kwh)
         _add_soft_reserve(p, b, soc_vars[b.name], n)
+        _add_reserve_hourly_cost(p, b, soc_vars[b.name], hours)
         _add_overnight_need(p, b, soc_vars[b.name], n)
         _add_charge_by(p, b, soc_vars[b.name], n)
     # A P2P-pinned period's export is NET export: no ordinary grid import
@@ -3390,28 +3630,25 @@ def _build_plan_once(
     # synthetic test grid, or a genuine data gap) where 10x a near-zero
     # price would be too cheap to actually deter reaching for this before
     # exhausting every real, cheaper option first.
-    import_excess_penalty_rate = max(10.0 * float(np.max(effective_import_price)), 5.0)
-    # nimbus #1761: each kWh a block falls short costs more than the #390
-    # import excess plus the best that kWh could earn anywhere (export price
-    # and bonus), so the LP only falls short when nothing feasible delivers it.
-    block_short_penalty_rate = (
-        import_excess_penalty_rate
-        + float(np.max(np.abs(effective_import_price)))
-        + float(np.max(np.abs(effective_export_price)))
-        + (
-            float(np.max(np.abs(grid.export_bonus_price)))
-            if grid.export_bonus_price is not None
-            else 0.0
-        )
+    import_excess_penalty_rate, block_short_penalty_rate = excess_and_short_rates(
+        effective_import_price, effective_export_price, grid.export_bonus_price
     )
     for t, short in block_short.items():
         p.set_cost(short, block_short_penalty_rate * hours[t])
     # nimbus #2228: the battery sell margin. sold[t] >= grid_export[t] -
     # solar_used[t] is the export the solar in that period can't account
     # for, so it came from a battery; at a positive cost the LP holds sold[t]
-    # at exactly that. Energy the battery puts into the house is never in
-    # it. Off (no variables) at 0.
+    # at exactly that. Off (no variables) at 0.
+    # And sold[t] >= grid_export[t] - the solar the house leaves over: a battery
+    # that covers the house so that more solar can be sold is selling too.
+    # Without this a battery emptied itself through the house on any sunny
+    # afternoon, at prices the margin was set to refuse. Covering the house
+    # when no more than the spare solar goes out is still not charged.
     if grid.battery_sell_margin > 0 and batteries:
+        spare_solar = np.array(effective_solar_kw, dtype=np.float64)
+        for load in loads:
+            spare_solar = spare_solar - load.forecast_kw
+        spare_solar = np.maximum(spare_solar, 0.0)
         for t in range(n):
             if sell_margin_exempt[t]:
                 continue  # a committed block (see sell_margin_exempt above)
@@ -3420,6 +3657,11 @@ def _build_plan_once(
                 {grid_export[t]: 1.0, solar_used[t]: -1.0, sold: -1.0},
                 0.0,
                 name=f"battery_sold_{t}",
+            )
+            p.add_ub_constraint(
+                {grid_export[t]: 1.0, sold: -1.0},
+                float(spare_solar[t]),
+                name=f"battery_sold_past_spare_solar_{t}",
             )
             p.set_cost(sold, grid.battery_sell_margin * hours[t])
     # nimbus issue #1480: per-battery (charge, discharge) loss tie-break
@@ -3542,12 +3784,21 @@ def _build_plan_once(
             )
             battery_earliness_rate = battery_charge_earliness_budget_kw / horizon_hours
             for b in batteries:
+                # house battery first (HOME_FIRST_EARLINESS_FACTOR): the home
+                # battery earlier, a participant's kWh dearer than any of its
+                home_first = 1.0
+                participant_kwh = 0.0
+                if _home_first and b is batteries[0]:
+                    home_first = HOME_FIRST_EARLINESS_FACTOR
+                elif _home_first:
+                    participant_kwh = (
+                        battery_charge_earliness_budget_kw * HOME_FIRST_EARLINESS_FACTOR
+                    )
                 for t in range(n):
                     cost = (
-                        battery_earliness_rate
-                        * float(elapsed_hours[t])
-                        * float(hours[t])
-                    )
+                        battery_earliness_rate * home_first * float(elapsed_hours[t])
+                        + participant_kwh
+                    ) * float(hours[t])
                     if cost != 0.0:
                         if _use_secondary_costs:
                             p.set_secondary_cost(charge_vars[b.name][t], cost)
@@ -3556,6 +3807,18 @@ def _build_plan_once(
                             # nimbus issue #1480: only PRIMARY-channel
                             # costs are part of total_cost.
                             earliness_costs.setdefault(b.name, np.zeros(n))[t] = cost
+                    if participant_kwh:
+                        # ... and out of it: of two batteries that could
+                        # carry the house, the home battery does, and does
+                        # so first (a participant's kWh out is dearer the
+                        # sooner it is taken: twice at the start of the
+                        # plan, falling to once at its end)
+                        p.set_secondary_cost(
+                            discharge_vars[b.name][t],
+                            participant_kwh
+                            * (2.0 - float(elapsed_hours[t]) / horizon_hours)
+                            * float(hours[t]),
+                        )
     # Two-tier export bonus (see elements.py's own GridConfig docstring):
     # export_bonus[t] earns an EXTRA revenue credit on top of whatever
     # grid_export[t] already earns at the base rate above -- set_cost()
@@ -3671,16 +3934,37 @@ def _build_plan_once(
                 # infeasible. overfill[idx], pinned to max(0, soc - max_soc)
                 # by the same dominant penalty, takes the excess off; raising
                 # it further only shrinks the credit and adds penalty.
+                # A capped checkpoint (terminal_value_period_caps_kwh) credits at
+                # most `cap` kWh above the floor; the rest goes to an uncredited
+                # slack that earns nothing. The segments still fill highest rate
+                # first, so the kWh the cap keeps are the most valuable ones.
+                cap = (
+                    (b.terminal_value_period_caps_kwh or {}).get(idx)
+                    if idx != n - 1
+                    else None
+                )
+                uncredited = (
+                    {p.add_variable(f"terminal_uncredited_{b.name}_{idx}", lb=0.0): 1.0}
+                    if cap is not None
+                    else {}
+                )
                 p.add_eq_constraint(
                     {
                         **{seg: 1.0 for seg in seg_vars},
+                        **uncredited,
                         soc_vars[b.name][idx]: -1.0,
                         underfill_vars[b.name][idx]: -1.0,
                         overfill_vars[b.name][idx]: 1.0,
                     },
-                    -b.min_soc_kwh,
+                    -float(soc_floors[b.name][idx]),
                     name=f"terminal_value_segments_fill_{b.name}_{idx}",
                 )
+                if cap is not None:
+                    p.add_ub_constraint(
+                        {seg: 1.0 for seg in seg_vars},
+                        cap,
+                        name=f"terminal_value_cap_{b.name}_{idx}",
+                    )
                 for seg, (_width, rate) in zip(
                     seg_vars, b.terminal_value_breakpoints, strict=True
                 ):
@@ -3716,6 +4000,10 @@ def _build_plan_once(
         (grid_import, "grid_import", prev_grid_import),
         (grid_export, "grid_export", prev_grid_export),
     ):
+        # House battery first: beside a participant, selling LESS than the
+        # previous plan said is free, in every period. Held to that plan, a
+        # car plugged in under spare solar took 0.2 to 1.9 kW while 1.4 kW
+        # went on being sold for the next 90 minutes (measured).
         _add_proximal_penalty(
             p,
             var_names,
@@ -3724,6 +4012,7 @@ def _build_plan_once(
             prev_values,
             proximal_weight,
             use_secondary=_use_secondary_costs,
+            free_decrease=_home_first and var_names is grid_export,
         )
         if max_rate_kw is not None:
             _add_rate_limit(
@@ -3756,22 +4045,49 @@ def _build_plan_once(
         if previous_plan is not None
         else {}
     )
+    # A car's draw while it is awake to charge (nimbus-issues #42): demand
+    # in the power balance, by period, from _add_charge_start_cost.
+    awake_load: dict[int, dict[str, float]] = {}
     for b in batteries:
         prev_bp = prev_batteries_by_name.get(b.name)
         prev_charge_b = prev_bp.charge_kw if prev_bp is not None else None
         prev_discharge_b = prev_bp.discharge_kw if prev_bp is not None else None
+        for t, extra in _add_charge_start_cost(
+            p,
+            b.name,
+            charge_vars[b.name],
+            b.charge_start_cost,
+            hours=hours,
+            min_kw=b.charge_min_kw,
+            awake_kw=b.charge_awake_kw,
+            max_kw=b.max_charge_kw,
+            charging_before=bool(
+                prev_charge_b is not None
+                and len(prev_charge_b) > 0
+                and float(prev_charge_b[0]) > _CHARGING_KW
+            ),
+        ).items():
+            awake_load.setdefault(t, {}).update(extra)
         for var_names, family, prev_values in (
             (charge_vars[b.name], f"charge_{b.name}", prev_charge_b),
             (discharge_vars[b.name], f"discharge_{b.name}", prev_discharge_b),
         ):
+            # House battery first: the home battery is tied to its previous
+            # plan for period 0 only (the one dispatched), and there doing
+            # MORE than that plan said is free. Tied for the whole horizon,
+            # a morning with more sun than the previous plan expected left
+            # it on that plan's slow ramp while the car took the rest
+            # (measured from 05:30: 1.34 kWh into it against 2.60 on main).
+            home_first_b = _home_first and b is batteries[0]
             _add_proximal_penalty(
                 p,
                 var_names,
                 family,
-                alignment,
+                {0: alignment[0]} if home_first_b and 0 in alignment else alignment,
                 prev_values,
                 proximal_weight,
                 use_secondary=_use_secondary_costs,
+                free_increase=home_first_b,
             )
             if max_rate_kw is not None:
                 _add_rate_limit(
@@ -4072,14 +4388,14 @@ def _build_plan_once(
     # enough to be mistaken for a genuine price difference. Deliberately
     # no separate household-facing field, same "no consumer parameter"
     # posture #613 itself established.
-    if thermal_loads and DEFAULT_ADEQUACY_EARLINESS_BUDGET_KW > 0.0:
+    if thermal_loads and adequacy_earliness_budget_kw > 0.0:
         horizon_hours_thermal = float(np.sum(hours))
         if horizon_hours_thermal > 0.0:
             elapsed_hours_thermal = np.concatenate(
                 ([0.0], np.cumsum(hours, dtype=np.float64)[:-1])
             )
             thermal_earliness_rate = (
-                DEFAULT_ADEQUACY_EARLINESS_BUDGET_KW / horizon_hours_thermal
+                adequacy_earliness_budget_kw / horizon_hours_thermal
             )
             for tl in thermal_loads:
                 window_end = min(tl.deadline_period, n - 1)
@@ -4276,6 +4592,9 @@ def _build_plan_once(
                 terms.get(discharge_vars[b.name][t], 0.0) + 1.0
             )
             terms[charge_vars[b.name][t]] = terms.get(charge_vars[b.name][t], 0.0) - 1.0
+        # A car awake while charging draws at the wall too (nimbus-issues #42).
+        for var, coef in awake_load.get(t, {}).items():
+            terms[var] = terms.get(var, 0.0) - coef
         rhs = plain_load_total[t]
         for sl in sheddable_loads:
             # served = forecast - shed, moved to the LHS as -shed (a
@@ -4372,7 +4691,7 @@ def _build_plan_once(
                         soc_vars[b.name][t - 1]: -1.0,
                         underfill_vars[b.name][t - 1]: -1.0,
                     },
-                    -b.min_soc_kwh,
+                    -float(soc_floors[b.name][t - 1]),
                 )
             # (3) Combined-direction cap (nimbus issue #245, kept PER
             # PARTICIPANT under #467 -- two independent battery systems
@@ -5199,7 +5518,9 @@ def _build_plan_once(
         def _costs_at(
             imp: NDArray[np.float64], exp: NDArray[np.float64]
         ) -> dict[str, float]:
-            excess_rate = max(10.0 * float(np.max(imp)), 5.0)
+            excess_rate, short_rate = excess_and_short_rates(
+                imp, exp, grid.export_bonus_price
+            )
             costs = {
                 grid_import[0]: float(imp[0]) * hours0,
                 grid_export[0]: -(float(exp[0]) - export_pen0(float(exp[0]))) * hours0,
@@ -5208,16 +5529,6 @@ def _build_plan_once(
                 costs[grid_import_excess[t]] = (float(imp[t]) + excess_rate) * float(
                     hours[t]
                 )
-            short_rate = (
-                excess_rate
-                + float(np.max(np.abs(imp)))
-                + float(np.max(np.abs(exp)))
-                + (
-                    float(np.max(np.abs(grid.export_bonus_price)))
-                    if grid.export_bonus_price is not None
-                    else 0.0
-                )
-            )
             for t, short in block_short.items():
                 costs[short] = short_rate * float(hours[t])
             for b in batteries:
@@ -5571,7 +5882,15 @@ def _build_plan_once(
         sheddable_loads=plan_sheddable,
         adequacy_loads=plan_adequacy,
         thermal_loads=plan_thermal,
-        total_cost=result.objective,
+        total_cost=(
+            None
+            if result.objective is None
+            # The price of a short block only makes the plan deliver what it
+            # can. It is not money: left in, a block bigger than the inverter
+            # carries showed as dollars "left at end" on the Solver tab.
+            else float(result.objective)
+            - block_short_penalty_rate * float(np.sum(p2p_block_short_arr * hours))
+        ),
         soc_penalty_cost=soc_penalty_cost,
         iterations=result.iterations,
         duals=result.duals,
@@ -5821,6 +6140,32 @@ def _add_soft_reserve(p, b, soc_vars: list[str], n: int) -> None:
                 {held[t - 1]: 1.0, held[t]: -1.0, drawn[t]: -1.0}, 0.0, name=draw_name
             )
         p.set_cost(drawn[t], price)
+
+
+def _add_reserve_hourly_cost(p, b, soc_vars: list[str], hours: Any) -> None:
+    """What each kWh under the reserve costs for each hour it stays there
+    (Mark Purcell, 27 Dec 2026).
+
+    The release price above is paid once per kWh, so a battery that sold into
+    its reserve for a spike had no reason to hurry back, and one that starts
+    under the reserve had none to refill. short[t] >= reserve - soc[t], costed
+    at `reserve_hourly_cost` times the period's hours: a short dip is cheap, a
+    long one isn't. It counts the battery's real level in every period of the
+    reserve's window, also under `min_soc_kwh`, which stays the hard limit.
+    Off (no variables at all) unless the reserve and the cost are positive."""
+    reserve = min(float(b.reserve_kwh), float(b.max_soc_kwh))
+    rate = float(b.reserve_hourly_cost)
+    if reserve <= 0.0 or rate <= 0.0:
+        return
+    window = b.reserve_period_indices
+    for t, soc in enumerate(soc_vars):
+        if window is not None and t not in window:
+            continue
+        short = p.add_variable(
+            f"battery_reserve_short_{b.name}_{t}", lb=0.0, ub=reserve
+        )
+        p.add_ub_constraint({soc: -1.0, short: -1.0}, -reserve)
+        p.set_cost(short, rate * float(hours[t]))
 
 
 def _add_overnight_need(p, b, soc_vars: list[str], n: int) -> None:
@@ -6180,6 +6525,39 @@ def _block_under_way_is_short(periods: PeriodGrid, previous_plan: Plan | None) -
     return old is not None and old < len(flags) and bool(flags[old])
 
 
+def _minimum_applies_once_back(plan: Plan, kwargs: dict[str, Any]) -> Plan:
+    """A battery that starts under its minimum has a day to get back to it. Once
+    the plan is back, the minimum applies again: without this it filled up by
+    noon and planned to sell itself down under the minimum in the evening, energy
+    the next solve would not let it use (Mark Purcell, 27 Dec 2026).
+
+    Whether the plan is back is known only once it is solved, so a plan that
+    goes under again is solved a second time, with the minimum from the period
+    it was first reached. `kwargs` carries that on to the solves after this one.
+    A second solve that isn't optimal returns the first plan."""
+    if plan.status != "optimal":
+        return plan
+    ends = np.cumsum(np.asarray(kwargs["periods"].hours, dtype=np.float64))
+    by_name = {b.name: b for b in plan.batteries}
+    batteries, again = [], False
+    for b in kwargs["batteries"]:
+        if b.initial_soc_kwh < b.min_soc_kwh and b.name in by_name:
+            soc = np.asarray(by_name[b.name].soc_kwh, dtype=np.float64)
+            back = np.flatnonzero(soc >= b.min_soc_kwh - 1e-6)
+            if back.size and soc[back[0] :].min() < b.min_soc_kwh - 1e-6:
+                first = int(back[0])
+                b = replace(b, recovery_hours=float(ends[first - 1]) if first else 0.0)
+                again = True
+        batteries.append(b)
+    if not again:
+        return plan
+    second = _build_plan_exclusive(**{**kwargs, "batteries": batteries})
+    if second.status != "optimal":
+        return plan
+    kwargs["batteries"] = batteries
+    return second
+
+
 def _deliver_short_blocks_first(plan: Plan, kwargs: dict[str, Any]) -> Plan:
     """A P2P block the battery cannot deliver in full is delivered from its
     start, at its real cost, and the plan says how far short it is.
@@ -6225,42 +6603,63 @@ def _deliver_short_blocks_first(plan: Plan, kwargs: dict[str, Any]) -> Plan:
     hours = np.asarray(periods.hours, dtype=np.float64)[:n]
     fixed = np.asarray(grid.fixed_export_kw, dtype=np.float64)[:n]
     under_way = _block_under_way_is_short(periods, kwargs["previous_plan"])
+    # The most that can leave the site in each period: the batteries at full
+    # power and the solar, less the house.
+    carry = np.full(n, sum(float(bt.max_discharge_kw) for bt in kwargs["batteries"]))
+    carry += np.asarray(kwargs["solar"].forecast_kw, dtype=np.float64)[:n]
+    for load in kwargs["loads"] or []:
+        carry -= np.asarray(load.forecast_kw, dtype=np.float64)[:n]
+    carry = np.maximum(carry, 0.0)
+    floor_kwh = sum(float(bt.min_soc_kwh) for bt in kwargs["batteries"])
+
+    def lacks_energy(a: int, b: int) -> bool:
+        """Short because the battery runs out, which is what this pass is for. A
+        block the inverter can't carry over the house is short too, with energy
+        to spare: that one is delivered as far as it goes, never weighed
+        against its sale price and dropped (26 Dec 2026)."""
+        beyond = np.maximum(fixed[a:b] - carry[a:b], 0.0)
+        short = np.maximum(plan.p2p_block_short_kw[a:b] - beyond, 0.0)
+        short_kwh = float(np.sum(short * hours[a:b]))
+        left_kwh = float(plan.battery_soc_kwh[b - 1]) - floor_kwh
+        return short_kwh > P2P_SHORT_BLOCK_MIN_KWH and left_kwh < short_kwh
+
     short_runs = [
         (a, b)
         for a, b in _committed_runs(fixed)
         # A period-0 price-spike override (#694) exports above the pin: that
         # block is the override's this solve.
         if not (a == 0 and plan.grid_export_kw[0] > fixed[0] + 1e-6)
-        and (
-            (a == 0 and under_way)
-            or float(np.sum(plan.p2p_block_short_kw[a:b] * hours[a:b]))
-            > P2P_SHORT_BLOCK_MIN_KWH
-        )
+        and ((a == 0 and under_way) or lacks_energy(a, b))
     ]
     if not short_runs:
         return plan
     optional = np.zeros(len(grid.export_price), dtype=np.bool_)
     for a, b in short_runs:
         optional[a:b] = True
-    worth = _build_plan_exclusive(
-        **{
-            **kwargs,
-            "grid": replace(grid, fixed_export_optional=optional),
-            # What it is worth, not what the last plan did: the pull toward
-            # the previous plan costs more per kW than five minutes of sale
-            # earns, and would hand back the last plan's delivery.
-            "previous_plan": None,
-            "compute_signals": False,
-            "compute_offer_curve": False,
-        }
-    )
+    # dict[str, Any] spelled out: mypy 2.5 infers the literal's value type as
+    # a union and rejects the ** unpacking against each parameter.
+    worth_kwargs: dict[str, Any] = {
+        **kwargs,
+        "grid": replace(grid, fixed_export_optional=optional),
+        # What it is worth, not what the last plan did: the pull toward
+        # the previous plan costs more per kW than five minutes of sale
+        # earns, and would hand back the last plan's delivery.
+        "previous_plan": None,
+        "compute_signals": False,
+        "compute_offer_curve": False,
+    }
+    worth = _build_plan_exclusive(**worth_kwargs)
     if worth.status != "optimal":
         return plan
     front = np.asarray(grid.fixed_export_kw, dtype=np.float64).copy()
     for a, b in short_runs:
         left = float(np.sum(worth.grid_export_kw[a:b] * hours[a:b]))
         for t in range(a, b):
-            rate = min(float(fixed[t]), max(left, 0.0) / float(hours[t]))
+            # Laid out faster than it can leave, the rest was lost instead of
+            # following in the next period.
+            rate = min(
+                float(fixed[t]), float(carry[t]), max(left, 0.0) / float(hours[t])
+            )
             front[t] = rate if rate > 1e-6 else 0.0
             left -= front[t] * float(hours[t])
     final = _build_plan_exclusive(
@@ -6342,7 +6741,8 @@ def build_plan(
         "solve_options": solve_options,
         "lp_solve_hook": lp_solve_hook,
     }
-    return _deliver_short_blocks_first(_build_plan_exclusive(**kwargs), kwargs)
+    plan = _minimum_applies_once_back(_build_plan_exclusive(**kwargs), kwargs)
+    return _deliver_short_blocks_first(plan, kwargs)
 
 
 class _AllDirections(frozenset):

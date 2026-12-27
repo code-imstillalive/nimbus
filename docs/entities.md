@@ -11,6 +11,54 @@ Each sub-device is a HA device parented to the hub via `via_device`. The parent 
     **Settings**, and turn on **Enabled**. An install that already had these
     sensors keeps them as they were.
 
+## Night record
+
+`sensor.nimbus_night_record` compares what the plan said the night would do with what the meters say it did. The Solver tab shows it under **Performance**, with a chart of what made each of the last 14 nights better or worse. It changes nothing in the plan.
+
+- **The night** comes from the plan: the longest run of hours in which the battery is discharging, or the sun gives less than the house uses and the battery isn't charging. The plan is kept as it stood when the night began.
+- **State:** how far the night missed the plan, in kWh. Below zero, it ended worse than planned. It counts the battery level at the end and any buying the plan didn't foresee.
+- **`causes_kwh`:** the starting level, the house, export, solar, and the battery and its losses. They always add up to the miss.
+- **`balance`:** every kWh accounted for. `remainder_kwh` is what no reading explains: conversion between the battery and the meter, a load the house meter doesn't see, or two meters that disagree.
+- **`battery`:** what 1 % of the battery really delivered (`kwh_per_point`), beside what your capacity, health and efficiency settings say (`kwh_per_point_planned`). If the two differ night after night, a setting is off.
+- **`watch`:** compares the remainder with the last 14 nights. `check` is one unusual night, `alert` is two in a row the same way. It needs 7 nights first, and can't see a load much under 0.1 kW.
+- **`second_opinion`:** where the Energy dashboard's counters differ from the meters by more than 3 %. Only reported, never used.
+- **`tonight`:** how the coming night may really end, from about an hour before it begins. `level_low` and `level_high` are where the battery will end on 8 nights in 10, `buying` is whether it may have to buy (unlikely, possible, more likely than not), and `may_buy_kwh` is how much on 1 night in 10. It comes from this record's own last 30 misses and gets wider after rough nights, so it needs 14 recorded nights first. `track_record` is on how many of the last nights it held, and `range` keeps what was said about the night in the record.
+- **`missing`:** readings the night couldn't be judged without. A sensor needs a state class (Home Assistant keeps statistics for it) to be read here.
+
+It reads the Solver's battery level, battery power, solar power and whole-house sensors and the grid meter. Without a whole-house sensor the house is worked out from the others (`house_worked_out`), so there is no remainder to watch. 90 nights are kept; the last 14 are in `nights`.
+
+## Price learning
+
+`sensor.nimbus_price_learning` is what the prices Nimbus has learned to correct are worth here. The **Scorecard** tab shows it. Nothing is needed to start it, and no plan uses it until *Automatic* is on and your own days have proved it.
+
+- **What it learns.** Every hour it keeps the price forecast the plan is about to use, whatever its source, and later what the price was. From the last two weeks it learns how much of a surprising price comes true, by how far ahead it was said, and which way the forecast leans at each time of day. The corrected price is the average of the two. The next hour is left alone, and nothing is said in the first three days.
+- **How it is proved.** Each hour the plan is solved twice more in the background, for two batteries that don't exist: one on the forecast as it is, one on the corrected one. Both start each day (at 06:00) at your battery's real level and are played against your real house, sun and prices, with the same blocks, limits and settings. What a battery still holds at the end counts at the day's cheap price. Only your home battery is played; a car and the loads Nimbus plans do what the real plan has them do, the same for both.
+- **State:** the mean a day over the last counted days (14, or your *Days of proof*), in your currency. Above zero: the corrected prices were cheaper. A day counts with 20 of its 24 hours played.
+- **`status`:** `learning` (the first three days), `watching` (too few counted days), `proven` (they earned money, on at least twice as many days as they lost it, and would have without the two best), `unproven` (they earned, but not that clearly), `no_gain`, `off`, or `too_slow` (the plan itself takes 20 seconds or more, so the test is left out).
+- **`better`**, **`same`**, **`worse`:** days of those counted; within 2 cents is the same. **`per_day_without_best_two`** says whether one or two days made the gain.
+- **`using`:** whether the plan has the corrected prices now. **`automatic`:** whether it may.
+- **`lessons`:** per side, `believe_percent` for the next hour, 1-3, 3-6, 6-12, 12-24 and over 24 hours ahead; `lean_cents` for each three hours of the day, 6 to 12 hours ahead; and `miss_cents`, the mean miss 12 to 24 hours ahead, as forecast and corrected.
+
+It all runs by itself. The settings are on the **Scorecard** tab:
+
+- **Automatic** (`switch.nimbus_solver_price_learning_live`, off by default). It can be switched on from the first day: the plan starts using the learned prices once they are proved, and stays with them while they earn. When the last days earn nothing, or lose on more days than they gain, or the last five all lose, the plan leaves them by itself, the test goes on, and it takes them up again once they are proved again. Nimbus sends a notification each time.
+- **Days of proof** (`number.nimbus_solver_price_learning_days`, 14; from 10 to 30).
+- **Price learning** (`switch.nimbus_solver_price_learning_enabled`, on by default). Off, nothing is learned, tested or used; what it knew is kept.
+
+Changing your buy or sell price sensor starts it all again.
+
+## Battery learned
+
+`sensor.nimbus_battery_learned` is what 1 % of the battery really gives, learned from its own nights, beside what your capacity, health and efficiency settings say. The Solver tab shows it under **Performance**, with a chart of how far off it and your settings were on each of the last 14 nights. It is being tested: no plan uses it. **Battery learning** (`switch.nimbus_battery_learning_enabled`, on by default) switches it off; its card then says so.
+
+- **State:** kWh the house and grid get out of 1 %, over the last nights. `kwh_per_point_low`, `_middle` and `_high` are the same below 20 %, from 20 to 50 % and above 50 %, because 1 % isn't worth the same everywhere. `kwh_per_point_planned` is your settings' figure.
+- **`status`:** `shape` (three parts, from 14 nights), `one_number` (3 to 13 nights), `learning` (fewer), `no_history` (Home Assistant keeps no statistics for the sensors: they need a state class), `not_set_up` or `off`.
+- **`test`:** the last nights, each predicted only from the nights before it, with the energy that really left the battery. `learned_error` and `settings_error` are how far each was off through the night, in points of battery level; `learned_closer` is on how many nights the learned one won. The settings are today's, also for nights before you changed them. `nine_in_ten_within` is how far the end of the night was off on nine nights in ten.
+- **`battery_changed`:** the day the battery's size changed (a module added, or one failed). Only the nights since are used.
+- **`arriving_share`:** of what leaves the battery, the share the house and grid receive. Without a whole-house or grid sensor it is unknown and taken as 1.
+
+It reads Home Assistant's hourly long-term statistics, once a day after noon, so it can learn from nights before Nimbus was installed. Nights with readings that can't be true are left out.
+
 ## Nimbus Quality
 
 Publishes the Efficiency Performance Ratio (EPR) and the cost decomposition behind it. Recomputed every solve tick.
@@ -179,6 +227,26 @@ lowest temperature, rain in mm, average cloud). Its attributes add `rain_rate` a
 (mm/h) and `storm_energy` (CAPE, J/kg) now. Conditions: `sunny`, `clear-night`, `partlycloudy`,
 `cloudy`, `rainy`, `pouring`, `lightning-rainy` (thunderstorms: CAPE of 800 J/kg or more with
 shower rain).
+
+## Load forecasts and the weather
+
+A hot day makes most homes use more that evening, and a cold night does the same where the heating is electric. Each load's forecast learns this from the load's own history and the hub's **Temperature sensor**, then follows the temperature forecast ahead. When a heatwave breaks, the forecast comes down the same day.
+
+Nothing is configured. Where cooling and heating start, how much each degree costs at each part of the day, and how many hours the building stays warm or cold are all learned, over a range that covers cold and tropical climates. A load that doesn't follow the weather (a pool pump, gas heating) learns nothing and keeps its forecast as it was. It is used only on a load whose days really rise and fall with the weather, and it stops when it makes the last two weeks clearly harder to forecast, for example after an air conditioner is removed.
+
+It needs a temperature sensor, in °C or °F, and about nine days of history for both it and the load. Beyond the days Home Assistant keeps its readings (10 unless you changed it), it learns from the hourly averages Home Assistant keeps for good, when the sensors have them (`state_class: measurement`). Without a temperature forecast, the hours ahead take yesterday's temperatures. A weather service forecasts for its own spot, so its usual difference from your sensor is learned and added.
+
+A load's power forecast sensor shows what was learned, under `pattern` and then `weather`:
+
+| Attribute | What it is |
+|---|---|
+| `state` | `on`; `off` (switched off, or no temperature sensor); `not_better` (it would not have helped lately, or there is too little history to tell); `no_effect` (this load doesn't follow the weather); `too_little_temperature` |
+| `cooling_from_c`, `heating_from_c` | the temperature past which it starts |
+| `cooling_kw_per_c`, `heating_kw_per_c` | kW for each degree past that: at night (02:00 to 08:00), by day (to 16:00), in the afternoon (to 19:00) and in the evening (to 02:00), in local time |
+| `cooling_hours_remembered`, `heating_hours_remembered` | how many hours of temperature count |
+| `next_24h_kwh` | how much of the next 24 hours' forecast is the weather's |
+
+`switch.nimbus_load_weather_enabled` (Solver tab, **Features**, **Load follows weather**) turns it off for every load.
 
 ## Load forecast totals
 

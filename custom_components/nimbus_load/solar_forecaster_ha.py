@@ -46,6 +46,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
+from . import backup_pause
 from .const import (
     CONF_PV_STRING_AZIMUTH,
     CONF_PV_STRING_ENTITY,
@@ -534,6 +535,8 @@ class SolarForecasterRuntime:
 
     def _save_wh_hours(self, wh: dict[str, float]) -> None:
         """Today's hours as forecast, so the Energy dashboard keeps them through a restart."""
+        if backup_pause.paused():
+            return  # the next forecast saves them
         self.dir.mkdir(parents=True, exist_ok=True)
         tmp = self._wh_path().with_suffix(".tmp")
         tmp.write_text(json.dumps(wh))
@@ -745,6 +748,7 @@ class SolarForecasterRuntime:
         """At YARDSTICK_HOUR: each other solar forecast's "tomorrow" total, kept in the forecaster's
         own file, so the scoreboard can judge it even where the recorder does not keep its sensors
         (a recorder that excludes Solcast, say)."""
+        await backup_pause.async_wait()
         found = find_yardsticks(self.hass)
         tomorrow = (dt_util.now(self.tz).date() + dt.timedelta(days=1)).isoformat()
         snap: dict[str, float] = {}
@@ -807,12 +811,14 @@ class SolarForecasterRuntime:
         tmp.replace(self._snapshot_path())
 
     async def _tick_weather(self, _now) -> None:
+        await backup_pause.async_wait()
         await self._async_weather()
 
     async def _tick_forecast(self, _now) -> None:
         await self._async_forecast()
 
     async def _tick_train(self, _now) -> None:
+        await backup_pause.async_wait()
         await self._async_train()
         await self._async_yardsticks()  # also picks up a forecaster installed since
         await self._async_forecast()

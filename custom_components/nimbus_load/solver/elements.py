@@ -704,6 +704,15 @@ class BatteryConfig:
     # actual problem found.
     terminal_value_period_indices: list[int] | None = None
 
+    # The most kWh above the floor the curve may credit at a checkpoint
+    # ({period index: kWh}; a checkpoint not listed, and the horizon's last
+    # period, are not capped). With P2P blocks (5 Dec 2026, a reviewer's
+    # note on #2748): the checkpoint where a block opens credits only what
+    # that evening needs, so a small spike a few cents above the evening
+    # can sell what the block would never use. None (the default) caps
+    # nothing, byte-identical to before this field existed.
+    terminal_value_period_caps_kwh: dict[int, float] | None = None
+
     # SoC-dependent max power curves (2026-08-21, direct household ask --
     # two real physical phenomena, precisely named: real lithium charge
     # current genuinely tapers as SoC approaches full (the CC->CV curve
@@ -948,6 +957,28 @@ class BatteryConfig:
     # declared -- the conservative, physically-safe reading when a
     # household's config is momentarily inconsistent across two
     # subentries describing the one real charger.
+    # A car charger's start (household and a tester, 13 Dec 2026: "it's
+    # been on/off 9 times"): $ the plan pays each time this battery's
+    # charging starts. With solar only, the house battery and a car are
+    # worth almost the same, so each re-plan tipped the car on or off; a
+    # start that changes nothing at the grid now costs more than it gains.
+    # Starts are counted period by period for the next
+    # network.CHARGE_START_HORIZON_H hours. 0 (the default) adds nothing.
+    charge_start_cost: float = 0.0
+    # The least this battery charges at while it charges (kW): a car charger
+    # cannot run below its minimum current (6 A, about 1.4 kW single phase).
+    # Used with charge_start_cost, so "charging" is a real charge, never a
+    # trickle kept on to dodge a start. Never above a period's own bound,
+    # and soft: charging under it costs up to one start per period, so a
+    # car a few minutes from full can still be topped up (see
+    # network._add_charge_start_cost). 0: any amount above a trickle.
+    charge_min_kw: float = 0.0
+    # What a car draws at the wall while it is awake to charge (kW), on top
+    # of the charge itself (purcell-lab nimbus-issues #42): load in the
+    # power balance while charging, so a slow charge costs what it really
+    # does. 0 (the default, and anything not a car) adds nothing; leave it
+    # at 0 when the charging efficiency was measured from wall to battery.
+    charge_awake_kw: float = 0.0
     shared_charger_group: str | None = None
     shared_charger_max_kw: float | None = None
 
@@ -994,13 +1025,17 @@ class BatteryConfig:
     # now suppresses the override for a gated period; see its own
     # discharge_vars construction for the full reasoning.
     spike_override_discharge_kw: float | None = None
-    # nimbus issue #1417: DIAGNOSTIC ONLY -- never set on a solve whose plan is
-    # published. Pins this battery's period-0 NET power (positive = discharge,
+    # nimbus issue #1417: set only by a re-solve (the period-0 pin instrument
+    # and the keep rules, #1654 and #2794), never by a site's settings. Pins
+    # this battery's period-0 NET power (positive = discharge,
     # negative = charge) with two equality rows, so a re-solve can price "keep
-    # doing what the previous plan said" against the free solve. Only honoured
-    # on batteries[0], and ignored where period 0 is gated or a spike override
-    # is active (both already fix period 0 for a real reason). See
-    # solver_plan.period0_crossing_delta().
+    # doing what the previous plan said" against the free solve. Honoured on
+    # any battery (13 Dec 2026: it was batteries[0] only, so the pin the cars'
+    # keep rule sets, solver_plan.period0_participant_hysteresis, did
+    # nothing), and ignored where period 0 is gated or, for the home battery
+    # (batteries[0], the only one a spike override applies to), a spike
+    # override is active (both already fix period 0 for a real reason).
+    # See solver_plan.period0_crossing_delta().
     period0_pin_net_kw: float | None = None
     # nimbus #1654 step 2 (Mark Purcell, 3 Dec 2026): how many periods from
     # period 0 the pin above holds. The direction margin judges keeping the
@@ -1015,6 +1050,14 @@ class BatteryConfig:
     # the reserve is never forced to refill. 0 / 0 = off, unchanged plans.
     reserve_kwh: float = 0.0
     reserve_release_price: float = 0.0
+    # Mark Purcell, 27 Dec 2026: $/kWh for each hour under the reserve, in the
+    # same periods. Counts the battery's real level, also when it starts under
+    # the reserve or under min_soc_kwh. 0 = off.
+    reserve_hourly_cost: float = 0.0
+    # Set by build_plan() itself, for a battery that starts under min_soc_kwh:
+    # the hours after which the plan is back over it and the minimum applies
+    # again (network._minimum_applies_once_back). None: a day.
+    recovery_hours: float | None = None
     # nimbus #1654: the periods the reserve applies in. None = every period
     # (the original all-day reserve). Outside these periods there is no
     # reserve at all, so the energy it held can be sold freely the moment
@@ -1262,6 +1305,15 @@ class BatteryConfig:
             ):
                 msg = f"terminal_value_period_indices contains duplicates (got {self.terminal_value_period_indices}) -- the same period would be double-priced"
                 raise ValueError(msg)
+        if self.terminal_value_period_caps_kwh:
+            listed = set(self.terminal_value_period_indices or [])
+            for idx, cap in self.terminal_value_period_caps_kwh.items():
+                if idx not in listed:
+                    msg = f"terminal_value_period_caps_kwh names period {idx}, which is not a checkpoint in terminal_value_period_indices"
+                    raise ValueError(msg)
+                if not cap >= 0.0:
+                    msg = f"terminal_value_period_caps_kwh must be >= 0 kWh (got {cap} at period {idx})"
+                    raise ValueError(msg)
         if self.charge_power_curve is not None:
             _validate_power_curve(
                 "charge_power_curve",

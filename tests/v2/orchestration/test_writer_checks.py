@@ -172,6 +172,31 @@ def test_a_canonical_forecast_is_read_in_kw_with_its_bands(ha, monkeypatch, tmp_
         )
         assert got is out
 
+    # test_regret_names_why_its_dollars_cannot_be_read (Forgejo nimbus-issues
+    # #34: regret_reliable stayed true on a day the meter disagreed by 30 kWh)
+    ok = {"regret_reliable": True}
+    for args, want in [
+        ((ok, True, None, "agrees", False), None),
+        ((ok, None, None, "not_checked", False), None),
+        ((ok, True, None, "disagrees", False), "grid_meter_disagrees"),
+        ((ok, False, "achieved_soc_low", "agrees", False), "achieved_soc_low"),
+        ((ok, False, None, "agrees", False), "achieved_soc_disagrees"),
+        ((ok, False, None, "disagrees", False), "achieved_soc_disagrees"),
+        ((ok, True, None, "disagrees", True), "price_source_stale"),
+        (
+            (
+                {"regret_reliable": False, "epr_reason": "oracle_beaten"},
+                True,
+                None,
+                "agrees",
+                False,
+            ),
+            "oracle_beaten",
+        ),
+        (({"regret_reliable": False}, True, None, "agrees", False), "oracle_beaten"),
+    ]:
+        assert quality_reports._regret_reason(*args) == want, args
+
     # test_each_stored_day_carries_the_first_reason_it_cannot_be_trusted
     for entry, code in [
         ({}, None),
@@ -241,6 +266,23 @@ def test_a_canonical_forecast_is_read_in_kw_with_its_bands(ha, monkeypatch, tmp_
         # One per cycle, oldest first.
         assert out == {"repaired": [{"date": "2026-09-22", "summary": {"ok": 1}}]}
         assert rescored == [(3, {"2026-09-22"})]
+
+    # test_delivery_limits_compare_the_home_battery_with_its_own_plan
+    # (Forgejo nimbus-issues #34): on a site with battery participants the plan
+    # sensor's current_battery_kw is the fleet's, so the check reads the home
+    # battery's own planned-power sensor; a home-battery-only site has none.
+    assert (
+        quality_reports._home_planned_power_entity()
+        == quality_reports.FLEET_PLANNED_POWER_ENTITY
+    )
+    ha.states[quality_reports.HOME_PLANNED_POWER_ENTITY] = {
+        "state": "-4.2",
+        "attributes": {"battery_name": "home"},
+    }
+    assert (
+        quality_reports._home_planned_power_entity()
+        == quality_reports.HOME_PLANNED_POWER_ENTITY
+    )
 
 
 # --- how far a day's score can be trusted -----------------------------------------

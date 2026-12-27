@@ -16,15 +16,19 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import shutil
 from collections.abc import Callable
 
 # Not `import time`: loading the `time` platform (time.py) sets this
 # package's attribute `time` to that submodule, replacing the stdlib module
 # here -- `time.monotonic()` then raised AttributeError and setup failed
 # (devhub, 11 Oct 2026).
+from pathlib import Path
 from time import monotonic
+from types import MappingProxyType
 from typing import Any
 
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
@@ -37,12 +41,14 @@ from homeassistant.loader import async_get_integration
 from . import frontend, health, participant_watch, services, solver_runtime
 from .const import (
     CONF_LOAD_SENSOR,
+    CONF_SIGNAL_ROLE,
     CONF_SOLVE_ON_PRICE_CHANGE,
     CONF_SOLVE_ON_PRICE_CHANGE_DEBOUNCE_S,
     CONF_SOLVER_IMPORT_PRICE_SENSOR,
     DEFAULT_SOLVE_ON_PRICE_CHANGE,
     DEFAULT_SOLVE_ON_PRICE_CHANGE_DEBOUNCE_S,
     DOMAIN,
+    SIGNAL_ROLE_OTHER,
     SUBENTRY_TYPE_LOAD,
     SUBENTRY_TYPE_SIGNAL,
 )
@@ -107,6 +113,7 @@ _P2P_BLOCK_START_SECOND = 5
 # lands on the meter (10.3-12.8 kW against a 12 kW block at the normal cadence; flat at
 # ~15 s). Outside a block nothing changes.
 _P2P_BLOCK_REPLAN_SECONDS = (5, 20, 35, 50)
+_P2P_BLOCK_SECOND_TICK = _P2P_BLOCK_REPLAN_SECONDS[1]
 _P2P_BLOCK_REPLAN_MIN_GAP_S = 14.0
 
 # Same idempotent-unsub pattern as _solver_timer_unsub above -- both to
@@ -241,6 +248,28 @@ def _async_remove_retired_switches(
         if entity_id is not None:
             registry.async_remove(entity_id)
             _LOGGER.info("Nimbus: removed the retired switch %s", entity_id)
+
+
+# Numbers a release added and a later one removed, deleted the same way.
+# - solver_hold_min_saving: 0.140.0. Its job (a Hold worth too little is not
+#   entered) is done by the Mode Change Minimum Gain, in dollars per change,
+#   for every mode (solver_plan.period0_mode_gate).
+RETIRED_NUMBER_KEYS: tuple[str, ...] = ("solver_hold_min_saving",)
+
+
+def _async_remove_retired_numbers(
+    hass: HomeAssistant, entry: NimbusConfigEntry
+) -> None:
+    """Delete this entry's registry rows for numbers no release creates any
+    more. Only exact unique_ids built from `RETIRED_NUMBER_KEYS`."""
+    registry = er.async_get(hass)
+    for key in RETIRED_NUMBER_KEYS:
+        entity_id = registry.async_get_entity_id(
+            "number", DOMAIN, f"{entry.entry_id}_{key}"
+        )
+        if entity_id is not None:
+            registry.async_remove(entity_id)
+            _LOGGER.info("Nimbus: removed the retired number %s", entity_id)
 
 
 async def _async_report_orphaned_forecast_entities(
@@ -443,6 +472,37 @@ def _run_once_started(hass: HomeAssistant, entry: NimbusConfigEntry, job) -> Non
     entry.async_on_unload(_cancel_if_pending)
 
 
+def _add_whole_house_signal(
+    hass: HomeAssistant, entry: NimbusConfigEntry, document: dict[str, Any]
+) -> None:
+    """A new install that named its whole-house power sensor gets the Power
+    Signal that forecasts it: the step the setup guide's section 5 does by
+    hand, and the house forecast the Solver needs."""
+    house: dict[str, Any] = next(
+        (d for d in document.get("devices") or () if d.get("id") == "load_house"), {}
+    )
+    sensor = (
+        ((house.get("bindings") or {}).get("power") or {}).get("source") or {}
+    ).get("entity_id")
+    if not sensor or any(
+        s.subentry_type == SUBENTRY_TYPE_SIGNAL for s in entry.subentries.values()
+    ):
+        return
+    state = hass.states.get(sensor)
+    title = (state.attributes.get("friendly_name") if state else None) or sensor
+    hass.config_entries.async_add_subentry(
+        entry,
+        ConfigSubentry(
+            data=MappingProxyType(
+                {CONF_LOAD_SENSOR: sensor, CONF_SIGNAL_ROLE: SIGNAL_ROLE_OTHER}
+            ),
+            subentry_type=SUBENTRY_TYPE_SIGNAL,
+            title=str(title),
+            unique_id=None,
+        ),
+    )
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: NimbusConfigEntry) -> bool:
     """Public entry point -- see _setup_tasks' own module-level comment for
     the full "why a re-entrancy guard, not just another backgrounded slow
@@ -546,6 +606,7 @@ async def _async_setup_entry_impl(
     # reconciles cleanly instead of a rename racing entity creation.
     try:
         _async_remove_retired_switches(hass, entry)
+        _async_remove_retired_numbers(hass, entry)
         await _async_rename_stale_forecast_entities(hass, entry)
         # nimbus #1270. Runs AFTER the rename, deliberately: clearing an
         # orphan frees the entity_id it was squatting, but the rename pass
@@ -646,7 +707,9 @@ async def _async_setup_entry_impl(
                 k: v for k, v in entry.data.items() if k != "pending_device_document"
             },
         )
-        if not adopted.get("ok"):
+        if adopted.get("ok"):
+            _add_whole_house_signal(hass, entry, pending)
+        else:
             from homeassistant.helpers import issue_registry as ir
 
             ir.async_create_issue(
@@ -754,9 +817,10 @@ async def _async_setup_entry_impl(
         local = _local(now)
         minute = local.hour * 60 + local.minute
         cfg = dict(state.attributes)
-        if local.second == _P2P_BLOCK_START_SECOND and minute in (
-            p2p_block_start_minutes(cfg)
-        ):
+        # Home Assistant gives the time it got here, not the time it was asked
+        # for, and asks up to half a second late: anywhere before the next tick.
+        first_tick = _P2P_BLOCK_START_SECOND <= local.second < _P2P_BLOCK_SECOND_TICK
+        if first_tick and minute in p2p_block_start_minutes(cfg):
             _LOGGER.debug(
                 "Nimbus Solver: P2P block starts at %02d:%02d, solving now",
                 local.hour,
@@ -1152,7 +1216,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: NimbusConfigEntry) -> b
     # memory (up to five minutes of them) before the entry goes. Never raises.
     from .decision_inputs_store import async_flush as _flush_decision_inputs
 
-    await _flush_decision_inputs(hass, entry.entry_id)
+    await _flush_decision_inputs(hass, entry.entry_id, even_paused=True)
 
     try:
         from . import solar_forecaster_ha
@@ -1172,3 +1236,38 @@ async def async_unload_entry(hass: HomeAssistant, entry: NimbusConfigEntry) -> b
         # setup re-registers them idempotently on reload.
         services.async_unregister_services(hass)
     return unload_ok
+
+
+def _remove_own_files(config: Path) -> None:
+    """Every file Nimbus keeps: its own in `.storage`, the Solver's small
+    memories and the solar forecaster's folder. One hub per Home Assistant
+    (single_config_entry), so all of them are this hub's. What was written for
+    you to read (nimbus_diagnostics) stays."""
+    for folder, pattern in (
+        (".storage", f"{DOMAIN}_*"),
+        (".storage", f"{DOMAIN}.*"),
+        (".", "nimbus_solver_*.json"),
+        (".", "nimbus_solar_forecaster"),
+    ):
+        for path in (config / folder).glob(pattern):
+            try:
+                if path.is_dir() and not path.is_symlink():
+                    shutil.rmtree(path)
+                else:
+                    path.unlink()
+            except OSError:
+                _LOGGER.warning("Nimbus: could not remove %s", path, exc_info=True)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: NimbusConfigEntry) -> None:
+    """The hub was deleted: take its models, history and saved settings along,
+    and its Repairs. Called after the entry has been unloaded."""
+    from homeassistant.helpers import issue_registry as ir
+
+    from .decision_inputs_store import reset_decision_inputs_cache
+
+    reset_decision_inputs_cache()
+    await hass.async_add_executor_job(_remove_own_files, Path(hass.config.path("")))
+    for domain, issue_id in list(ir.async_get(hass).issues):
+        if domain == DOMAIN:
+            ir.async_delete_issue(hass, DOMAIN, issue_id)

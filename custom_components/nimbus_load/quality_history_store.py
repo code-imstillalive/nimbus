@@ -77,6 +77,7 @@ _SCALAR_KEYS: tuple[str, ...] = (
     "epr_reliable",
     "epr_reason",
     "epr_denominator_reason",
+    "regret_reason",
     "j_ref",
     "j_ach",
     "j_star",
@@ -226,6 +227,24 @@ async def async_load_quality_history(
     except Exception:
         _LOGGER.debug("Nimbus: quality history load failed", exc_info=True)
         return {}
+
+
+def cached_records() -> dict[str, dict[str, Any]]:
+    """Every archived day already in memory, across entries, newest wins.
+
+    Synchronous and read-only, so the quality report can refill a history
+    table that lost its rows (Forgejo nimbus-issues #34) without awaiting the
+    store from the executor thread it publishes on. `{}` until the first
+    capture after a start has loaded the store, which happens after the first
+    successful solve.
+    """
+    merged: dict[str, dict[str, Any]] = {}
+    for stored in list(_CACHE.values()):
+        if isinstance(stored, dict):
+            for day, record in stored.items():
+                if isinstance(day, str) and isinstance(record, dict):
+                    merged[day] = record
+    return merged
 
 
 def reset_quality_history_cache() -> None:

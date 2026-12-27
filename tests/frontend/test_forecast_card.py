@@ -28,6 +28,7 @@ pinned here is structure that would silently break the card.
 from __future__ import annotations
 
 import colorsys
+import json
 import pathlib
 import re
 
@@ -53,11 +54,63 @@ def test_card_is_registered_with_a_matching_tag():
     )  # nimbus #1601
     assert 'type: "nimbus-forecast-card"' in src
 
-    # test_renders_through_apexcharts_and_says_so_when_missing
+    # test_renders_through_nimbus_chart_card_not_apexcharts (household, 10 Dec 2026)
     src = _card()
-    assert 'document.createElement("apexcharts-card")' in src
-    assert 'customElements.get("apexcharts-card")' in src
-    assert "Nimbus Forecaster needs ApexCharts Card" in src
+    assert 'document.createElement("nimbus-chart-card")' in src
+    assert 'customElements.get("nimbus-chart-card")' in src
+    assert 'apexcharts-card")' not in src
+    assert "needs ApexCharts" not in src
+
+    # test_chart_card_ships_with_echarts_and_is_registered
+    chart = (PKG / "frontend" / "nimbus-chart-card.js").read_text(encoding="utf-8")
+    assert '_CardAsset("nimbus-chart-card.js", "nimbus-chart-card")' in frontend_py
+    assert '_LIBRARIES: tuple[str, ...] = ("echarts.min.js",)' in frontend_py
+    assert (PKG / "frontend" / "echarts.min.js").stat().st_size > 500_000
+    assert (PKG / "frontend" / "ECHARTS_LICENSE.txt").is_file()
+    assert 'nimbusChartRegisterCard("nimbus-chart-card", NimbusChartCard)' in chart
+
+    # Lightstream (household, 27 Dec 2026: "developed in parallel ... and synced
+    # each release", "work offline ... but not become ginormous")
+    page_dir = PKG / "frontend" / "lightstream"
+    page = (page_dir / "index.html").read_text(encoding="utf-8")
+    views = (PKG / "forecaster_dashboard.py").read_text(encoding="utf-8")
+    views = views.split("STANDARD_VIEWS:", 1)[1].split("CARD_TYPE =", 1)[0]
+    tabs = re.findall(r'<a href="#[a-z-]+" data-v="[a-z-]+">([^<]+)</a>', page)
+    standard = re.findall(r'"title": "([^"]+)"', views)
+    assert len(standard) >= 9 and set(standard) <= set(tabs), (standard, tabs)
+    asks = re.search(r"for \(const n of (\[[^\]]+\])\)", page)
+    assert asks, "the page no longer asks Nimbus's cards for their data"
+    cards = json.loads(asks[1])
+    assert cards and all((PKG / "frontend" / c).is_file() for c in cards)
+    for text in (page, (page_dir / "matrix.html").read_text(encoding="utf-8")):
+        outside = set(re.findall(r"https?://[^\s\"'<>)]+", text))
+        assert outside <= {"http://www.w3.org/2000/svg"}, outside
+        for own in re.findall(r'(?:src|href)="(vendor/[^"]+)"', text):
+            assert (page_dir / own).is_file(), own
+    # On a phone (household, 28 Dec 2026): Topology's lines stopped a screen's
+    # width in, and the Matrix hid nine of its buttons and held every swipe.
+    matrix = (page_dir / "matrix.html").read_text(encoding="utf-8")
+    layer = page[page.index("const fx = $('topoFx')") :]
+    layer = layer[: layer.index("STAGES.topology.push")]
+    assert "svg.getBoundingClientRect().width" in layer
+    assert "STG.style.touchAction='pan-y'" in matrix
+    shown = matrix.rindex("@media (max-width:760px){.dock{")
+    hidden = matrix.rindex(".dock button:not(.all){display:none}")
+    assert hidden < shown and ".dock button:not(.all){display:block}" in matrix[shown:]
+    size = sum(f.stat().st_size for f in page_dir.rglob("*") if f.is_file())
+    assert size < 1_500_000, f"Lightstream has grown to {size} bytes"
+
+    # card-mod styles written for apexcharts-card keep their element ids
+    for eid in ("header", "header__title", "header__states", "graph-wrapper"):
+        assert eid in chart
+    # Home Assistant hands a card a frozen config: the card works on a copy,
+    # since it keeps prepared transforms on each series (devhub, 10 Dec 2026:
+    # every Solver chart with a transform drew empty).
+    assert "this._c = JSON.parse(JSON.stringify(config));" in chart
+    # history is read once, then only what is new since the last read
+    assert "cache.to ? Math.max(cache.to - 6e4, win.start)" in chart
+    # text from series names goes in as text, never markup
+    assert "innerHTML" not in chart.split("_build()", 1)[1].split("_start()", 1)[1]
 
     # test_every_nimbus_attribute_the_card_reads_is_published
     src = _card()
@@ -129,14 +182,14 @@ def test_card_is_registered_with_a_matching_tag():
     assert 'rows: "auto"' in body
     assert ":host{display:block;width:100%}" in src
 
-    # test_charts_refresh_once_a_minute_not_on_every_state_change: nimbus #1602: with no update_interval, apexcharts-card refreshes on
+    # test_charts_refresh_once_a_minute_not_on_every_state_change: nimbus #1602: with no update_interval, the chart refreshes on
     src = _card()
     base = src[src.index("_base(title, height) {") :]
     base = base[: base.index("\n  }\n")]
     assert 'update_interval: "1min"' in base
     # Both charts are built from _base(): nothing builds a chart config
     # that could skip it.
-    assert src.count('type: "custom:apexcharts-card"') == 1
+    assert src.count('type: "custom:nimbus-chart-card"') == 1
     assert src.count("this._base(") >= 2
 
     # test_no_loading_spinner_on_each_refresh: The household still saw the spinner on every one-minute refresh with
