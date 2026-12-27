@@ -184,6 +184,32 @@ def _the_ledger_accounts_for_every_kwh():
     sunny = [{**r, "solar_kw": 9.0, "battery_kw": 0.0} for r in _night_plan(now)]
     assert ledger.capture(sunny, now, 90.0) is None
 
+    # A dark winter (#2895): the sun never covers the house, so the run goes on
+    # through the day. The night is its dark hours and two of light either side.
+    def winter(at, light=range(9, 16), covers=()):
+        rows = _night_plan(at, end_at=17)
+        for r in rows:
+            hour = int(r["time"][11:13])
+            r["solar_kw"] = 9.0 if hour in covers else 0.7 * (hour in light)
+            if hour in covers:
+                r["battery_kw"] = 0.0
+        return ledger.capture(rows, at, 90.0)
+
+    def hours_of(night):
+        return night["start"][8:13], night["end"][8:13]
+
+    noon = datetime(2026, 12, 27, 12, 30, tzinfo=BNE)
+    assert hours_of(winter(noon)) == ("27T14", "28T11")
+    # With no end in the plan at all, or one the next afternoon: the same night.
+    assert hours_of(winter(noon, covers=(13, 14))) == ("27T15", "28T11")
+    # Just before dawn it is the coming night, not the hour that is left.
+    dawn = noon.replace(hour=6)
+    assert hours_of(winter(dawn)) == ("27T14", "28T11")
+    # Eighteen hours or fewer stay as they are, light and all.
+    assert hours_of(winter(noon, covers=(11, 12, 13, 14, 15))) == ("27T16", "28T11")
+    # No light at all (snow on the panels): nothing to go by, no known end.
+    assert winter(noon, light=()) is None
+
     # A car in the plan: the published level mixes it with the home battery, and
     # the plan buys 14 kWh for it. The night is still the home battery's.
     home, ev, mixed = [], [], []
