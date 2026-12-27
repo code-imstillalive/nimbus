@@ -33,7 +33,7 @@ CAPACITY = {"code": "fact_needed", "device": "battery", "fact": "capacity"}
 def _flow(*questions) -> NimbusConfigFlow:
     flow = NimbusConfigFlow.__new__(NimbusConfigFlow)
     flow.hass = MagicMock()
-    flow._proposal = SimpleNamespace(questions=list(questions))
+    flow._proposal = SimpleNamespace(questions=list(questions), document={})
     flow._questions = list(range(len(questions)))
     flow._question_index = 0
     flow._answers = {}
