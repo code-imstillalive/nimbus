@@ -87,6 +87,16 @@ def test_card_is_registered_with_a_matching_tag():
         assert outside <= {"http://www.w3.org/2000/svg"}, outside
         for own in re.findall(r'(?:src|href)="(vendor/[^"]+)"', text):
             assert (page_dir / own).is_file(), own
+    # On a phone (household, 28 Dec 2026): Topology's lines stopped a screen's
+    # width in, and the Matrix hid nine of its buttons and held every swipe.
+    matrix = (page_dir / "matrix.html").read_text(encoding="utf-8")
+    layer = page[page.index("const fx = $('topoFx')") :]
+    layer = layer[: layer.index("STAGES.topology.push")]
+    assert "svg.getBoundingClientRect().width" in layer
+    assert "STG.style.touchAction='pan-y'" in matrix
+    shown = matrix.rindex("@media (max-width:760px){.dock{")
+    hidden = matrix.rindex(".dock button:not(.all){display:none}")
+    assert hidden < shown and ".dock button:not(.all){display:block}" in matrix[shown:]
     size = sum(f.stat().st_size for f in page_dir.rglob("*") if f.is_file())
     assert size < 1_500_000, f"Lightstream has grown to {size} bytes"
 

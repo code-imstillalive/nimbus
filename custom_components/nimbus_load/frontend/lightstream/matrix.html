@@ -282,6 +282,9 @@ body.gl .now .np{display:none}
 .dock button.on{color:var(--ink);border-color:var(--jarvis);box-shadow:0 0 10px rgba(47,141,255,.35)}
 @media (max-width:760px){.dock button[data-go="pf"]{display:inline-block}.balt .cv{height:170px}.balt .code,.balt .term{height:170px}}
 
+/* a phone: every button on top, then the band, then a river with room of its own; the page scrolls (fitStage sets the heights) */
+@media (max-width:760px){.dock{position:fixed;bottom:auto;justify-content:flex-start;padding-top:8px;padding-bottom:8px;background:#000}.dock button:not(.all){display:block}.dock button{padding:7px 10px}.key{bottom:12px}.sat,.slk{display:none!important}}
+
 #ledger td,#ledger th{padding:3px 7px}#ledger tr.tot td{border-top:1px solid var(--line2)}
 
 #gl{background:#000}
@@ -766,16 +769,17 @@ const _sf3=setFocus;setFocus=function(i){_sf3(i);const p=P[i],a=act(p);$('nT').t
 function onPin(i){document.body.classList.toggle('pinned',i!==null);if(REDUCE&&R)frame(performance.now());}
 // move through time: wheel, swipe, arrow keys (shared), click a label to open it
 STG.addEventListener('wheel',e=>{e.preventDefault();wheelAcc+=e.deltaY;if(Math.abs(wheelAcc)>45){pin((PIN!==null?PIN:FOCUS)+Math.sign(wheelAcc));wheelAcc=0;}},{passive:false});
-let sw=null;STG.addEventListener('pointerdown',e=>{if(e.target.closest('.pl'))return;sw={y:e.clientY,x:e.clientX};});
-STG.addEventListener('pointerup',e=>{if(!sw)return;const dy=e.clientY-sw.y;if(Math.abs(dy)>30)pin((PIN!==null?PIN:FOCUS)+(dy<0?1:-1)*Math.max(1,Math.round(Math.abs(dy)/70)));sw=null;});
-STG.style.touchAction='none';
+// a finger moves through time sideways: up and down it scrolls the page, as everywhere else
+let sw=null;STG.addEventListener('pointercancel',()=>{sw=null;});STG.addEventListener('pointerdown',e=>{if(e.target.closest('.pl'))return;sw={y:e.clientY,x:e.clientX};});
+STG.addEventListener('pointerup',e=>{if(!sw)return;const dy=e.pointerType==='touch'?e.clientX-sw.x:e.clientY-sw.y;if(Math.abs(dy)>30)pin((PIN!==null?PIN:FOCUS)+(dy<0?1:-1)*Math.max(1,Math.round(Math.abs(dy)/70)));sw=null;});
+STG.style.touchAction='pan-y';
 // panels drawer: every reading from the board, on demand
 const DR=$('drawer');function openDrawer(id){DR.hidden=false;DR.classList.toggle('one',!!id);
   DR.querySelectorAll('.dgrid>.p').forEach(p=>p.classList.toggle('sel',p.id===id));
   const t=id&&$(id);$('dTitle').textContent=t?[...t.querySelector('.h').childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join('').trim().toUpperCase():'NIMBUS // PANELS';
-  drawCharts();socChart($('cSoc'),'--pri','--hot',FOCUS);DR.scrollTop=0;}
+  drawCharts();socChart($('cSoc'),'--pri','--hot',FOCUS);DR.scrollTop=0;fitStage();}
 $('pcX').addEventListener('click',unpin);
-$('dOpen').addEventListener('click',()=>{showPF();openDrawer();});$('dClose').addEventListener('click',()=>{DR.hidden=true;});
+$('dOpen').addEventListener('click',()=>{showPF();openDrawer();});$('dClose').addEventListener('click',()=>{DR.hidden=true;fitStage();});
 // dock tabs: a panel takes the power flow's place in the band, then power flow returns after 2 minutes
 let TAB=null,tabT=0,tabHome=null;const TAB_MS=120000;
 function markDock(id){document.querySelectorAll('.dock [data-go]').forEach(b=>b.classList.toggle('on',b.dataset.go===id));}
@@ -788,12 +792,18 @@ function showTab(id){if(TAB===id){tabT=performance.now();return;}showPF();const 
 function tabTick(){if(!TAB)return;const left=Math.max(0,(TAB_MS-(performance.now()-tabT))/1000);if(left<=0){showPF();return;}$('tabInfo').textContent='power flow returns in '+Math.floor(left/60)+':'+String(Math.floor(left%60)).padStart(2,'0');}
 setInterval(tabTick,500);$('tabBack').addEventListener('click',showPF);
 document.querySelectorAll('.dock [data-go]').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.go==='pf')showPF();else showTab(b.dataset.go);}));
-addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(!DR.hidden){DR.hidden=true;e.stopImmediatePropagation();}else if(TAB){showPF();e.stopImmediatePropagation();}},true);
+addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(!DR.hidden){DR.hidden=true;fitStage();e.stopImmediatePropagation();}else if(TAB){showPF();e.stopImmediatePropagation();}},true);
 // start
 const OK=build();
 const TOPH=document.querySelector('.hud.top');
-function fitStage(){PC.style.top=Math.round(TOPH.getBoundingClientRect().bottom)+'px';STG.style.top=Math.round(PC.getBoundingClientRect().bottom)+'px';if(R)size();}
-if('ResizeObserver' in window){const ro=new ResizeObserver(fitStage);ro.observe(PC);ro.observe(TOPH);}addEventListener('resize',fitStage);fitStage();
+const DOCK=document.querySelector('.dock'),PHONE=matchMedia('(max-width:760px)'),LOW=matchMedia('(max-height:600px) and (pointer:coarse)'),RIVER=430;
+function fitStage(){const under=e=>Math.round(e.getBoundingClientRect().bottom);DOCK.style.top=PHONE.matches?under(TOPH)+'px':'';
+  PC.style.top=under(PHONE.matches?DOCK:TOPH)+'px';STG.style.top=under(PC)+'px';
+  // on a phone the frame is as tall as what it holds, so nothing is squeezed and the page around it scrolls
+  let fr=null;try{fr=window.frameElement;}catch(e){}const tall=!!fr&&(PHONE.matches||LOW.matches);STG.style.bottom=tall?'auto':'';STG.style.height=tall?RIVER+'px':'';
+  if(fr)fr.style.height=tall?Math.round(DR.hidden?under(PC)+RIVER:DR.scrollTop+under(DR.querySelector('.dgrid'))+60)+'px':fr.dataset.h||fr.style.height;
+  if(R)size();}
+if('ResizeObserver' in window){const ro=new ResizeObserver(fitStage);ro.observe(PC);ro.observe(TOPH);ro.observe(DOCK);}addEventListener('resize',fitStage);fitStage();
 // if the browser takes the 3D view away (too many 3D pages, a graphics reset), say so and bring it back, never a white page
 GLC.addEventListener('webglcontextlost',e=>{e.preventDefault();LOST=true;const n=$('nogl');n.innerHTML='The 3D view was paused by the browser (too many 3D pages open, or a graphics reset). <button type="button" id="glRe" class="pg">Reload the view</button>';n.hidden=false;$('glRe').addEventListener('click',()=>location.reload());});
 GLC.addEventListener('webglcontextrestored',()=>location.reload());
