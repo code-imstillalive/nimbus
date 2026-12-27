@@ -1441,7 +1441,8 @@ ROW_REASONS = (
     "solar_charge",  # spare solar into the battery, nothing bought
     "solar_export",  # spare solar sold, the battery not discharging
     "battery_covers_house",  # the battery serves the house, nothing exported
-    "hold",  # the battery is kept for later while the grid covers the house
+    "hold",  # the battery is kept (for later, or at its minimum); the grid
+    # covers the house
     "grid_covers_house",  # the battery idle, the grid covers the house
     "idle",  # nothing moves
 )
@@ -1529,7 +1530,7 @@ def reason_text(forecast: list[dict[str, Any]], i: int = 0) -> str:
         "solar_export": f"Selling {exp:.1f} kW of spare solar at {sell:.1f}c/kWh; "
         "the battery is not discharging.",
         "battery_covers_house": f"The battery covers the house ({bat:.1f} kW).",
-        "hold": f"Keeping the battery for later; the grid covers the house "
+        "hold": f"The battery is held; the grid covers the house "
         f"({imp:.1f} kW at {ip:.1f}c/kWh).",
         "grid_covers_house": f"The grid covers the house ({imp:.1f} kW at "
         f"{ip:.1f}c/kWh); the battery is idle.",

@@ -243,7 +243,9 @@ Settings → Devices & services → Helpers → Create helper:
 2. Select **Nimbus battery dispatch** → **Create automation**, and fill in:
    - **Nimbus plan sensor:** `sensor.nimbus_solver_battery_forecast`;
    - **Nimbus hold signal:** `sensor.nimbus_solver_current_dispatch_hold`
-     (only if you wrote a Hold action);
+     (only if you wrote a Hold action. Without one, set your inverter's own
+     minimum charge to the same level as Nimbus's: at that level Self-Consume
+     would otherwise go on covering the house, down to the inverter's own);
    - **Nimbus solar-charge signal:** `sensor.nimbus_solver_current_dispatch_solar_charge`
      (recommended: a charge the plan takes from solar then uses
      Self-Consume, never the grid);
@@ -511,13 +513,15 @@ Assistant starts, and when the arm switch changes.
    - `self_consume`, what self-consumption gives on its own: **Self-Consume**.
      The battery covers the house and charges from the sun as far as it can,
      and only what it cannot absorb or supply crosses the meter. A full
-     battery exporting spare solar, and an empty one importing for the house,
-     are both this. The inverter follows the load and the sun that are really
+     battery exporting spare solar is this too. The inverter follows the load and the sun that are really
      there, so a morning brighter or duller than the forecast is followed
      without waiting for the next plan;
    - `hold`, what an idle battery gives (and you gave the hold signal and a
      Hold action): **Hold**. Spare solar exported to keep room for later, or
-     the house imported to keep the battery for later;
+     the house imported to keep the battery for later. A battery at or under
+     Nimbus's minimum charge is held as well while the planned sun doesn't
+     cover the house, because your inverter's own minimum may be lower; when
+     the sun covers the house it goes back to Self-Consume;
    - `export`, the battery discharging beyond what self-consumption would,
      for example selling into a P2P block or a price spike: **Discharge** at
      the plan's kW;

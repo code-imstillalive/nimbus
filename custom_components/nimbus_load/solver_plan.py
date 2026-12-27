@@ -1064,12 +1064,19 @@ def _plan_mode(plan, idx: int = 0, home=None, soc_start_kwh=None) -> str | None:
         grid_net_kw=grid_net,
         charge_cap_kw=caps[0],
         discharge_cap_kw=caps[1],
+        at_minimum=caps[2],
     )
+
+
+# A battery this close to its minimum has nothing left to give: rounding in
+# the solve, not energy.
+_AT_MINIMUM_KWH = 1e-3
 
 
 def _home_caps_kw(plan, idx: int, home, soc_start_kwh=None):
     """(charge, discharge) kW the home battery can take and give by itself in
-    period `idx` (see `_plan_mode`); None when they cannot be worked out."""
+    period `idx`, and whether it starts it at or under its minimum (see
+    `_plan_mode`); None when they cannot be worked out."""
     try:
         batteries = list(getattr(plan, "batteries", None) or [])
         if soc_start_kwh is None:
@@ -1092,7 +1099,7 @@ def _home_caps_kw(plan, idx: int, home, soc_start_kwh=None):
             )
         if not home.available:
             max_charge = max_discharge = 0.0
-        return solver_shared.battery_caps_kw(
+        charge, discharge = solver_shared.battery_caps_kw(
             soc_start_kwh=soc_start_kwh,
             hours=hours,
             min_soc_kwh=float(home.min_soc_kwh),
@@ -1102,6 +1109,11 @@ def _home_caps_kw(plan, idx: int, home, soc_start_kwh=None):
             charge_efficiency=float(home.charge_efficiency),
             discharge_efficiency=float(home.discharge_efficiency),
         )
+        at_minimum = (
+            home.available
+            and soc_start_kwh <= float(home.min_soc_kwh) + _AT_MINIMUM_KWH
+        )
+        return charge, discharge, bool(at_minimum)
     except (AttributeError, IndexError, TypeError, ValueError):
         return None
 
@@ -1622,6 +1634,13 @@ def period0_mode_gate(
     )
     if keep_kw is None:
         return said("switched")
+    if (
+        new_mode == solver_shared.DISPATCH_MODE_HOLD
+        and abs(keep_kw) <= solver_shared.DISPATCH_MODE_DEADBAND_KW
+    ):
+        # At the minimum, self-consumption plans the same nothing: the Hold is
+        # what keeps the inverter from going under it.
+        return said("floor")
     dwell = _dwell_periods(plan, home)
     if keep_kw > 0 and floor_kwh is not None and home is not None:
         try:

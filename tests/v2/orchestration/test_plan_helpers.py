@@ -510,6 +510,47 @@ def test_period0_modes_instruments_and_spike_helpers(
     modes = solver_plan.site_modes(exporting_solar, home)
     assert len(modes) == n and modes[0] == "self_consume"
 
+    # test_at_its_minimum_the_battery_is_held_until_the_sun_covers_the_house
+    # (Mark Purcell, 27 Dec 2026, nimbus-issues #46): the inverter's own floor
+    # may be lower, so Self-Consume there would go on covering the house.
+    def at(soc, *, net_import, charge=0.0):
+        """Period 0 with the battery idle (or charging) and that much bought."""
+        plan_now = dataclasses.replace(
+            charging,
+            battery_charge_kw=charge * first,
+            battery_discharge_kw=np.zeros(n),
+            grid_import_kw=max(net_import, 0.0) * first,
+            grid_export_kw=max(-net_import, 0.0) * first,
+        )
+        return plan_now, dataclasses.replace(home, initial_soc_kwh=soc)
+
+    def mode_at(soc, **flows):
+        plan_now, low = at(soc, **flows)
+        return solver_plan._plan_mode(plan_now, 0, low)
+
+    for soc in (1.0, 0.4):  # at the minimum, and under it
+        # House 2 kW, no sun; and house 1 kW with 0.3 kW of sun.
+        for bought in (2.0, 0.7):
+            held, low = at(soc, net_import=bought)
+            assert solver_plan._plan_mode(held, 0, low) == "hold"
+            assert solver_plan.site_modes(held, low)[0] == "hold"
+        # The sun covers the house: Self-Consume, so more sun is stored.
+        assert mode_at(soc, net_import=0.0) == "self_consume"
+        # Spare sun into the battery is Self-Consume, a grid charge Import.
+        assert mode_at(soc, net_import=0.0, charge=1.0) == "self_consume"
+        assert mode_at(soc, net_import=4.0, charge=3.0) == "import"
+    # Above the minimum nothing changes: what it can still give, it gives.
+    covering = dataclasses.replace(
+        discharging, battery_discharge_kw=1.0 * first, grid_import_kw=np.zeros(n)
+    )
+    above = dataclasses.replace(home, initial_soc_kwh=2.0)
+    assert solver_plan._plan_mode(covering, 0, above) == "self_consume"
+    # Reaching the minimum, the Hold is published at once, with no re-solve.
+    held, low = at(1.0, net_import=2.0)
+    out = gate(held, "self_consume", boom, 0.05, home=low)
+    assert out.period0_hysteresis == "floor"
+    assert solver_plan._plan_mode(out, 0, low) == "hold"
+
     # test_the_crossing_instrument_measures_a_feasible_pin
     pinned = _pinned(discharging, cost_delta=0.25)
     rec = solver_plan.period0_crossing_delta(

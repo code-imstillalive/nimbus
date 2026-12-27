@@ -1497,6 +1497,7 @@ def dispatch_mode(
     grid_net_kw: float,
     charge_cap_kw: float = float("inf"),
     discharge_cap_kw: float = float("inf"),
+    at_minimum: bool = False,
 ) -> str:
     """The mode one period of the plan means for the site.
 
@@ -1510,8 +1511,9 @@ def dispatch_mode(
        balances the house and the solar as far as its power, its room and
        its energy allow (`charge_cap_kw`, `discharge_cap_kw`), and only what
        it cannot absorb or supply crosses the meter. So a full battery
-       exporting surplus solar, and an empty one importing for the house,
-       are self-consumption. The default: it wins any tie.
+       exporting surplus solar, and one with nothing left to give importing
+       for the house, are self-consumption (at Nimbus's minimum it is
+       `hold`: see `at_minimum`). The default: it wins any tie.
     2. `hold`: what an idle battery gives. Solar less the house goes to or
        from the grid: spare solar exported instead of charged to keep
        headroom, the house imported to keep the battery for later.
@@ -1532,9 +1534,19 @@ def dispatch_mode(
     Reference household, 6 Dec 2026: the plan's next minute, on a solar
     forecast of 0.35 kW, covered the house from the battery. That is
     self-consumption; sent as a forced discharge while the real sun was 3 to
-    9 kW, the battery discharged at 2.7 % and the surplus went to the grid."""
+    9 kW, the battery discharged at 2.7 % and the surplus went to the grid.
+
+    `at_minimum`: the battery starts the period at or under Nimbus's minimum
+    charge. While the planned solar doesn't cover the house, an idle battery
+    is then `hold`, not `self_consume` (Mark Purcell, 27 Dec 2026, Forgejo
+    nimbus-issues #46): the inverter's own floor may be lower, and left in
+    Self-Consume it would take the battery under the minimum while the plan
+    buys for the house. Once the solar covers the house nothing is taken from
+    the battery, so the rules above stand and the sun can charge it."""
     db = DISPATCH_MODE_DEADBAND_KW
     net_demand = grid_net_kw + battery_kw
+    if at_minimum and abs(battery_kw) <= db and net_demand > db:
+        return DISPATCH_MODE_HOLD
     passive = min(max(net_demand, -max(0.0, charge_cap_kw)), max(0.0, discharge_cap_kw))
     match = min(
         DISPATCH_MODE_MATCH_MAX_KW,
