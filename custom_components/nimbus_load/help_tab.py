@@ -3015,6 +3015,10 @@ SETTINGS: dict[str, tuple[str, str]] = {
         "The reserve is sold only when the price beats this margin.",
         "$/kWh.",
     ),
+    "solver_battery_reserve_hourly_cost": (
+        "What each kWh under the reserve costs the plan for every hour it stays there, so the battery dips into it for a spike and comes back soon.",
+        "$/kWh for each hour; 0 = off. 0.05 = 5c an hour for each kWh short.",
+    ),
     "solver_battery_need_premium": (
         "The battery keeps tonight's forecast house load until solar covers the house; selling below that must beat this.",
         "$/kWh; 0 = off.",

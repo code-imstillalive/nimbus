@@ -3018,6 +3018,7 @@ def _build_plan_once(
             p.set_cost(underfill_vars[b.name][t], soft_soc_penalty_per_kwh)
             p.set_cost(overfill_vars[b.name][t], soft_soc_penalty_per_kwh)
         _add_soft_reserve(p, b, soc_vars[b.name], n)
+        _add_reserve_hourly_cost(p, b, soc_vars[b.name], hours)
         _add_overnight_need(p, b, soc_vars[b.name], n)
         _add_charge_by(p, b, soc_vars[b.name], n)
     # A P2P-pinned period's export is NET export: no ordinary grid import
@@ -6139,6 +6140,32 @@ def _add_soft_reserve(p, b, soc_vars: list[str], n: int) -> None:
                 {held[t - 1]: 1.0, held[t]: -1.0, drawn[t]: -1.0}, 0.0, name=draw_name
             )
         p.set_cost(drawn[t], price)
+
+
+def _add_reserve_hourly_cost(p, b, soc_vars: list[str], hours: Any) -> None:
+    """What each kWh under the reserve costs for each hour it stays there
+    (Mark Purcell, 27 Dec 2026).
+
+    The release price above is paid once per kWh, so a battery that sold into
+    its reserve for a spike had no reason to hurry back, and one that starts
+    under the reserve had none to refill. short[t] >= reserve - soc[t], costed
+    at `reserve_hourly_cost` times the period's hours: a short dip is cheap, a
+    long one isn't. It counts the battery's real level in every period of the
+    reserve's window, also under `min_soc_kwh`, which stays the hard limit.
+    Off (no variables at all) unless the reserve and the cost are positive."""
+    reserve = min(float(b.reserve_kwh), float(b.max_soc_kwh))
+    rate = float(b.reserve_hourly_cost)
+    if reserve <= 0.0 or rate <= 0.0:
+        return
+    window = b.reserve_period_indices
+    for t, soc in enumerate(soc_vars):
+        if window is not None and t not in window:
+            continue
+        short = p.add_variable(
+            f"battery_reserve_short_{b.name}_{t}", lb=0.0, ub=reserve
+        )
+        p.add_ub_constraint({soc: -1.0, short: -1.0}, -reserve)
+        p.set_cost(short, rate * float(hours[t]))
 
 
 def _add_overnight_need(p, b, soc_vars: list[str], n: int) -> None:

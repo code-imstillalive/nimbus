@@ -109,10 +109,16 @@ def _inject(base: np.ndarray, start: int, end: int, value) -> np.ndarray:
     return out
 
 
-def solve(scenario: Scenario, site: dict | None = None, start_kwh: float | None = None):
+def solve(
+    scenario: Scenario,
+    site: dict | None = None,
+    start_kwh: float | None = None,
+    **battery_settings,
+):
     """Solve the reference day with the scenario's event injected. Returns
     (plan, inputs) where inputs holds what the checks need. `start_kwh`: the
-    battery's level at the start, instead of the reference day's."""
+    battery's level at the start, instead of the reference day's; any other
+    keyword is a `BatteryConfig` field, such as `reserve_kwh`."""
     site = site or build_reference_scenario()
     grid = site["grid"]
     solar_kw = np.array(site["solar_forecast_kw"], dtype=float)
@@ -136,6 +142,7 @@ def solve(scenario: Scenario, site: dict | None = None, start_kwh: float | None 
     battery = site["battery"]
     if start_kwh is not None:
         battery = dataclasses.replace(battery, initial_soc_kwh=start_kwh)
+    battery = dataclasses.replace(battery, **battery_settings)
     plan = build_plan(
         periods=site["periods"],
         grid=grid,
@@ -214,11 +221,11 @@ def evaluate(scenario: Scenario, plan, inputs: dict) -> list[str]:
 
 
 def run_scenarios(
-    site: dict | None = None, start_kwh: float | None = None
+    site: dict | None = None, start_kwh: float | None = None, **battery_settings
 ) -> dict[str, list[str]]:
     """Every scenario solved and checked: {key: failures}."""
     out = {}
     for sc in SCENARIOS:
-        plan, inputs = solve(sc, site, start_kwh)
+        plan, inputs = solve(sc, site, start_kwh, **battery_settings)
         out[sc.key] = evaluate(sc, plan, inputs)
     return out

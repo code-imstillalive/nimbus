@@ -1363,6 +1363,9 @@
       "solver_battery_need_premium": {
         "name": "Battery Overnight Need Premium"
       },
+      "solver_battery_reserve_hourly_cost": {
+        "name": "Battery Reserve Hourly Cost"
+      },
       "solver_battery_reserve_percent": {
         "name": "Battery Reserve"
       },
