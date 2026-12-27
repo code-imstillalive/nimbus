@@ -8,6 +8,7 @@ per-battery SoC files.
 from __future__ import annotations
 
 import importlib
+import json
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -142,7 +143,15 @@ def test_the_headline_says_what_the_check_did_in_plain_words():
         entry_id="hub1",
         subentries={"a": _participant("a", "Car"), "b": _participant("b", "Garage")},
     )
-    names = [s._attr_name for s in bs.create(pair, "1")]
+    words = json.loads(
+        (Path(bs.__file__).parent / "strings.json").read_text(encoding="utf-8")
+    )["entity"]["sensor"]
+    names = [
+        words[s._attr_translation_key]["name"].format(
+            **getattr(s, "_attr_translation_placeholders", {})
+        )
+        for s in bs.create(pair, "1")
+    ]
     assert {"SoC Home battery", "SoC Car", "SoC Garage"} <= set(names)
     assert len(set(names)) == len(names)
 

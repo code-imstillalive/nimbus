@@ -84,10 +84,13 @@ class NimbusBatterySlotSocSensor(_FlattenedAttributeSensor):
             ),
         )
         self._battery_name = battery_name
-        # Its own name, not the wording files': the battery's name is only
-        # known here, and without this Home Assistant names every slot after
-        # its device class ("Battery", "Batterie", "Power"; nimbus #2872).
-        self._attr_name = self._spec.name
+        # Each battery by its own name: without this Home Assistant names every
+        # slot after its device class ("Battery", "Batterie", "Power"; #2872).
+        if battery_name == HOME_BATTERY_NAME:
+            self._attr_translation_key = "home_battery_soc"
+        else:
+            self._attr_translation_key = "participant_battery_soc"
+            self._attr_translation_placeholders = {"battery": battery_name}
 
     def update_from_parent(
         self, attributes: dict, parent_attributes: dict | None = None
@@ -155,10 +158,13 @@ class NimbusBatterySlotPowerSensor(_FlattenedAttributeSensor):
             ),
         )
         self._battery_name = battery_name
-        # Its own name, not the wording files': the battery's name is only
-        # known here, and without this Home Assistant names every slot after
-        # its device class ("Battery", "Batterie", "Power"; nimbus #2872).
-        self._attr_name = self._spec.name
+        # Each battery by its own name: without this Home Assistant names every
+        # slot after its device class ("Battery", "Batterie", "Power"; #2872).
+        if battery_name == HOME_BATTERY_NAME:
+            self._attr_translation_key = "home_battery_planned_power"
+        else:
+            self._attr_translation_key = "participant_battery_planned_power"
+            self._attr_translation_placeholders = {"battery": battery_name}
 
     def update_from_parent(
         self, attributes: dict, parent_attributes: dict | None = None

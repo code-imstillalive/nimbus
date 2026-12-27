@@ -1581,9 +1581,6 @@
       "battery_allowed_charge": {
         "name": "Battery Allowed Charge"
       },
-      "night_record": {
-        "name": "Night Record"
-      },
       "battery_learned": {
         "name": "Battery Learned"
       },
@@ -1646,9 +1643,6 @@
       },
       "current_dispatch_direction": {
         "name": "Solver Current Dispatch Direction"
-      },
-      "p2p_block_short_kwh": {
-        "name": "Solver P2P Block Short"
       },
       "current_dispatch_hold": {
         "name": "Solver Current Dispatch Hold"
@@ -1815,6 +1809,12 @@
       "health_report": {
         "name": "Health Report"
       },
+      "home_battery_planned_power": {
+        "name": "Planned power Home battery"
+      },
+      "home_battery_soc": {
+        "name": "SoC Home battery"
+      },
       "horizon_hours": {
         "name": "Solver Horizon"
       },
@@ -1875,6 +1875,9 @@
       "next_start": {
         "name": "Next Start"
       },
+      "night_record": {
+        "name": "Night Record"
+      },
       "nimbus_only_soc_close_pct": {
         "name": "Counterfactual Nimbus-only SoC Close"
       },
@@ -1887,6 +1890,9 @@
       "offered_up_kwh": {
         "name": "Flex Offered Up"
       },
+      "p2p_block_short_kwh": {
+        "name": "Solver P2P Block Short"
+      },
       "p2p_match_fraction": {
         "name": "Solver P2P Match Fraction"
       },
@@ -1895,6 +1901,12 @@
       },
       "p2p_volume_cap_shadow_price": {
         "name": "Solver P2P Volume Cap Shadow Price"
+      },
+      "participant_battery_planned_power": {
+        "name": "Planned power {battery}"
+      },
+      "participant_battery_soc": {
+        "name": "SoC {battery}"
       },
       "planned_cost": {
         "name": "Planned Cost"
@@ -2027,6 +2039,9 @@
       "battery_learning_enabled": {
         "name": "Battery Learning"
       },
+      "household_member_home": {
+        "name": "Home"
+      },
       "load_weather_enabled": {
         "name": "Load Forecast Follows Weather"
       },
@@ -2074,9 +2089,6 @@
       },
       "solver_stochastic_dispatch": {
         "name": "Stochastic Dispatch"
-      },
-      "household_member_home": {
-        "name": "Home"
       }
     },
     "time": {
