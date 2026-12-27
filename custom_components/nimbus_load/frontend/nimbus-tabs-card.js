@@ -246,7 +246,7 @@ class NimbusTabsCard extends HTMLElement {
         path = "nimbus-lightstream";
         await this._hass.callWS({
           type: "lovelace/dashboards/create",
-          url_path: path, title: "Nimbus Lightstream", icon: "mdi:creation",
+          url_path: path, title: "NIMBUS Lightstream", icon: "mdi:creation",
           show_in_sidebar: true, require_admin: false, mode: "storage",
         });
         await this._hass.callWS({
