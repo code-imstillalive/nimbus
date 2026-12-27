@@ -309,6 +309,35 @@ def test_the_sliders_are_sliders():
     assert "filter(d => !bad(d))" in good["data_generator"]
     assert "filter(d => bad(d))" in bad["data_generator"]
 
+    # test_each_night_is_drawn_under_its_card (household, 27 Dec 2026): the
+    # causes stack to the total, no total is drawn a second time at "now",
+    # and neither chart shows before there is a night.
+    night, battery = solver_tab._night_chart(), solver_tab._battery_chart()
+    *causes, total = night["series"]
+    assert {s["stack"] for s in causes} == {"night"}
+    assert total["marker"] and total["extend_to"] is False
+    assert "n.miss_kwh" in total["data_generator"]
+    assert "attributes.nights ||" in total["data_generator"]
+    assert all(
+        "attributes.last_nights ||" in s["data_generator"] for s in battery["series"]
+    )
+    for c in (night, battery):
+        assert c["visibility"][0]["state_not"] == ["unknown", "unavailable"]
+    paired = [
+        [c["type"] for c in s["cards"]]
+        for s in solver_tab.template()
+        if s["cards"][0] | {"grid_options": 0}
+        in (
+            solver_tab._night_card() | {"grid_options": 0},
+            solver_tab._battery_card() | {"grid_options": 0},
+        )
+    ]
+    assert paired == [["markdown", "custom:nimbus-chart-card"]] * 2
+    chart_js = (
+        pathlib.Path(solver_tab.__file__).parent / "frontend" / "nimbus-chart-card.js"
+    ).read_text(encoding="utf-8")
+    assert "if (s.stack) o.stack" in chart_js and "if (s.marker)" in chart_js
+
 
 def _row(title_or_header: str) -> list[dict]:
     """The sections from the one whose first card is `title_or_header` to

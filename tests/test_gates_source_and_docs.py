@@ -927,7 +927,9 @@ EXPECTED_SPLIT = {
     # nimbus #1786: 16 -> 18 optional (the site's TNI and DLF code sensors).
     # Household, 20 Oct 2026: 18 -> 14, the four AEMO fields moved to the
     # Grid Prices step (above).
-    "_solver_sources_schema": (2, 14),
+    # 27 Dec 2026: 2 -> 0 required here. The two forecasts go through `_needed()`:
+    # empty is allowed only while nothing is chosen or found (a new home).
+    "_solver_sources_schema": (0, 14),
     "_switchboard_schema": (0, 1),
 }
 
@@ -1018,7 +1020,9 @@ class TestTheConfigSurfaceIsMeasured(unittest.TestCase):
         required = sum(r for r, _o in actual.values())
         self.assertEqual(
             required,
-            5,
+            # 27 Dec 2026: 5 -> 4, a new home may leave both forecasts empty
+            # (`_needed()`, which names Required once).
+            4,
             f"the number of genuinely required fields is now {required}, "
             f"not 5. If that went UP, a household's minimum setup just got "
             f"harder -- the one direction #448 is most concerned with."

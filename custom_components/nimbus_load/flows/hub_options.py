@@ -632,6 +632,21 @@ def _with_saved_values(
     return [*candidates, *extras] if extras else candidates
 
 
+#: The two forecasts the Solver needs, always shown on their own page.
+_SOURCES_VISIBLE = (CONF_SOLVER_SOLAR_FORECAST_SENSOR, CONF_SOLVER_LOAD_FORECAST_SENSOR)
+
+
+def _needed(key: str, value: Any) -> vol.Marker:
+    """A forecast the Solver needs, which may not exist yet.
+
+    27 Dec 2026, a brand-new install walked through: this page required both,
+    a new home has neither, and closing the page dropped every answer of the
+    two before it. With nothing chosen or found it may be left empty: the
+    answers are saved and a Repair names what is missing. Once chosen it can
+    only be changed, not emptied."""
+    return vol.Required(key, default=value) if value else vol.Optional(key)
+
+
 def _solver_sources_schema(
     defaults: dict[str, Any],
     single_load_forecast_candidates: list[str] | None = None,
@@ -674,9 +689,9 @@ def _solver_sources_schema(
     )
     return vol.Schema(
         {
-            vol.Required(
+            _needed(
                 CONF_SOLVER_SOLAR_FORECAST_SENSOR,
-                default=defaults.get(CONF_SOLVER_SOLAR_FORECAST_SENSOR),
+                defaults.get(CONF_SOLVER_SOLAR_FORECAST_SENSOR),
             ): _entity(),
             # Optional second solar source (2026-08-22) -- see
             # CONF_SOLVER_SOLAR_FORECAST_SENSOR_2's own comment in
@@ -711,10 +726,9 @@ def _solver_sources_schema(
             # this file's own #118 dated comment history, and
             # _discover_nimbus_load_forecast_candidates()'s docstring
             # below for the precise "why not the aggregate" reasoning).
-            vol.Required(
-                CONF_SOLVER_LOAD_FORECAST_SENSOR,
-                default=load_forecast_default,
-            ): _entity(include_entities=single_load_forecast_candidates),
+            _needed(CONF_SOLVER_LOAD_FORECAST_SENSOR, load_forecast_default): _entity(
+                include_entities=single_load_forecast_candidates
+            ),
             # Both new, optional, real-bug-fix fields (2026-08-23, issue
             # #56) -- blank/empty is a complete no-op on every install
             # that doesn't set them, same suggested_value (not default=)
@@ -2030,7 +2044,9 @@ class NimbusHubOptionsFlow(
         if user_input is not None:
             errors = missing_entity_errors(
                 self.hass,
-                _collapse_optionals_into_advanced(_solver_sources_schema({})),
+                _collapse_optionals_into_advanced(
+                    _solver_sources_schema({}), keep_visible=_SOURCES_VISIBLE
+                ),
                 user_input,
             )
         if user_input is not None and not errors:
@@ -2039,7 +2055,9 @@ class NimbusHubOptionsFlow(
             # would make it iterate top-level keys that are now nested and
             # clear nothing.
             self._absorb_step(
-                _collapse_optionals_into_advanced(_solver_sources_schema({})),
+                _collapse_optionals_into_advanced(
+                    _solver_sources_schema({}), keep_visible=_SOURCES_VISIBLE
+                ),
                 user_input,
             )
             assert self._solver_data is not None  # seeded by _absorb_step
@@ -2108,6 +2126,7 @@ class NimbusHubOptionsFlow(
                         single_candidates,
                         summable_candidates,
                     ),
-                )
+                ),
+                keep_visible=_SOURCES_VISIBLE,
             ),
         )

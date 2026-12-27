@@ -20,6 +20,37 @@ sections below (one per card) are the field reference; the full
 copy-paste dashboard right here is the fastest path to actually seeing
 all four cards on screen.
 
+<a id="lightstream"></a>
+## Lightstream: the whole of Nimbus on one page
+
+Nimbus has two looks. **Standard** is the dashboard below: ordinary tabs you
+can add to and rearrange. **Lightstream** is one full-screen page with the same
+tabs, in a dark, animated look, and one more: **Matrix**, the whole plan as a
+river of light.
+
+**To add it:** on the Standard dashboard open **Help** and press
+**Lightstream**. The first time, Nimbus adds a dashboard named *Nimbus
+Lightstream* to the sidebar, on your click; no other dashboard is changed.
+Adding a dashboard needs an admin.
+
+By hand: a new dashboard with one view of type *Panel*, holding
+
+```yaml
+type: custom:nimbus-lightstream-card
+standard: /your-nimbus-dashboard   # what its Standard button opens
+```
+
+- **Both looks are the same Nimbus.** They read and change the same entities:
+  arm, the mode, every setting and *Solve now* do the same in either, and a
+  change made in one shows in the other within about a second.
+- **It needs nothing from the internet** and nothing to install: its fonts and
+  3D library come with Nimbus. It runs in your browser, only while it is open.
+- **On a slow device** (under 18 frames a second for ten seconds, or no 3D) it
+  opens Standard by itself and says so. Press *Lightstream* there to stay with
+  it anyway; the choice is kept on that device.
+- It is always dark. For a light theme use Standard.
+- To remove it, delete the *Nimbus Lightstream* dashboard.
+
 ## The standard Nimbus dashboard: one action, then paste
 
 Nimbus does **not** create, update or rewrite any dashboard. Your dashboards
@@ -46,6 +77,7 @@ It holds eight tabs, in this order:
 | **Topology** | `custom:nimbus-topology-card` | the site diagram, discovered from your Nimbus config |
 | **Power Flow** | `custom:nimbus-flow-card` | a live animated flow through your inverters, strings and battery towers to the house and grid, the price being paid or earned now, whether the plan is being followed, the circuits drawing now, the Control Panel's forecast table beside it and today's totals |
 | **Control Panel** | `custom:nimbus-dispatch-card-v4` | the plan and live dispatch; battery and solar follow the Solver settings |
+| **Scorecard** | `custom:nimbus-scorecard-card` | last night's plan against what happened, and what the prices Nimbus has learned to correct are worth on your own days, with their settings |
 | **Regret** | `custom:nimbus-regret-card` ×3 | yesterday's dispatch and the two days before, each against the best possible plan |
 | **Help** | standard Home Assistant cards | setting Nimbus up and what every figure means (issue #1823) |
 
@@ -318,6 +350,28 @@ gold, battery green, grid blue).
 
 It has no settings: everything comes from Nimbus. Add it from the card
 picker ("Nimbus Power Flow") or use the standard **Power Flow** tab.
+
+## Nimbus Scorecard (`custom:nimbus-scorecard-card`) — "Scorecard"
+
+One look in the morning:
+
+- **Learned prices:** what they would have earned a day here (or earn, once in
+  use), on how many days they were better or worse, and how far the test is.
+  The four steps above it (collect, test, use, keep watch) go by themselves.
+  A peg for each day of proof fills in green, red or grey.
+- **Last night:** the battery's charge through the night, with a ring where the
+  plan said it would end.
+- **Why it ended there:** each cause's kWh, one after the other, from the plan
+  to what happened, and the planned and real figures under it.
+- **Settings:** Automatic, Days of proof and Price learning.
+- **Day by day:** the last 30 counted days.
+- **What it learned:** how much of a surprising price came true, by how far
+  ahead it was said, and which way your forecast leans.
+
+It works nothing out itself: it reads
+`sensor.nimbus_night_record`, `sensor.nimbus_price_learning` and Home
+Assistant's history of your battery level, explained in
+[entities](entities.md#price-learning).
 
 ## Nimbus Regret Card (`custom:nimbus-regret-card`) — "Regret"
 

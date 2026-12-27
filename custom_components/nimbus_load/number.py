@@ -120,6 +120,7 @@ from .const import (
     CONF_SOLVER_P5MIN_FALSE_SPIKE_THRESHOLD_MWH,
     CONF_SOLVER_PERIOD0_HYSTERESIS,
     CONF_SOLVER_POST_WINDOW_SELF_CONSUME_HOURS,
+    CONF_SOLVER_PRICE_LEARNING_DAYS,
     CONF_SOLVER_PRICE_SPIKE_DISCHARGE_KW,
     CONF_SOLVER_PRICE_SPIKE_THRESHOLD,
     CONF_SOLVER_PROXIMAL_WEIGHT_KW,
@@ -174,6 +175,7 @@ from .const import (
     DEFAULT_SOLVER_P5MIN_FALSE_SPIKE_THRESHOLD_MWH,
     DEFAULT_SOLVER_PERIOD0_HYSTERESIS,
     DEFAULT_SOLVER_POST_WINDOW_SELF_CONSUME_HOURS,
+    DEFAULT_SOLVER_PRICE_LEARNING_DAYS,
     DEFAULT_SOLVER_PRICE_SPIKE_DISCHARGE_KW,
     DEFAULT_SOLVER_PRICE_SPIKE_THRESHOLD,
     DEFAULT_SOLVER_PROXIMAL_WEIGHT_KW,
@@ -456,6 +458,16 @@ _DESCRIPTIONS: tuple[_SolverNumberDescription, ...] = (
         5,
         0.005,
         _CURRENCY_PER_KWH_HOUR,
+    ),
+    # Household, 27 Dec 2026: how many days prove the learned prices.
+    _SolverNumberDescription(
+        CONF_SOLVER_PRICE_LEARNING_DAYS,
+        "Learned Prices Proof Days",
+        DEFAULT_SOLVER_PRICE_LEARNING_DAYS,
+        10,
+        30,
+        1,
+        "d",
     ),
     # nimbus issue #2651: the overnight need (see const.py). Off at premium 0.
     _SolverNumberDescription(

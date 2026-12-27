@@ -122,3 +122,13 @@ def test_grid_box_really_is_above_the_origin():
     i_wh = src.index("if (whGroup) this._svg.appendChild(whGroup);")
     assert i_wh > i_shift
     assert "shiftGroup.appendChild(whGroup)" not in src
+
+    # test_a_battery_without_a_reading_shows_a_dash (27 Dec 2026): a
+    # temperature sensor that is there but "unavailable" read "NaN°C".
+    assert "Number.isFinite(numOf(e)) ? numOf(e).toFixed(0) : null" in src
+    for raw in (
+        "numOf(sohState).toFixed",
+        "numOf(vState).toFixed",
+        "numOf(tState).toFixed",
+    ):
+        assert raw not in src

@@ -217,6 +217,9 @@ from .const import (
     CONF_SOLVER_PRICE_CONSOLIDATION_LIVE,
     CONF_SOLVER_PRICE_EVENT_SENSOR,
     CONF_SOLVER_PRICE_FORECAST_ARRAY_SENSOR,
+    CONF_SOLVER_PRICE_LEARNING_DAYS,
+    CONF_SOLVER_PRICE_LEARNING_ENABLED,
+    CONF_SOLVER_PRICE_LEARNING_LIVE,
     CONF_SOLVER_PRICE_SPIKE_ALERT_ENTITY,
     CONF_SOLVER_PRICE_SPIKE_DISCHARGE_KW,
     CONF_SOLVER_PRICE_SPIKE_OVERRIDE_ARMED,
@@ -510,6 +513,8 @@ _SOLVER_ALL_KEYS = _SOLVER_REQUIRED_KEYS + (
     # nimbus #1786: solver_writer reads this off cfg every solve to decide
     # whether the consolidated price replaces the scheduling prices.
     CONF_SOLVER_PRICE_CONSOLIDATION_LIVE,
+    CONF_SOLVER_PRICE_LEARNING_ENABLED,
+    CONF_SOLVER_PRICE_LEARNING_LIVE,
     # nimbus #1797: solver_plan reads this off cfg every solve to decide
     # whether the stochastic plan drives dispatch or runs in shadow.
     CONF_SOLVER_STOCHASTIC_DISPATCH,
@@ -572,6 +577,7 @@ _SOLVER_ALL_KEYS = _SOLVER_REQUIRED_KEYS + (
     CONF_SOLVER_BATTERY_RESERVE_PERCENT,
     CONF_SOLVER_BATTERY_RESERVE_RELEASE_PRICE,
     CONF_SOLVER_BATTERY_RESERVE_HOURLY_COST,
+    CONF_SOLVER_PRICE_LEARNING_DAYS,
     # nimbus issue #2651: the overnight need's two numbers.
     CONF_SOLVER_BATTERY_NEED_PREMIUM,
     CONF_SOLVER_BATTERY_NEED_CONTINGENCY_PERCENT,
@@ -702,6 +708,7 @@ _SOLVER_NUMBER_ENTITY_KEYS = (
     CONF_SOLVER_BATTERY_RESERVE_PERCENT,
     CONF_SOLVER_BATTERY_RESERVE_RELEASE_PRICE,
     CONF_SOLVER_BATTERY_RESERVE_HOURLY_COST,
+    CONF_SOLVER_PRICE_LEARNING_DAYS,
     # nimbus issue #2651: the overnight need's two numbers.
     CONF_SOLVER_BATTERY_NEED_PREMIUM,
     CONF_SOLVER_BATTERY_NEED_CONTINGENCY_PERCENT,
@@ -777,6 +784,8 @@ _SOLVER_SWITCH_ENTITY_KEYS = (
     CONF_SOLVER_SCORE_CONTROLLABLE_LOADS_ENABLED,
     # nimbus #1786: the live switch for the consolidated price.
     CONF_SOLVER_PRICE_CONSOLIDATION_LIVE,
+    CONF_SOLVER_PRICE_LEARNING_ENABLED,
+    CONF_SOLVER_PRICE_LEARNING_LIVE,
     # nimbus #1797: the stochastic dispatch switch.
     CONF_SOLVER_STOCHASTIC_DISPATCH,
 )
@@ -1149,6 +1158,7 @@ async def async_setup_entry(
         [
             NimbusNightRecordSensor(entry, sw_version),
             NimbusBatteryLearnedSensor(entry, sw_version),
+            NimbusPriceLearningSensor(entry, sw_version),
         ]
     )
 
@@ -5451,6 +5461,57 @@ class NimbusBatteryLearnedSensor(SensorEntity):
         from . import battery_learner
 
         return dict(battery_learner.result(self._entry.entry_id))
+
+
+class NimbusPriceLearningSensor(SensorEntity):
+    """What learned prices would have earned (solver_inputs/price_learning.py):
+    the state is the mean a day over the last 14 counted days, in the home's own
+    currency; the attributes are the verdict, the lessons and the days."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "price_learning"
+    _attr_should_poll = False
+    _attr_suggested_display_precision = 2
+    _unrecorded_attributes = frozenset({"daily", "lessons"})
+
+    def __init__(self, entry: NimbusConfigEntry, sw_version: str | None) -> None:
+        self._entry = entry
+        self._attr_unique_id = f"{entry.entry_id}_price_learning"
+        self.entity_id = "sensor.nimbus_price_learning"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
+            name="Nimbus",
+            manufacturer="Nimbus",
+            model="Hub",
+            sw_version=sw_version,
+        )
+
+    async def async_added_to_hass(self) -> None:
+        from homeassistant.helpers.dispatcher import async_dispatcher_connect
+
+        from .solver_inputs import price_learning
+
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass, price_learning.SIGNAL_UPDATED, self.async_write_ha_state
+            )
+        )
+
+    @property
+    def native_unit_of_measurement(self) -> str | None:
+        return self.hass.config.currency if self.hass else None
+
+    @property
+    def native_value(self) -> float | None:
+        from .solver_inputs import price_learning
+
+        return price_learning.view().get("per_day")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        from .solver_inputs import price_learning
+
+        return dict(price_learning.view())
 
 
 class NimbusSolarForecastSensor(SensorEntity):

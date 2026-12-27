@@ -1263,6 +1263,17 @@ DEFAULT_SOLVER_SCORE_CONTROLLABLE_LOADS_ENABLED: Final = False
 # the plan; adoption follows measured least error, per Mark on #1786.
 CONF_SOLVER_PRICE_CONSOLIDATION_LIVE: Final = "solver_price_consolidation_live"
 DEFAULT_SOLVER_PRICE_CONSOLIDATION_LIVE: Final = False
+# Household, 27 Dec 2026: learned prices (solver_inputs/price_learning.py).
+# Live: the plan uses them by itself once this home's own days have proved them,
+# stops when they earn nothing, and starts again when they are proved again.
+CONF_SOLVER_PRICE_LEARNING_LIVE: Final = "solver_price_learning_live"
+DEFAULT_SOLVER_PRICE_LEARNING_LIVE: Final = False
+# Off: nothing is learned or tested, and no plan uses it.
+CONF_SOLVER_PRICE_LEARNING_ENABLED: Final = "solver_price_learning_enabled"
+DEFAULT_SOLVER_PRICE_LEARNING_ENABLED: Final = True
+# The days the proof is drawn from.
+CONF_SOLVER_PRICE_LEARNING_DAYS: Final = "solver_price_learning_days"
+DEFAULT_SOLVER_PRICE_LEARNING_DAYS: Final = 14
 # nimbus #1797: two-stage stochastic dispatch (solar p10/p50/p90) in the main
 # solve. Off by default: the deterministic plan drives dispatch and the
 # stochastic solve runs in shadow, publishing only its `stochastic` summary.

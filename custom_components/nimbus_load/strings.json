@@ -197,7 +197,7 @@
       },
       "solver_sources": {
         "title": "Solver: Solar & Load Forecasts (3 of 3)",
-        "description": "Where the Solver gets its forward-looking view of what solar you'll generate and what your house will consume -- point these at your own forecast sensors (Solcast, Open-Meteo, Nimbus's own Power Signals, or anything similar that already exists on your system). Only 2 of the 16 fields here are required -- one solar forecast and one load forecast; the rest are refinements you can add later. Worth knowing: the daily quality report needs all three real-measurement sensors (whole-house, solar power, battery power), so leaving any one blank means Nimbus solves normally but publishes no score at all. 🔴 = required.",
+        "description": "Where the Solver gets its forward-looking view of what solar you'll generate and what your house will consume -- point these at your own forecast sensors (Solcast, Open-Meteo, Nimbus's own Power Signals, or anything similar that already exists on your system). The Solver needs two of these: one solar forecast and one load forecast; the rest are refinements you can add later. **Don't have one yet?** Leave it empty: your answers are saved, and a Repair says what is still missing. Nimbus can make both for you: add a Power Signal for your whole-house power sensor (+ Add power signal on the integration page), and turn on Configure → Solar forecaster. Then come back here. Worth knowing: the daily quality report needs all three real-measurement sensors (whole-house, solar power, battery power), so leaving any one blank means Nimbus solves normally but publishes no score at all. 🔴 = required.",
         "data": {
           "solver_solar_forecast_sensor": "🔴 Solar generation forecast sensor (kW or kWh) -- your existing solar forecast integration",
           "solver_solar_forecast_sensor_2": "Optional: second, independently-modeled solar forecast source to blend with the first",
@@ -1492,6 +1492,9 @@
       "solver_post_window_self_consume_hours": {
         "name": "Post-Window Self-Consume Hours"
       },
+      "solver_price_learning_days": {
+        "name": "Learned Prices Proof Days"
+      },
       "solver_price_spike_discharge_kw": {
         "name": "Price Spike Discharge Rate"
       },
@@ -1584,9 +1587,6 @@
       "battery_allowed_charge": {
         "name": "Battery Allowed Charge"
       },
-      "night_record": {
-        "name": "Night Record"
-      },
       "battery_learned": {
         "name": "Battery Learned"
       },
@@ -1649,9 +1649,6 @@
       },
       "current_dispatch_direction": {
         "name": "Solver Current Dispatch Direction"
-      },
-      "p2p_block_short_kwh": {
-        "name": "Solver P2P Block Short"
       },
       "current_dispatch_hold": {
         "name": "Solver Current Dispatch Hold"
@@ -1818,6 +1815,12 @@
       "health_report": {
         "name": "Health Report"
       },
+      "home_battery_planned_power": {
+        "name": "Planned power Home battery"
+      },
+      "home_battery_soc": {
+        "name": "SoC Home battery"
+      },
       "horizon_hours": {
         "name": "Solver Horizon"
       },
@@ -1878,6 +1881,9 @@
       "next_start": {
         "name": "Next Start"
       },
+      "night_record": {
+        "name": "Night Record"
+      },
       "nimbus_only_soc_close_pct": {
         "name": "Counterfactual Nimbus-only SoC Close"
       },
@@ -1890,6 +1896,9 @@
       "offered_up_kwh": {
         "name": "Flex Offered Up"
       },
+      "p2p_block_short_kwh": {
+        "name": "Solver P2P Block Short"
+      },
       "p2p_match_fraction": {
         "name": "Solver P2P Match Fraction"
       },
@@ -1898,6 +1907,12 @@
       },
       "p2p_volume_cap_shadow_price": {
         "name": "Solver P2P Volume Cap Shadow Price"
+      },
+      "participant_battery_planned_power": {
+        "name": "Planned power {battery}"
+      },
+      "participant_battery_soc": {
+        "name": "SoC {battery}"
       },
       "planned_cost": {
         "name": "Planned Cost"
@@ -1910,6 +1925,9 @@
       },
       "planned_today": {
         "name": "Planned Today"
+      },
+      "price_learning": {
+        "name": "Price Learning"
       },
       "real_soc_anchor_pct": {
         "name": "Counterfactual Real SoC Anchor"
@@ -2030,6 +2048,9 @@
       "battery_learning_enabled": {
         "name": "Battery Learning"
       },
+      "household_member_home": {
+        "name": "Home"
+      },
       "load_weather_enabled": {
         "name": "Load Forecast Follows Weather"
       },
@@ -2069,6 +2090,12 @@
       "solver_price_event_enabled": {
         "name": "Price Event Simulation Armed"
       },
+      "solver_price_learning_enabled": {
+        "name": "Price Learning"
+      },
+      "solver_price_learning_live": {
+        "name": "Use Learned Prices"
+      },
       "solver_price_spike_override_armed": {
         "name": "Price Spike Override Armed"
       },
@@ -2077,9 +2104,6 @@
       },
       "solver_stochastic_dispatch": {
         "name": "Stochastic Dispatch"
-      },
-      "household_member_home": {
-        "name": "Home"
       }
     },
     "time": {
