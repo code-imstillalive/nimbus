@@ -233,6 +233,11 @@ WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "27 Dec 2026",
         (
             (
+                "A battery level or a price that can't be read is never taken as "
+                "zero: Nimbus makes no plan until it reads again, and your "
+                "inverter goes to its fallback."
+            ),
+            (
                 "New tab, Scorecard: Nimbus learns from its own price forecasts "
                 "and shows what that is worth in your home."
             ),

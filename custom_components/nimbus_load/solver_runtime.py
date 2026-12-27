@@ -81,6 +81,7 @@ from datetime import datetime
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
+from . import solver_shared
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -218,6 +219,26 @@ _not_configured_since: float | None = None
 #: Whether the current episode has already been warned about -- once per
 #: episode, not once per cycle forever on an install that stays unconfigured.
 _not_configured_warned = False
+#: What a plan was last missing (solver_shared.MissingInput), said once.
+_missing_input: str | None = None
+
+
+def _log_missing_input(what: str | None) -> None:
+    """Say once that a needed reading is missing, and once that it is back."""
+    global _missing_input
+    if what is not None and _missing_input is None:
+        _LOGGER.warning(
+            "Nimbus Solver: no plan for now, %s. A missing reading is never "
+            "taken as zero. An automation that follows the plan goes to its "
+            "fallback once the last plan is too old; planning starts again by "
+            "itself when it reads.",
+            what,
+        )
+    elif what is None and _missing_input is not None:
+        _LOGGER.info("Nimbus Solver: planning again (%s before)", _missing_input)
+    _missing_input = what
+
+
 # nimbus issue #945: cumulative count of SINGLE-tick overlaps (the kind
 # that self-heal on the next tick and are therefore logged at DEBUG).
 # Deliberately not reset on a successful acquire, unlike
@@ -951,7 +972,14 @@ def _run_one_cycle(hass: HomeAssistant) -> bool:
         _consecutive_not_configured = 0
         _not_configured_since = None
         _not_configured_warned = False
+        _log_missing_input(None)
         return True
+    except solver_shared.MissingInput as e:
+        # No plan rather than one built on a zero (solver_shared.needed_num).
+        # Said once until it reads again; the setup check raises the Repair
+        # if it lasts.
+        _log_missing_input(str(e))
+        return False
     except RuntimeError as e:
         # fetch_solver_config()'s own "Solver settings not configured
         # yet" message -- expected on a fresh install before the

@@ -14,6 +14,7 @@ seam back into `solver_writer`.
 from __future__ import annotations
 
 import json
+import math
 import statistics
 import urllib.error
 from collections.abc import Callable
@@ -177,6 +178,14 @@ def price_now(entity_id: str, fallback: float = 0.0, *, quiet: bool = False) -> 
             solver_shared.safe_num(entity_id, fallback=fallback / scale, quiet=quiet)
             * scale
         )
+
+
+def needed_price(entity_id: str, what: str) -> float:
+    """`price_now()` for a price the plan can't do without: never a stand-in
+    zero, which would be free power (see solver_shared.needed_num)."""
+    return solver_shared.needed_num(
+        entity_id, what, lambda: price_now(entity_id, math.nan, quiet=True)
+    )
 
 
 #: Row qualities that mean the retailer is still showing its forecast for

@@ -3646,7 +3646,12 @@ def _limits_phase(
     # The config-flow's own solver_battery_soc_sensor field replaces the
     # old hardcoded sensor.logger_battery_level_soc -- any household's
     # own real, live-measured SoC sensor now works, not just this one's.
-    initial_pct = safe_num(cfg["solver_battery_soc_sensor"])
+    soc_sensor = cfg["solver_battery_soc_sensor"]
+    initial_pct = solver_shared.needed_num(
+        soc_sensor,
+        "the battery's level",
+        lambda: safe_num(soc_sensor, math.nan, quiet=True),
+    )
     max_charge_kw = float(cfg["solver_max_charge_kw"])
     # See resolve_max_discharge_kw()'s own docstring (near _cfg_num/
     # _cfg_int, top of file) for the full nimbus #125 story.

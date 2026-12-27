@@ -12,6 +12,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 **Nimbus learns from its own price forecasts, and uses what it learned only once your own days have proved it.**
 
+- **A battery level or a price that can't be read is never taken as zero.** After a Home Assistant restart a tester's battery level was unavailable: Nimbus planned it as empty and charged it from the grid at full power. A missing buy price, where the price sensor has no forecast, was read as free power for the whole plan. Now the last good reading stands in for up to 3 minutes; past that, or straight after a restart, there is no plan, the log says which reading is missing, and the dispatch automation goes to its fallback (normally Self-Consume). Planning starts again by itself when the reading is back. A sensor that itself reports 0 is still believed.
 - **Scorecard (new tab).** Which of four steps price learning is on (learning, testing, proving, in use), what the learned prices are worth in this home, last night's plan against what happened, day by day, and what was learned, in words. Its settings are on the same card.
 - **How it works, by itself.** Every hour Nimbus keeps the price forecast the plan used and later compares it with the price that came: how far each forecast is worth believing by how far ahead it was said, and which way it leans at each time of day. It then plans two pretend batteries, one on the forecast as it is and one on the corrected one, and counts the difference in money against your real house, sun and prices.
 - **Three settings.**
@@ -26,7 +27,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **Readable on a light theme:** the near-white lines of the charts ("Measured", "Plan cost", "Main plan"), the "Now" line and the house's lines on the power flow card take the theme's text colour, in tabs added before as well.
 - **Homes with more than one battery: each is called by its own name** ("SoC Home battery", "SoC <its name>", and the same for its planned power). They were all "Battery" and "Power", or that in Home Assistant's language.
 - The last four were found by noosso in Germany ([#2872](https://github.com/code-imstillalive/nimbus/issues/2872)), with thanks.
-- Install shapes (#2394): price learning: every install, with no change to any plan until its switch is on and it is proved. The cents: installs with a price sensor in a hundredth of a currency. The colours: light themes. The names: installs with a car or another battery. Mark Purcell's and the testers' installs: unseen live.
+- Install shapes (#2394): the missing reading: every install; a car or second battery already had this protection. Price learning: every install, with no change to any plan until its switch is on and it is proved. The cents: installs with a price sensor in a hundredth of a currency. The colours: light themes. The names: installs with a car or another battery. Mark Purcell's and the testers' installs: unseen live.
 - Mark Purcell's review of price learning follows the release (household's decision, 27 Dec).
 - Internal: tests 1020 -> 1020 (named parts in existing tests).
 
