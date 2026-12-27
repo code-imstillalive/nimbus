@@ -58,6 +58,7 @@ from .const import (
     CONF_SOLVER_OFFER_CURVE_ENABLED,
     CONF_SOLVER_PRICE_CONSOLIDATION_LIVE,
     CONF_SOLVER_PRICE_EVENT_ENABLED,
+    CONF_SOLVER_PRICE_LEARNING_ENABLED,
     CONF_SOLVER_PRICE_LEARNING_LIVE,
     CONF_SOLVER_PRICE_SPIKE_OVERRIDE_ARMED,
     CONF_SOLVER_SCORE_CONTROLLABLE_LOADS_ENABLED,
@@ -76,6 +77,7 @@ from .const import (
     DEFAULT_SOLVER_OFFER_CURVE_ENABLED,
     DEFAULT_SOLVER_PRICE_CONSOLIDATION_LIVE,
     DEFAULT_SOLVER_PRICE_EVENT_ENABLED,
+    DEFAULT_SOLVER_PRICE_LEARNING_ENABLED,
     DEFAULT_SOLVER_PRICE_LEARNING_LIVE,
     DEFAULT_SOLVER_PRICE_SPIKE_OVERRIDE_ARMED,
     DEFAULT_SOLVER_SCORE_CONTROLLABLE_LOADS_ENABLED,
@@ -364,12 +366,20 @@ async def async_setup_entry(
                 shared_store,
             ),
             # Household, 27 Dec 2026: read by solver_inputs/price_learning.py
-            # every solve; it turns itself off when they stop earning.
-            NimbusLearnedPricesSwitch(
+            # every solve.
+            NimbusSolverSwitch(
                 entry,
                 CONF_SOLVER_PRICE_LEARNING_LIVE,
-                "Learned Prices",
+                "Use Learned Prices",
                 DEFAULT_SOLVER_PRICE_LEARNING_LIVE,
+                sw_version,
+                shared_store,
+            ),
+            NimbusSolverSwitch(
+                entry,
+                CONF_SOLVER_PRICE_LEARNING_ENABLED,
+                "Price Learning",
+                DEFAULT_SOLVER_PRICE_LEARNING_ENABLED,
                 sw_version,
                 shared_store,
             ),
@@ -558,23 +568,3 @@ class NimbusSolverSwitch(SwitchEntity, RestoreEntity):
         from . import _configure_price_watcher
 
         _configure_price_watcher(self.hass, self._entry)
-
-
-class NimbusLearnedPricesSwitch(NimbusSolverSwitch):
-    """Lets the plan use the learned prices, and turns itself off when they no
-    longer earn anything (solver_inputs/price_learning.py)."""
-
-    async def async_added_to_hass(self) -> None:
-        await super().async_added_to_hass()
-        from homeassistant.helpers.dispatcher import async_dispatcher_connect
-
-        from .solver_inputs import price_learning
-
-        self.async_on_remove(
-            async_dispatcher_connect(
-                self.hass, price_learning.SIGNAL_STOP, self._async_stop
-            )
-        )
-
-    async def _async_stop(self) -> None:
-        await self.async_turn_off()

@@ -3,8 +3,7 @@
 // Household, 27 Dec 2026: "Build it. For sure. All of it and make it great".
 // Every morning, on one card: what the plan said about last night and what
 // happened (sensor.nimbus_night_record), and what the prices Nimbus has learned
-// to correct are worth here (sensor.nimbus_price_learning), with the switch that
-// lets the plan use them (switch.nimbus_solver_price_learning_live).
+// to correct are worth here (sensor.nimbus_price_learning), with their settings.
 //
 // It works nothing out: every figure is read from the two sensors.
 
@@ -40,8 +39,8 @@ class NimbusScorecardCard extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     const s = hass.states;
-    const now = [s[this._id("night")], s[this._id("prices")], s[this._id("switch")]];
-    // Only when one of the three changed: Home Assistant calls this many times a minute.
+    const now = ["night", "prices", "switch", "learn", "days"].map((x) => s[this._id(x)]);
+    // Only when one of them changed: Home Assistant calls this many times a minute.
     if (this._drawn && now.every((x, i) => x === this._drawn[i])) return;
     this._drawn = now;
     this._draw(...now);
@@ -52,6 +51,8 @@ class NimbusScorecardCard extends HTMLElement {
       night: "sensor.nimbus_night_record",
       prices: "sensor.nimbus_price_learning",
       switch: "switch.nimbus_solver_price_learning_live",
+      learn: "switch.nimbus_solver_price_learning_enabled",
+      days: "number.nimbus_solver_price_learning_days",
     }[what];
   }
 
@@ -75,10 +76,19 @@ class NimbusScorecardCard extends HTMLElement {
     this.shadowRoot.innerHTML = `<style>${SCORE_STYLE}</style><ha-card>
       <div class="head"><div class="title">${this._escape(this._config.title || "Scorecard")}</div>
       <div class="sub">What the plan said, what happened, and what Nimbus learned from it</div></div>
+      ${this._steps(p, !!sw && sw.state === "on")}
       <div class="two">${this._worth(p, sw)}${this._night((night && night.attributes) || {})}</div>
-      ${this._days(p)}${this._lessons(p)}</ha-card>`;
-    const toggle = this.shadowRoot.querySelector(".toggle");
-    if (toggle) toggle.addEventListener("click", () => this._hass.callService("switch", "toggle", { entity_id: this._id("switch") }));
+      ${this._settings(p)}${this._days(p)}${this._lessons(p)}</ha-card>`;
+    for (const b of this.shadowRoot.querySelectorAll("[data-e]")) {
+      b.addEventListener("click", () => this._hass.callService("switch", "toggle", { entity_id: b.dataset.e }));
+    }
+    for (const b of this.shadowRoot.querySelectorAll("[data-d]")) {
+      b.addEventListener("click", () => {
+        const d = this._hass.states[this._id("days")], a = d.attributes || {};
+        const v = Math.min(Math.max(Number(d.state) + Number(b.dataset.d), a.min || 10), a.max || 30);
+        if (v !== Number(d.state)) this._hass.callService("number", "set_value", { entity_id: this._id("days"), value: v });
+      });
+    }
   }
 
   _escape(t) {
@@ -86,22 +96,45 @@ class NimbusScorecardCard extends HTMLElement {
   }
 
   _status(p, on) {
-    const left = Math.max((p.days_needed || 14) - (p.days || 0), 0);
-    const nights = (n) => `${n} more ${n === 1 ? "day" : "days"}`;
+    const needed = p.days_needed || 14, left = Math.max(needed - (p.days || 0), 0);
+    const days = `${left} more ${left === 1 ? "day" : "days"}`;
     switch (p.status) {
+      case "off": return ["wait", "Off", "Price learning is off: nothing is learned, tested or used. What it knew is kept."];
       case "too_slow": return ["wait", "Paused", "This machine needs too long for the plan itself, so the test is left out."];
-      case "learning": return ["wait", "Learning", "Nimbus is collecting price forecasts and what the prices then were. The test starts after three days."];
-      case "watching": return ["wait", `Testing, day ${p.days || 0} of ${p.days_needed || 14}`,
-        on ? `Switched on. Your plan starts using them after ${nights(left)}, if they earn money.` : `Only watching: your plan doesn't use them. ${nights(left)[0].toUpperCase() + nights(left).slice(1)} to go.`];
-      case "proven": return p.using
-        ? ["good", "In use", "Your plan uses the learned prices. They switch themselves off if they stop earning."]
-        : ["good", "Proven here", on ? "Switched on. Your plan uses them from the next solve." : "They earned money on your own days. Switch them on when you like."];
-      case "unproven": return p.using
-        ? ["good", "In use", "Your plan uses the learned prices. They switch themselves off if they stop earning."]
-        : ["wait", "Not proven yet", `They earned money over the last 14 days, but not clearly enough: it takes twice as many good days as bad, and a gain without the two best.${on ? " Switched on, and waiting." : ""}`];
-      case "no_gain": return ["bad", "Not worth it here", "They didn't earn money over the last 14 days, so your plan uses the forecast as it is."];
+      case "learning": return ["wait", "Collecting", "Nimbus is collecting price forecasts and what the prices then were. The test starts by itself after three days."];
+      case "watching": return ["wait", `Testing, day ${p.days || 0} of ${needed}`,
+        `Your plan doesn't use them yet. ${days[0].toUpperCase() + days.slice(1)} of testing to go${on ? "; then they start by themselves if they are proved." : "."}`];
+      case "proven": case "unproven":
+        if (p.using) return ["good", "In use", "Your plan uses the learned prices. Nimbus leaves them by itself if they stop earning."];
+        return p.status === "proven"
+          ? ["good", "Proven here", on ? "Your plan uses them from the next solve." : "They earned money on your own days. Switch on Automatic below to use them."]
+          : ["wait", "Not proven yet", `They earned money, but not clearly enough: it takes twice as many good days as bad, and a gain without the two best.${on ? " They start by themselves when they get there." : ""}`];
+      case "no_gain": return ["bad", "Not worth it here", `They earned nothing over the last ${needed} days, so your plan uses the forecast as it is.${on ? " The test goes on, and they start by themselves once they are proved." : ""}`];
       default: return ["wait", "Starting", "Filled in after the next plan."];
     }
+  }
+
+  // The four things that happen by themselves, and the one happening now.
+  _steps(p, on) {
+    const now = p.status === "off" ? -1 : p.status === "learning" || !p.status ? 0 : p.using ? 2 : 1;
+    const steps = [["Collect", "3 days of prices"], ["Test", `${p.days_needed || 14} days, in money`], ["Use", on ? "starts by itself" : "when Automatic is on"], ["Keep watch", "stops by itself"]];
+    return `<ol class="steps">${steps.map(([a, b], i) => `<li class="${i === now || (p.using && i === 3) ? "now" : i < now ? "done" : ""}"><b>${i < now ? "✓" : i + 1}</b><span>${a}<small>${b}</small></span></li>`).join("")}</ol>`;
+  }
+
+  _settings(p) {
+    const st = this._hass.states, sw = (what, label, says) => {
+      const e = st[this._id(what)];
+      if (!e) return "";
+      const on = e.state === "on";
+      return `<div class="set"><div><b>${label}</b><p>${says}</p></div><button class="toggle ${on ? "on" : ""}" data-e="${this._id(what)}" role="switch" aria-checked="${on}" aria-label="${label}"><i></i></button></div>`;
+    };
+    const d = st[this._id("days")];
+    const days = d ? `<div class="set"><div><b>Days of proof</b><p>How many of your own days decide. More is surer, and takes longer.</p></div>
+      <div class="step"><button data-d="-1" aria-label="Fewer days">−</button><b>${Math.round(Number(d.state)) || "–"}</b><button data-d="1" aria-label="More days">+</button></div></div>` : "";
+    return `<section class="panel wide"><div class="ptop"><h3>Settings</h3></div>
+      ${sw("switch", "Automatic", "Your plan starts using the learned prices once they are proved, stops when they earn nothing, and starts again when they are proved again. Nimbus tells you each time.")}
+      ${days}${sw("learn", "Price learning", "Collects and tests. Off: nothing is learned or used, and what it knew is kept.")}
+      <p class="foot">Only prices change. Your P2P blocks, limits and other settings are never touched.</p></section>`;
   }
 
   _worth(p, sw) {
@@ -114,14 +147,13 @@ class NimbusScorecardCard extends HTMLElement {
         <div><b class="bad">${p.worse}</b><span>worse</span></div></div>` : "";
     const lean = has && p.days >= 5 && typeof p.per_day_without_best_two === "number"
       ? `<p class="note">Without its two best days: ${this._money(p.per_day_without_best_two, true)} a day.</p>` : "";
-    const off = p.stopped && !on ? `<p class="note">Switched off by itself on ${this._day(p.stopped.date)}: it had stopped earning.</p>` : "";
+    const off = p.stopped ? `<p class="note">Left by itself on ${this._day(p.stopped.date)}: they had stopped earning.</p>` : "";
     return `<section class="panel">
       <div class="ptop"><h3>Learned prices</h3><span class="chip ${tone}">${word}</span></div>
       <div class="big ${has ? (p.per_day >= 0.005 ? "good" : p.per_day <= -0.005 ? "bad" : "") : ""}">${has ? this._money(p.per_day, true) : "–"}<small> a day</small></div>
       <p class="under">${has ? (p.using ? "what they earn, measured beside a plan without them" : "what they would have earned, played out day by day") : "nothing measured yet"}</p>
       ${parts}${this._progress(p)}${lean}${off}<p class="says">${says}</p>
-      ${sw ? `<button class="toggle ${on ? "on" : ""}" role="switch" aria-checked="${on}"><i></i><span>Use learned prices</span><em>${on ? "On" : "Off"}</em></button>` : ""}
-      <p class="foot">Only prices change. Your P2P blocks, limits and settings are never touched.</p></section>`;
+      <p class="foot">Automatic is ${on ? "on" : "off"}. It is under Settings, below.</p></section>`;
   }
 
   // How far along the test is, while it is not finished.
@@ -217,12 +249,21 @@ const SCORE_STYLE = `
   .row3 div { background: var(--secondary-background-color, rgba(127,127,127,.1)); border-radius: 8px; padding: 6px 4px; }
   .row3 b { display: block; font-size: 1.25rem; font-variant-numeric: tabular-nums; } .row3 span { font-size: .78rem; opacity: .75; }
   .prog { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; margin-top: 12px; font-size: .82rem; color: var(--secondary-text-color, #9AA5B1); }
-  .toggle { margin-top: 12px; display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--divider-color, #2A323D); background: none; color: inherit; font: inherit; font-size: .92rem; cursor: pointer; text-align: left; }
-  .toggle i { flex: none; width: 36px; height: 20px; border-radius: 10px; background: rgba(127,127,127,.45); position: relative; transition: background .15s; }
+  .steps { list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 0 0 12px; padding: 0; }
+  .steps li { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--divider-color, #2A323D); font-size: .92rem; opacity: .6; }
+  .steps li b { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: .78rem; background: rgba(127,127,127,.3); }
+  .steps small { display: block; font-size: .78rem; color: var(--secondary-text-color, #9AA5B1); }
+  .steps .now { opacity: 1; border-color: var(--primary-color, #03a9f4); } .steps .now b { background: var(--primary-color, #03a9f4); color: #fff; }
+  .steps .done { opacity: .9; } .steps .done b { background: var(--score-good); color: #fff; }
+  .set { display: flex; justify-content: space-between; align-items: center; gap: 18px; padding: 10px 0; border-bottom: 1px solid var(--divider-color, #2A323D); }
+  .set b { font-weight: 600; font-size: .95rem; } .set p { margin: 2px 0 0; font-size: .85rem; color: var(--secondary-text-color, #9AA5B1); }
+  .step { display: flex; align-items: center; gap: 10px; } .step b { min-width: 1.6em; text-align: center; font-variant-numeric: tabular-nums; }
+  .step button { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--divider-color, #2A323D); background: none; color: inherit; font-size: 1.1rem; cursor: pointer; }
+  .toggle { flex: none; padding: 6px; border: 0; background: none; color: inherit; cursor: pointer; border-radius: 12px; }
+  .toggle i { display: block; width: 36px; height: 20px; border-radius: 10px; background: rgba(127,127,127,.45); position: relative; transition: background .15s; }
   .toggle i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; }
   .toggle.on i { background: var(--score-good); } .toggle.on i::after { left: 18px; }
-  .toggle em { margin-left: auto; font-style: normal; opacity: .7; }
-  .toggle:focus-visible { outline: 2px solid var(--primary-color, #03a9f4); }
+  .toggle:focus-visible, .step button:focus-visible { outline: 2px solid var(--primary-color, #03a9f4); }
   table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: .92rem; font-variant-numeric: tabular-nums; }
   th { font-weight: 500; font-size: .8rem; color: var(--secondary-text-color, #9AA5B1); }
   td { color: var(--primary-text-color, #E7EBEF); }
@@ -240,7 +281,7 @@ const SCORE_STYLE = `
   .bl b { text-align: right; font-variant-numeric: tabular-nums; }
   .track { height: 8px; border-radius: 4px; background: rgba(127,127,127,.22); overflow: hidden; } .track i { display: block; height: 100%; background: var(--primary-color, #03a9f4); border-radius: 4px; }
   .miss { display: flex; align-items: center; gap: 14px; margin-top: 8px; } .miss b { font-size: 1.6rem; display: block; line-height: 1.1; font-variant-numeric: tabular-nums; } .miss span { font-size: .8rem; opacity: .75; } .arrow { font-size: 1.3rem; opacity: .5; }
-  @container (max-width: 620px) { .two, .learn { grid-template-columns: 1fr; } .big { font-size: 2rem; } .old { display: none; } }
+  @container (max-width: 620px) { .two, .learn { grid-template-columns: 1fr; } .big { font-size: 2rem; } .old { display: none; } .steps { grid-template-columns: 1fr 1fr; } }
 `;
 
 // nimbus #1601: Home Assistant swaps the element registry just after the page

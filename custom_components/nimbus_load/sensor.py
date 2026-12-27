@@ -216,6 +216,8 @@ from .const import (
     CONF_SOLVER_PRICE_CONSOLIDATION_LIVE,
     CONF_SOLVER_PRICE_EVENT_SENSOR,
     CONF_SOLVER_PRICE_FORECAST_ARRAY_SENSOR,
+    CONF_SOLVER_PRICE_LEARNING_DAYS,
+    CONF_SOLVER_PRICE_LEARNING_ENABLED,
     CONF_SOLVER_PRICE_LEARNING_LIVE,
     CONF_SOLVER_PRICE_SPIKE_ALERT_ENTITY,
     CONF_SOLVER_PRICE_SPIKE_DISCHARGE_KW,
@@ -510,6 +512,7 @@ _SOLVER_ALL_KEYS = _SOLVER_REQUIRED_KEYS + (
     # nimbus #1786: solver_writer reads this off cfg every solve to decide
     # whether the consolidated price replaces the scheduling prices.
     CONF_SOLVER_PRICE_CONSOLIDATION_LIVE,
+    CONF_SOLVER_PRICE_LEARNING_ENABLED,
     CONF_SOLVER_PRICE_LEARNING_LIVE,
     # nimbus #1797: solver_plan reads this off cfg every solve to decide
     # whether the stochastic plan drives dispatch or runs in shadow.
@@ -572,6 +575,7 @@ _SOLVER_ALL_KEYS = _SOLVER_REQUIRED_KEYS + (
     # 05:30 set, and the plan still sold to 2.8% at 05:00).
     CONF_SOLVER_BATTERY_RESERVE_PERCENT,
     CONF_SOLVER_BATTERY_RESERVE_RELEASE_PRICE,
+    CONF_SOLVER_PRICE_LEARNING_DAYS,
     # nimbus issue #2651: the overnight need's two numbers.
     CONF_SOLVER_BATTERY_NEED_PREMIUM,
     CONF_SOLVER_BATTERY_NEED_CONTINGENCY_PERCENT,
@@ -701,6 +705,7 @@ _SOLVER_NUMBER_ENTITY_KEYS = (
     # the sliders would be read from entry.options and do nothing (#538/#837).
     CONF_SOLVER_BATTERY_RESERVE_PERCENT,
     CONF_SOLVER_BATTERY_RESERVE_RELEASE_PRICE,
+    CONF_SOLVER_PRICE_LEARNING_DAYS,
     # nimbus issue #2651: the overnight need's two numbers.
     CONF_SOLVER_BATTERY_NEED_PREMIUM,
     CONF_SOLVER_BATTERY_NEED_CONTINGENCY_PERCENT,
@@ -776,6 +781,7 @@ _SOLVER_SWITCH_ENTITY_KEYS = (
     CONF_SOLVER_SCORE_CONTROLLABLE_LOADS_ENABLED,
     # nimbus #1786: the live switch for the consolidated price.
     CONF_SOLVER_PRICE_CONSOLIDATION_LIVE,
+    CONF_SOLVER_PRICE_LEARNING_ENABLED,
     CONF_SOLVER_PRICE_LEARNING_LIVE,
     # nimbus #1797: the stochastic dispatch switch.
     CONF_SOLVER_STOCHASTIC_DISPATCH,

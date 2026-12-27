@@ -29,17 +29,23 @@ It reads the Solver's battery level, battery power, solar power and whole-house 
 
 ## Price learning
 
-`sensor.nimbus_price_learning` is what the prices Nimbus has learned to correct are worth here. The **Scorecard** tab shows it. Nothing is needed to start it, and no plan uses it until you switch it on and your own days have proved it.
+`sensor.nimbus_price_learning` is what the prices Nimbus has learned to correct are worth here. The **Scorecard** tab shows it. Nothing is needed to start it, and no plan uses it until *Automatic* is on and your own days have proved it.
 
 - **What it learns.** Every hour it keeps the price forecast the plan is about to use, whatever its source, and later what the price was. From the last two weeks it learns how much of a surprising price comes true, by how far ahead it was said, and which way the forecast leans at each time of day. The corrected price is the average of the two. The next hour is left alone, and nothing is said in the first three days.
 - **How it is proved.** Each hour the plan is solved twice more in the background, for two batteries that don't exist: one on the forecast as it is, one on the corrected one. Both start each day (at 06:00) at your battery's real level and are played against your real house, sun and prices, with the same blocks, limits and settings. What a battery still holds at the end counts at the day's cheap price. Only your home battery is played; a car and the loads Nimbus plans do what the real plan has them do, the same for both.
-- **State:** the mean a day over the last 14 counted days, in your currency. Above zero: the corrected prices were cheaper. A day counts with 20 of its 24 hours played.
-- **`status`:** `learning` (the first three days), `watching` (fewer than 14 counted days), `proven` (they earned money, on at least twice as many days as they lost it, and would have without the two best), `unproven` (they earned, but not that clearly), `no_gain`, or `too_slow` (the plan itself takes 20 seconds or more, so the test is left out).
-- **`better`**, **`same`**, **`worse`:** days of the last 14; within 2 cents is the same. **`per_day_without_best_two`** says whether one or two days made the gain.
-- **`using`:** whether the plan has the corrected prices now.
+- **State:** the mean a day over the last counted days (14, or your *Days of proof*), in your currency. Above zero: the corrected prices were cheaper. A day counts with 20 of its 24 hours played.
+- **`status`:** `learning` (the first three days), `watching` (too few counted days), `proven` (they earned money, on at least twice as many days as they lost it, and would have without the two best), `unproven` (they earned, but not that clearly), `no_gain`, `off`, or `too_slow` (the plan itself takes 20 seconds or more, so the test is left out).
+- **`better`**, **`same`**, **`worse`:** days of those counted; within 2 cents is the same. **`per_day_without_best_two`** says whether one or two days made the gain.
+- **`using`:** whether the plan has the corrected prices now. **`automatic`:** whether it may.
 - **`lessons`:** per side, `believe_percent` for the next hour, 1-3, 3-6, 6-12, 12-24 and over 24 hours ahead; `lean_cents` for each three hours of the day, 6 to 12 hours ahead; and `miss_cents`, the mean miss 12 to 24 hours ahead, as forecast and corrected.
 
-**Learned prices** (`switch.nimbus_solver_price_learning_live`, off by default) lets the plan use them. On before the proof is in, it waits. In use, it stays in use while it earns, and the test goes on beside it: when the last 14 days earn nothing, or lose on more days than they gain, or the last five all lose, Nimbus switches it off and tells you. Changing your buy or sell price sensor starts it all again.
+It all runs by itself. The settings are on the **Scorecard** tab:
+
+- **Automatic** (`switch.nimbus_solver_price_learning_live`, off by default). It can be switched on from the first day: the plan starts using the learned prices once they are proved, and stays with them while they earn. When the last days earn nothing, or lose on more days than they gain, or the last five all lose, the plan leaves them by itself, the test goes on, and it takes them up again once they are proved again. Nimbus sends a notification each time.
+- **Days of proof** (`number.nimbus_solver_price_learning_days`, 14; from 10 to 30).
+- **Price learning** (`switch.nimbus_solver_price_learning_enabled`, on by default). Off, nothing is learned, tested or used; what it knew is kept.
+
+Changing your buy or sell price sensor starts it all again.
 
 ## Battery learned
 

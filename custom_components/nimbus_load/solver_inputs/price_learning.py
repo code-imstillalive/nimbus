@@ -8,8 +8,8 @@ Three steps, each hour, after the solve and off the dispatch path:
    on the forecast as it is and one on the corrected one, in dollars a day.
 3. **Use**, only when both are true: the household's switch is on
    (`switch.nimbus_solver_price_learning_live`), and the last 14 counted days
-   prove it (`price_whatif.verdict`). Then it stays in use until they stop
-   earning; the switch is turned off again and the household is told.
+   prove it (`price_whatif.verdict`). It stops by itself when they earn
+   nothing, starts again when they are proved again, and says so each time.
 
 Until then no plan reads it: the prices the solve gets are the prices it got
 before. Blocks, limits and settings are never touched, in use or not.
@@ -56,9 +56,9 @@ TOO_SLOW_SECONDS = 20.0
 _MOST_SECONDS = 600.0
 _CHEAP_HALVES = 6
 SWITCH = "solver_price_learning_live"
+ENABLED_KEY = "solver_price_learning_enabled"
+DAYS_KEY = "solver_price_learning_days"
 SIGNAL_UPDATED = "nimbus_load_price_learning"
-#: The switch turns itself off when it hears this.
-SIGNAL_STOP = "nimbus_load_price_learning_stop"
 _SAID = "Nimbus: price learning failed. The plan is not affected"
 
 _LOCK = threading.RLock()
@@ -82,7 +82,9 @@ class _State:
         self.hour: int | None = None
         self.planned: dict[str, Any] | None = None
         self.worker: threading.Thread | None = None
-        self.switch_off = False
+        self.news: str | None = None
+        self.off = False
+        self.needed = whatif.NIGHTS
         self.too_slow = False
         self.wanted = False
         self.shown: dict[str, Any] = {}
@@ -192,6 +194,11 @@ def apply(
             if not _load(state):
                 return False
             _follow_sources(state, cfg)
+            state.off = not cfg.get(ENABLED_KEY, True)
+            if state.off:
+                _rest(state)
+                return False
+            state.needed = _days(cfg)
             lessons = state.lessons
             seconds = _seconds(state.last_seen, local_now)
             lessons.saw(local_now, seconds, float(buy[0]), float(sell[0]))
@@ -206,17 +213,18 @@ def apply(
                 np.array(fixed[1]) - np.array(sell, float),
             )
             state.wanted = bool(cfg.get(SWITCH, False))
-            status = whatif.verdict(state.days)["status"]
-            if state.wanted and status == "no_gain" and not state.switch_off:
-                state.switch_off = True
-                state.stopped = {
-                    "date": local_now.date().isoformat(),
-                    "was_used": "yes" if state.using else "no",
-                }
+            status = whatif.verdict(state.days, state.needed)["status"]
             # Proof to begin; then in use until it stops earning, not until a
             # day makes the proof a little weaker.
             enough = status == "proven" or (state.in_use and status == "unproven")
             state.using = state.wanted and enough and lessons.ready()
+            if state.wanted and state.using != state.in_use:
+                state.news = "started" if state.using else "stopped"
+                state.stopped = (
+                    None
+                    if state.using
+                    else {"date": local_now.date().isoformat(), "why": status}
+                )
             state.in_use = state.using
             if state.using:
                 buy[:], sell[:] = fixed
@@ -230,6 +238,25 @@ def apply(
             _STATE.shift = None
             _STATE.using = False
         return False
+
+
+def _days(cfg: dict[str, Any]) -> int:
+    """The days the proof is drawn from: the setting, from 10 to 30."""
+    try:
+        return int(min(max(float(cfg.get(DAYS_KEY) or whatif.NIGHTS), 10), 30))
+    except (TypeError, ValueError):
+        return whatif.NIGHTS
+
+
+def _rest(state: _State) -> None:
+    """Switched off: nothing is learned, tested or used. What was learned stays
+    in the file, and goes on from there when it is switched on again."""
+    state.shift = state.planned = None
+    state.using = state.in_use = False
+    state.last_seen = state.last_solve = None
+    if state.day is not None:
+        state.day["gap"] = True
+    _show(state)
 
 
 def _follow_sources(state: _State, cfg: dict[str, Any]) -> None:
@@ -430,28 +457,29 @@ def _turn_day(
 
 
 # ---- for the sensor, the card and the switch --------------------------------
-def take_switch_off() -> dict[str, str] | None:
-    """Once, when the switch has to be turned off: when, and whether it was in
-    use. None otherwise."""
+def take_news() -> str | None:
+    """`started` or `stopped`, once, when the plan began to use the learned
+    prices or left them. None otherwise."""
     with _LOCK:
-        if not _STATE.switch_off:
-            return None
-        _STATE.switch_off = False
-        return _STATE.stopped
+        news, _STATE.news = _STATE.news, None
+        return news
 
 
 def _show(state: _State) -> None:
     """What the sensor says from now on. Made here, so that reading it never
     waits for a solve or for the disk."""
-    out = whatif.verdict(state.days)
-    if state.too_slow and not state.days:
+    out = whatif.verdict(state.days, state.needed)
+    if state.off:
+        out["status"] = "off"
+    elif state.too_slow and not state.days:
         out["status"] = "too_slow"
     elif not state.lessons.ready() and not state.days:
         out["status"] = "learning"
     out["using"] = state.using
     if state.problem:
         out["problem"] = state.problem
-    if state.stopped and not state.wanted:
+    out["automatic"] = state.wanted
+    if state.stopped and state.wanted:
         out["stopped"] = dict(state.stopped)
     out["lessons"] = state.lesson_summary
     out["daily"] = [{"date": d["date"], "saved": d["saved"]} for d in state.days[-30:]]
@@ -467,4 +495,4 @@ def view() -> dict[str, Any]:
     return _STATE.shown
 
 
-__all__ = ["SLOT_SECONDS", "after_solve", "apply", "reset", "take_switch_off", "view"]
+__all__ = ["SLOT_SECONDS", "after_solve", "apply", "reset", "take_news", "view"]

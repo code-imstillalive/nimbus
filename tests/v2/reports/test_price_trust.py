@@ -319,7 +319,7 @@ def _learned_prices_are_used_only_once_proved(tmp_path, monkeypatch):
     shown = learning.view()
     assert shown["status"] == "watching" and shown["days"] == 1, shown
     assert shown["per_day"] >= 0 and plain == used  # switched on, not proved: unused
-    assert learning.take_switch_off() is None
+    assert learning.take_news() is None
 
     # A restart keeps the lessons and the days.
     learning.reset()
@@ -339,6 +339,7 @@ def _learned_prices_are_used_only_once_proved(tmp_path, monkeypatch):
     with_days([0.5] * 14)
     plain, used = solve(now + timedelta(minutes=20))
     assert learning.view()["using"] and used != plain and used[:2] == plain[:2]
+    assert learning.take_news() == "started" and learning.take_news() is None
     # The switch off: proved, and not used.
     cfg[learning.SWITCH] = False
     plain, used = solve(now + timedelta(minutes=30))
@@ -355,12 +356,39 @@ def _learned_prices_are_used_only_once_proved(tmp_path, monkeypatch):
     with_days(weaker, in_use=True)
     solve(now + timedelta(minutes=34))
     assert learning.view()["using"]
-    # It stops earning: unused at once, and the switch is asked off, once.
-    cfg[learning.SWITCH] = True
-    with_days([0.5] * 4 + [-0.5] * 10)
+    # It stops earning: left at once and said once, still automatic; proved
+    # again, it is taken up again.
+    with_days([0.5] * 4 + [-0.5] * 10, in_use=True)
     plain, used = solve(now + timedelta(minutes=40))
-    assert plain == used and learning.view()["status"] == "no_gain"
-    assert learning.take_switch_off() and learning.take_switch_off() is None
+    shown = learning.view()
+    assert plain == used and shown["status"] == "no_gain" and shown["automatic"]
+    assert learning.take_news() == "stopped" and shown["stopped"]["why"] == "no_gain"
+    with_days([0.5] * 14)
+    plain, used = solve(now + timedelta(minutes=42))
+    assert plain != used and learning.take_news() == "started"
+    assert "stopped" not in learning.view()
+    # More days asked for: not enough yet. A nonsense figure is 14.
+    cfg[learning.DAYS_KEY] = 20
+    with_days([0.5] * 14)
+    solve(now + timedelta(minutes=44))
+    shown = learning.view()
+    assert (shown["status"], shown["days_needed"]) == ("watching", 20)
+    assert [learning._days({learning.DAYS_KEY: v}) for v in (3, 99, "x", None)] == [
+        10,
+        30,
+        14,
+        14,
+    ]
+    cfg.pop(learning.DAYS_KEY)
+    # Switched off: nothing is used or learned, and what it knew is kept.
+    cfg[learning.ENABLED_KEY] = False
+    hours = shown["lessons"]["hours"]
+    plain, used = solve(now + timedelta(minutes=46))
+    assert plain == used and learning.view()["status"] == "off"
+    cfg[learning.ENABLED_KEY] = True
+    solve(now + timedelta(minutes=48))
+    assert learning.view()["status"] == "proven"
+    assert learning.view()["lessons"]["hours"] == hours
 
     # A file that can't be read for a moment is left alone.
     before = path.read_text(encoding="utf-8")

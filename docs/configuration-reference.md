@@ -321,6 +321,7 @@ tune these directly, no need to re-run the wizard. Every entry in
 | `number.nimbus_solver_solar_running_low_confirm_minutes` | Solar Running Low Confirm: every reading must stay below *On Below* for this long before it turns on; 0 = on at the first low reading | 10.0 | 0-60 | min |
 | `number.nimbus_solver_battery_reserve_percent` | Battery Reserve: The bottom share of the battery kept back between the hold times | 0.0 | 0-100 | % |
 | `number.nimbus_solver_battery_reserve_release_price` | Battery Reserve Release Price: The reserve is sold only when the price beats this margin | 0.0 | 0-20 | $/kWh |
+| `number.nimbus_solver_price_learning_days` | Learned Prices Proof Days: How many of your own days decide whether the learned prices are used. More is surer, and takes longer | 14 | 10-30 | d |
 | `number.nimbus_solver_battery_need_premium` | Battery Overnight Need Premium: The battery keeps tonight's forecast house load until solar covers the house; selling below that must beat this | 0.0 | 0-20 | $/kWh |
 | `number.nimbus_solver_battery_need_contingency_percent` | Battery Morning Contingency: Kept on top of tonight's need, for a house that uses more than forecast | 0.0 | 0-50 | % |
 | `number.nimbus_solver_battery_sell_margin` | Battery Sell Margin: A cost on each kWh the battery sells to the grid, also when it covers the house so that more solar can be sold; covering the house otherwise is not charged | 0.0 | 0-1 | $/kWh |
@@ -507,11 +508,13 @@ dashboard rows say so:
   slow to check". While it is on, a cycle whose main plan alone took half the
   Stochastic Drive Time Limit or more (5 s at the default 10 s) skips the
   stochastic solve the same way, and the main plan drives that cycle.
-- **Learned prices**, on the Scorecard tab
+- **Learned prices**, on the Scorecard tab. *Automatic*
   (`switch.nimbus_solver_price_learning_live`, off by default): the plan uses
   the price forecast with what your own forecasts have taught Nimbus put right.
-  It takes effect only once 14 of your own days have proved it, and switches
-  itself off if they stop earning. See [Price learning](entities.md#price-learning).
+  It starts by itself once your own days have proved it, stops when they earn
+  nothing, and starts again when they are proved again. *Price learning*
+  (`switch.nimbus_solver_price_learning_enabled`, on by default) collects and
+  tests. See [Price learning](entities.md#price-learning).
 - **Blend drives plan (experimental)**, on the Solver tab
   (`switch.nimbus_solver_price_consolidation_live`): every price source,
   combined, prices the plan instead of your provider alone. The blend's own

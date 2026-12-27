@@ -1198,9 +1198,29 @@ async def async_run_solve(hass: HomeAssistant) -> bool:
     return ok
 
 
+_LEARNED_PRICES_NEWS = {
+    "started": (
+        "Nimbus: your plan now uses the learned prices",
+        (
+            "They have proved themselves on your own days. Nothing else changes: your "
+            "P2P blocks, limits and settings are as they were. If they stop earning, "
+            "Nimbus leaves them by itself. The Scorecard tab shows what they earn."
+        ),
+    ),
+    "stopped": (
+        "Nimbus: your plan no longer uses the learned prices",
+        (
+            "They have stopped earning, so your plan is back on the price forecast as "
+            "it is. There is nothing for you to do: Nimbus keeps testing them, and uses "
+            "them again once they are proved again. The Scorecard tab shows how it goes."
+        ),
+    ),
+}
+
+
 async def _async_price_learning(hass: HomeAssistant) -> None:
-    """Show what the learned prices are worth, and turn their switch off when
-    they no longer earn anything. Never raises."""
+    """Show what the learned prices are worth, and say when the plan starts or
+    stops using them. Never raises."""
     from .solver_inputs import price_learning
 
     try:
@@ -1210,20 +1230,13 @@ async def _async_price_learning(hass: HomeAssistant) -> None:
         if shown is not _PRICE_LEARNING_SHOWN.get("view"):
             _PRICE_LEARNING_SHOWN["view"] = shown
             async_dispatcher_send(hass, price_learning.SIGNAL_UPDATED)
-        stopped = price_learning.take_switch_off()
-        if stopped is None:
+        news = _LEARNED_PRICES_NEWS.get(price_learning.take_news() or "")
+        if news is None:
             return
-        async_dispatcher_send(hass, price_learning.SIGNAL_STOP)
         from homeassistant.components import persistent_notification
 
         persistent_notification.async_create(
-            hass,
-            "Over the last 14 days the learned prices did not save money here, so "
-            "Nimbus switched **Learned prices** off and plans on the forecast as "
-            "it is. It keeps watching: the Scorecard tab shows when they are worth "
-            "using again.",
-            title="Nimbus: learned prices switched off",
-            notification_id="nimbus_price_learning_off",
+            hass, news[1], title=news[0], notification_id="nimbus_learned_prices"
         )
     except Exception:
         _LOGGER.debug("Nimbus: price learning not shown", exc_info=True)
