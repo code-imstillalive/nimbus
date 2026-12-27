@@ -1321,7 +1321,8 @@ _NOT_HOUSE = re.compile(
     r"batter|grid|solar|pv|photo|export|feed|phase|_l[123]\b|charg|import|meter|"
     r"heat|pump|backup|eps|appliance|limit|max|min|rated|forecast"
 )
-_MOST_OFFERED = 8
+#: A part of a battery, not the battery: offered after the whole one.
+_A_PART = re.compile(r"modul|cell|pack|tower|slave|string|rack|bms|unit|_\d+(_|$)")
 
 
 def sensors_beside_meters(hass: Any, proposal: Any) -> dict[str, list[str]]:
@@ -1368,7 +1369,14 @@ def sensors_beside_meters(hass: Any, proposal: Any) -> dict[str, list[str]]:
             words = f"{e.translation_key or ''} {e.original_name or ''}".lower()
             if _HOUSE_WORDS.search(words) and not _NOT_HOUSE.search(words):
                 out["load"].append(e.entity_id)
-    return {key: sorted(ids)[:_MOST_OFFERED] for key, ids in out.items()}
+
+    # Every one of them, none left out without a word, the whole battery's first
+    # (Mark Purcell, 27 Dec 2026: a level for each module could push it off).
+    def order(entity_id: str) -> tuple[bool, int, str]:
+        name = entity_id.split(".", 1)[1]
+        return bool(_A_PART.search(name)), len(name), entity_id
+
+    return {key: sorted(ids, key=order) for key, ids in out.items()}
 
 
 def pairing_candidates(

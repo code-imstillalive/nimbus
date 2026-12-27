@@ -153,6 +153,12 @@ async def test_confirming_in_legacy_is_refused(hass: HomeAssistant, hass_storage
         return found.entity_id
 
     imported = sensor(inverter, "Real energy consumed", "9", "kWh", "energy")
+    # A level for each module never pushes the whole battery's off the list, and
+    # none is left out (Mark Purcell, 27 Dec 2026).
+    modules = [
+        sensor(inverter, f"A module {n} level", str(40 + n), "%", "battery")
+        for n in range(1, 11)
+    ]
     level = sensor(inverter, "State of charge", "55", "%", "battery")
     house_kw = sensor(inverter, "Power load consumed", "410", "W", "power")
     sensor(inverter, "Power load", "-410", "W", "power")  # the other sign
@@ -182,11 +188,18 @@ async def test_confirming_in_legacy_is_refused(hass: HomeAssistant, hass_storage
                 field = result["data_schema"].schema["source"]
                 choices = [o["value"] for o in field.config["options"]]
                 asked[result["description_placeholders"]["name"]] = choices
+                shown = field.config["options"][0]["label"]
+                assert shown in (
+                    f"{level}: 55 % ({level})",
+                    f"{house_kw}: 410 W ({house_kw})",
+                )
                 answer = {"source": choices[0]}
             result = await hass.config_entries.flow.async_configure(
                 result["flow_id"], answer
             )
-    assert asked == {"Whole house": [house_kw, "skip"], "Battery": [level, "skip"]}
+    assert asked["Whole house"] == [house_kw, "skip"]
+    assert asked["Battery"][0] == level and asked["Battery"][-1] == "skip"
+    assert sorted(asked["Battery"][1:-1]) == sorted(modules)
     home = result["result"].data[config_flow.PENDING_DEVICE_DOCUMENT]
     await hass.async_block_till_done()
     assert await hass.config_entries.async_remove(result["result"].entry_id)

@@ -214,7 +214,9 @@ class NimbusConfigFlow(ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]  # 
                     description_placeholders=placeholders,
                 )
             options = [
-                selector.SelectOptionDict(value=c["source"], label=c["source"])
+                selector.SelectOptionDict(
+                    value=c["source"], label=_with_reading(self.hass, c["source"])
+                )
                 for c in question.get("candidates") or ()
                 if c.get("source")
             ] + [
@@ -353,6 +355,18 @@ _ROLE_WORDS = {
     "soc": "the battery's level (%)",
     "power": "the power right now (W or kW)",
 }
+
+
+def _with_reading(hass: Any, entity_id: str) -> str:
+    """A sensor as its owner knows it: name, what it reads now, and its id.
+    Mark Purcell, 27 Dec 2026: "an owner who sees 55% or 410 W can pick the
+    right one without knowing the integration's names"."""
+    state = hass.states.get(entity_id)
+    if state is None:
+        return entity_id
+    unit = state.attributes.get("unit_of_measurement") or ""
+    name = state.attributes.get("friendly_name") or entity_id
+    return f"{name}: {state.state} {unit}".rstrip() + f" ({entity_id})"
 
 
 def _found_anything(proposal: Any) -> bool:
