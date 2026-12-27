@@ -229,6 +229,25 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.152.0",
+        "27 Dec 2026",
+        (
+            (
+                "New tab, Scorecard: Nimbus learns from its own price forecasts "
+                "and shows what that is worth in your home."
+            ),
+            (
+                "Turn on Use Learned Prices there and the plan uses them by "
+                "itself once your own days have proved them, after about 18 "
+                "days. It leaves them when they stop earning."
+            ),
+            (
+                "A price in ct/kWh is right on the Topology card, the charts can "
+                "be read on a light theme, and each battery has its own name."
+            ),
+        ),
+    ),
+    (
         "0.151.0",
         "27 Dec 2026",
         (
