@@ -22,6 +22,7 @@ from golden.fake_ha import FakeHA
 from native_transport import use_native_fake
 from solver_reports import backtest as backtest_reports
 from solver_reports import counterfactual as counterfactual_reports
+from solver_reports import flex as flex_reports
 from solver_reports import quality as quality_reports
 from solver_reports.quality import QUALITY_REPORT_SCHEMA
 
@@ -196,20 +197,60 @@ def test_the_counterfactual_splits_the_round_trip_efficiency(ha, monkeypatch):
             counterfactual_reports.COUNTERFACTUAL_ENTITY_ID,
             "compute_nimbus_only_soc_counterfactual",
         ),
+        (
+            flex_reports,
+            flex_reports.publish_daily_flex_report,
+            flex_reports.FLEX_REPORT_ENTITY_ID,
+            "compute_daily_flex_report",
+        ),
+        (
+            quality_reports,
+            quality_reports.publish_daily_quality_report,
+            sw.QUALITY_ENTITY_ID,
+            "compute_daily_quality_report",
+        ),
     ],
-    ids=["backtest", "counterfactual"],
+    ids=["backtest", "counterfactual", "flex", "quality"],
 )
 def test_a_day_already_scored_is_re_pushed_as_it_is_not_recomputed(
     ha, monkeypatch, owner, publish, entity, compute
 ):
-    existing = {"state": "1.23", "attributes": {"latest_date": "2026-08-24"}}
+    existing = {
+        "state": "1.23",
+        "attributes": {
+            "latest_date": "2026-08-24",
+            "report_schema": QUALITY_REPORT_SCHEMA,
+            "history": {},
+        },
+    }
     ha["states"][entity] = existing
     monkeypatch.setattr(owner, compute, lambda *_a: pytest.fail("recomputed"))
     publish(cfg(), NOW)
     assert ha["posts"] == [(entity, existing["state"], existing["attributes"])]
 
+    # #2891: a late plan let the sensor lapse, which empties it. The day is
+    # still scored: what was last posted is pushed again.
+    ha["posts"].clear()
+    ha["states"][entity] = {"state": "unavailable", "attributes": {}}
+    monkeypatch.setitem(
+        solver_shared._LAST_POSTED, entity, (1.23, existing["attributes"])
+    )
+    publish(cfg(), NOW)
+    assert ha["posts"] == [(entity, 1.23, existing["attributes"])]
+
 
 def test_a_new_day_is_scored_and_published_with_its_date(ha, monkeypatch):
+    # test_history_is_read_at_or_before_each_moment (#2891: found by bisection,
+    # the same answer as walking the day): before, on, between, after, twice
+    # the same moment, and no samples at all.
+    at = [DAY + timedelta(minutes=m) for m in (10, 20, 20, 50)]
+    grid = [DAY + timedelta(minutes=m) for m in (0, 10, 15, 20, 49, 50, 90, 5)]
+    for pts in ([], list(zip(at, (1, 2, 3, 4), strict=True))):
+        for first in (False, True):
+            assert solver_shared.resample_history_nearest(
+                pts, grid, default=9.0, backfill_first=first
+            ) == _nearest_by_walking(pts, grid, 9.0, first)
+
     # test_a_new_day_is_scored_and_published_with_its_date
     ha["series"]["sensor.real_solar"] = flat(3.0)
     ha["series"]["sensor.real_load"] = flat(1.0)
@@ -253,6 +294,18 @@ def test_the_p2p_settlement_is_yesterdays_own_or_nothing(ha, history, dollars, v
 
 
 # --- history resampling -----------------------------------------------------------------------
+
+
+def _nearest_by_walking(pts, grid, default, backfill_first):
+    out = []
+    for gt in grid:
+        val = pts[0][1] if (pts and backfill_first) else default
+        for t, v in pts:
+            if t > gt:
+                break
+            val = v
+        out.append(float(val))
+    return out
 
 
 # --- publishing yesterday's report ------------------------------------------------------------

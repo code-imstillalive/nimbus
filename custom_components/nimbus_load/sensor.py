@@ -46,7 +46,7 @@ from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_interval,
 )
-from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.helpers.restore_state import RestoredExtraData, RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
@@ -3672,6 +3672,12 @@ class NimbusSolverPriceResponseLatencySensor(SensorEntity):
             self.async_write_ha_state()
 
 
+# nimbus #2891: a daily report is about yesterday, so one late plan does not
+# make it old. Plans are normally 5 minutes apart, which is also the push
+# sensors' own limit: two plans and one cycle, as flex telemetry (#2123).
+_DAILY_REPORT_STALE_SECONDS = 2 * 5 * 60 + 60
+
+
 class _NimbusSolverPushSensor(SensorEntity, RestoreEntity):
     """Shared base for the hub-level Solver-output sensors migrated in
     issue #55.
@@ -3962,6 +3968,18 @@ class _NimbusSolverPushSensor(SensorEntity, RestoreEntity):
         if self.hass is not None:
             self.async_write_ha_state()
 
+    @property
+    def extra_restore_state_data(self) -> RestoredExtraData | None:
+        """The report itself, saved while the sensor is unavailable.
+
+        Home Assistant keeps only the last state across a restart, and an
+        unavailable one is empty: a restart at that moment lost the day and
+        scored it again (nimbus #2891).
+        """
+        if not self._RESTORE_ACROSS_RESTART or self._state is None or self.available:
+            return None
+        return RestoredExtraData({"state": self._state, "attributes": self._attrs})
+
     async def _async_restore_last_value(self) -> None:
         """Re-adopt the last state this entity published before the
         restart (nimbus issue #983).
@@ -4002,17 +4020,21 @@ class _NimbusSolverPushSensor(SensorEntity, RestoreEntity):
         """
         try:
             last = await self.async_get_last_state()
+            if last is None:
+                return
+            state, attributes = last.state, last.attributes
+            if state in (None, "", "unknown", "unavailable"):
+                saved = await self.async_get_last_extra_data()
+                if saved is None:
+                    return
+                state = saved.as_dict()["state"]
+                attributes = saved.as_dict()["attributes"]
+            self._state = float(state)
         except Exception:  # noqa: BLE001 - a restore must never block setup
-            return
-        if last is None or last.state in (None, "", "unknown", "unavailable"):
-            return
-        try:
-            self._state = float(last.state)
-        except (TypeError, ValueError):
             return
         self._attrs = {
             k: v
-            for k, v in last.attributes.items()
+            for k, v in attributes.items()
             if k
             not in (
                 "unit_of_measurement",
@@ -4453,6 +4475,7 @@ class NimbusSolverQualityReportSensor(_NimbusSolverPushSensor):
     # nimbus issue #983: computed once per scored day, so a restart
     # would otherwise blank the daily EPR / regret scorecard for up to 24 hours.
     _RESTORE_ACROSS_RESTART = True
+    _STALE_AFTER_SECONDS = _DAILY_REPORT_STALE_SECONDS
     _UNIQUE_ID_SUFFIX = "nimbus_solver_quality_report"
     _attr_translation_key = "solver_quality_report"
     # EPR is a percentage, not one of HA's device-classed measurement types
@@ -4638,6 +4661,7 @@ class NimbusFlexReportSensor(_NimbusSolverPushSensor):
     # nimbus issue #983: computed once per scored day, so a restart
     # would otherwise blank the daily flex report for up to 24 hours.
     _RESTORE_ACROSS_RESTART = True
+    _STALE_AFTER_SECONDS = _DAILY_REPORT_STALE_SECONDS
     _UNIQUE_ID_SUFFIX = "nimbus_flex_report"
     _attr_translation_key = "flex_report"
     # price_response_curve is a small per-price-band JSON list (typically
@@ -4792,6 +4816,7 @@ class NimbusEfficiencyBacktestSensor(_NimbusSolverPushSensor):
     # nimbus issue #983: computed once per scored day, so a restart
     # would otherwise blank the daily efficiency backtest for up to 24 hours.
     _RESTORE_ACROSS_RESTART = True
+    _STALE_AFTER_SECONDS = _DAILY_REPORT_STALE_SECONDS
     _UNIQUE_ID_SUFFIX = "nimbus_efficiency_backtest"
     _attr_translation_key = "efficiency_backtest"
     # nimbus issue #1232: the native state is `spread_dollars`, a CURRENCY
@@ -4910,6 +4935,7 @@ class NimbusCounterfactualSocSensor(_NimbusSolverPushSensor):
     # nimbus issue #983: computed once per scored day, so a restart
     # would otherwise blank the daily counterfactual SoC for up to 24 hours.
     _RESTORE_ACROSS_RESTART = True
+    _STALE_AFTER_SECONDS = _DAILY_REPORT_STALE_SECONDS
     _UNIQUE_ID_SUFFIX = "nimbus_counterfactual_soc"
     _attr_translation_key = "counterfactual_soc"
     _attr_device_class = SensorDeviceClass.BATTERY
