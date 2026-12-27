@@ -13,7 +13,7 @@ Each sub-device is a HA device parented to the hub via `via_device`. The parent 
 
 ## Night record
 
-`sensor.nimbus_night_record` compares what the plan said the night would do with what the meters say it did. The Solver tab shows it under **Performance**. It changes nothing in the plan.
+`sensor.nimbus_night_record` compares what the plan said the night would do with what the meters say it did. The Solver tab shows it under **Performance**, with a chart of what made each of the last 14 nights better or worse. It changes nothing in the plan.
 
 - **The night** comes from the plan: the longest run of hours in which the battery is discharging, or the sun gives less than the house uses and the battery isn't charging. The plan is kept as it stood when the night began.
 - **State:** how far the night missed the plan, in kWh. Below zero, it ended worse than planned. It counts the battery level at the end and any buying the plan didn't foresee.
@@ -49,7 +49,7 @@ Changing your buy or sell price sensor starts it all again.
 
 ## Battery learned
 
-`sensor.nimbus_battery_learned` is what 1 % of the battery really gives, learned from its own nights, beside what your capacity, health and efficiency settings say. The Solver tab shows it under **Performance**. It is being tested: no plan uses it. **Battery learning** (`switch.nimbus_battery_learning_enabled`, on by default) switches it off; its card then says so.
+`sensor.nimbus_battery_learned` is what 1 % of the battery really gives, learned from its own nights, beside what your capacity, health and efficiency settings say. The Solver tab shows it under **Performance**, with a chart of how far off it and your settings were on each of the last 14 nights. It is being tested: no plan uses it. **Battery learning** (`switch.nimbus_battery_learning_enabled`, on by default) switches it off; its card then says so.
 
 - **State:** kWh the house and grid get out of 1 %, over the last nights. `kwh_per_point_low`, `_middle` and `_high` are the same below 20 %, from 20 to 50 % and above 50 %, because 1 % isn't worth the same everywhere. `kwh_per_point_planned` is your settings' figure.
 - **`status`:** `shape` (three parts, from 14 nights), `one_number` (3 to 13 nights), `learning` (fewer), `no_history` (Home Assistant keeps no statistics for the sensors: they need a state class), `not_set_up` or `off`.
