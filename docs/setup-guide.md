@@ -531,7 +531,12 @@ The UI helper route requires Home Assistant's `default_config` integration.
 
 ### Screen 3 of 3: "Solver: Solar & Load Forecasts"
 
-**Two required fields out of fourteen.**
+The Solver needs two of the fourteen fields.
+
+**Don't have one of them yet?** Leave it empty and submit: your answers so far are
+saved, and a Repair says what is still missing. Nimbus can make both for you: the
+load forecast from a Power Signal ([§5](#5-create-the-forecast-the-solver-needs)), and a
+solar forecast with **Configure → Solar forecaster**. Then come back to this page.
 
 | Field | What to put |
 |---|---|
