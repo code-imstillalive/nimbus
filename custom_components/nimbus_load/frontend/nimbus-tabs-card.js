@@ -28,6 +28,10 @@
 //      "(new)" copy is replaced, since it was proposed by this card. The
 //      household's own tabs are never changed or removed.
 //
+//   3. "Add Lightstream": makes a dashboard of its own holding the Lightstream
+//      card, once, on their click (household, 27 Dec 2026). It knows the
+//      dashboard it was made from, so each mode has a way to the other.
+//
 // Storage-mode dashboards only (a YAML dashboard can't be saved this way;
 // the card says so).
 
@@ -219,6 +223,48 @@ class NimbusTabsCard extends HTMLElement {
     this._render();
   }
 
+  // The dashboard that holds the Lightstream card, whatever it is called.
+  async _findLightstream() {
+    const list = await this._hass.callWS({ type: "lovelace/dashboards/list" });
+    for (const d of list || []) {
+      const config = await this._hass.callWS({ type: "lovelace/config", url_path: d.url_path }).catch(() => null);
+      if (config && JSON.stringify(config).includes("custom:nimbus-lightstream-card")) return d.url_path;
+    }
+    return null;
+  }
+
+  async _lightstream() {
+    this._busy = true;
+    this._message = "Opening Lightstream...";
+    this._render();
+    try {
+      let path = await this._findLightstream();
+      if (!path) {
+        path = "nimbus-lightstream";
+        await this._hass.callWS({
+          type: "lovelace/dashboards/create",
+          url_path: path, title: "Nimbus Lightstream", icon: "mdi:creation",
+          show_in_sidebar: true, require_admin: false, mode: "storage",
+        });
+        await this._hass.callWS({
+          type: "lovelace/config/save",
+          url_path: path,
+          config: { views: [{
+            title: "Lightstream", path: "lightstream", type: "panel",
+            cards: [{ type: "custom:nimbus-lightstream-card", standard: "/" + (this._urlPath() || "lovelace") }],
+          }] },
+        });
+      }
+      try { localStorage.setItem("nimbus-mode", "lightstream"); } catch (_e) { /* private window: not remembered */ }
+      window.location.assign("/" + path);
+      return;
+    } catch (e) {
+      this._message = "Could not open Lightstream: " + ((e && e.message) || e) + " (adding a dashboard needs an admin).";
+    }
+    this._busy = false;
+    this._render();
+  }
+
   _render() {
     if (!this.shadowRoot) return;
     const label = { same: "up to date", changed: "changed", missing: "not on this dashboard", offered: "new version already added" };
@@ -242,12 +288,15 @@ class NimbusTabsCard extends HTMLElement {
         <div class="card-actions">
           <button id="check" ${this._busy ? "disabled" : ""}>Check for updates</button>
           ${todo ? `<button id="apply" ${this._busy ? "disabled" : ""}>Add updated tabs beside mine</button>` : ""}
+          <button id="lightstream" title="The same Nimbus on one full-screen page. The first time, this adds a dashboard of its own; yours is not changed." ${this._busy ? "disabled" : ""}>Lightstream</button>
         </div>
       </ha-card>`;
     const check = this.shadowRoot.getElementById("check");
     if (check) check.addEventListener("click", () => this._check());
     const apply = this.shadowRoot.getElementById("apply");
     if (apply) apply.addEventListener("click", () => this._apply());
+    const lightstream = this.shadowRoot.getElementById("lightstream");
+    if (lightstream) lightstream.addEventListener("click", () => this._lightstream());
   }
 }
 
