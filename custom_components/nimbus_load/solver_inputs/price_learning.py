@@ -26,7 +26,6 @@ import copy
 import json
 import logging
 import os
-import sys
 import threading
 from collections.abc import Sequence
 from datetime import datetime, timedelta
@@ -58,6 +57,9 @@ _MOST_SECONDS = 600.0
 _CHEAP_HALVES = 6
 SWITCH = "solver_price_learning_live"
 SIGNAL_UPDATED = "nimbus_load_price_learning"
+#: The switch turns itself off when it hears this.
+SIGNAL_STOP = "nimbus_load_price_learning_stop"
+_SAID = "Nimbus: price learning failed. The plan is not affected"
 
 _LOCK = threading.RLock()
 
@@ -155,20 +157,16 @@ def _seconds(state_last: datetime | None, now: datetime) -> float:
     return min(max((now - state_last).total_seconds(), 0.0), _MOST_SECONDS)
 
 
-def _warn(what: str) -> None:
-    """Say what went wrong: once in the log, and on the sensor until it works
-    again. A learner that has stopped must not look like one that is busy."""
-    error = f"{what}: {sys.exc_info()[1]!r}"[:200]
+def _failed(what: str, err: Exception) -> int:
+    """Keep what went wrong for the sensor, until it works again: a learner that
+    has stopped must not look like one that is busy. Returns the level to log it
+    at: a warning once, then debug."""
+    error = f"{what}: {err!r}"[:200]
     with _LOCK:
         new = _STATE.problem != error
         _STATE.problem = error
         _show(_STATE)
-    solver_shared._LOGGER.log(
-        logging.WARNING if new else logging.DEBUG,
-        "Nimbus: price learning, %s. The plan is not affected",
-        error,
-        exc_info=True,
-    )
+    return logging.WARNING if new else logging.DEBUG
 
 
 # ---- in the solve -----------------------------------------------------------
@@ -217,8 +215,10 @@ def apply(
                 buy[:], sell[:] = fixed
             _show(state)
             return state.using
-    except Exception:  # noqa: BLE001 -- learning must never break a solve
-        _warn("prices left as they were")
+    except Exception as err:  # noqa: BLE001 -- learning must never break a solve
+        solver_shared._LOGGER.log(
+            _failed("prices left as they were", err), _SAID, exc_info=True
+        )
         with _LOCK:
             _STATE.shift = None
             _STATE.using = False
@@ -295,8 +295,10 @@ def after_solve(
             worker.start()
         else:
             _hour(*job)
-    except Exception:  # noqa: BLE001 -- learning must never break a solve
-        _warn("what-if not started")
+    except Exception as err:  # noqa: BLE001 -- learning must never break a solve
+        solver_shared._LOGGER.log(
+            _failed("what-if not started", err), _SAID, exc_info=True
+        )
 
 
 def _note(state: _State, local_now: datetime, values: list[float]) -> None:
@@ -368,8 +370,8 @@ def _hour(
             _save(state)
             state.problem = None
             _show(state)
-    except Exception:  # noqa: BLE001 -- see the docstring
-        _warn("hour skipped")
+    except Exception as err:  # noqa: BLE001 -- see the docstring
+        solver_shared._LOGGER.log(_failed("hour skipped", err), _SAID, exc_info=True)
         with _LOCK:
             state.planned = None
 

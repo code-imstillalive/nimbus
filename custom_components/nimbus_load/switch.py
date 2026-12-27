@@ -364,8 +364,8 @@ async def async_setup_entry(
                 shared_store,
             ),
             # Household, 27 Dec 2026: read by solver_inputs/price_learning.py
-            # every solve; solver_runtime turns it off when it stops earning.
-            NimbusSolverSwitch(
+            # every solve; it turns itself off when they stop earning.
+            NimbusLearnedPricesSwitch(
                 entry,
                 CONF_SOLVER_PRICE_LEARNING_LIVE,
                 "Learned Prices",
@@ -558,3 +558,23 @@ class NimbusSolverSwitch(SwitchEntity, RestoreEntity):
         from . import _configure_price_watcher
 
         _configure_price_watcher(self.hass, self._entry)
+
+
+class NimbusLearnedPricesSwitch(NimbusSolverSwitch):
+    """Lets the plan use the learned prices, and turns itself off when they no
+    longer earn anything (solver_inputs/price_learning.py)."""
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        from homeassistant.helpers.dispatcher import async_dispatcher_connect
+
+        from .solver_inputs import price_learning
+
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass, price_learning.SIGNAL_STOP, self._async_stop
+            )
+        )
+
+    async def _async_stop(self) -> None:
+        await self.async_turn_off()

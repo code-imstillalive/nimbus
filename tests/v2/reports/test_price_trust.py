@@ -202,11 +202,18 @@ def test_a_forecast_counts_for_more_the_closer_it_gets(tmp_path, monkeypatch):
     )
     assert others.tolist() == [-1.5, 3.5]
     house = whatif._house(
-        [LoadConfig(name="a", forecast_kw=np.ones(2), upper_kw=np.full(2, 2.0))],
+        [
+            LoadConfig(
+                name="a",
+                forecast_kw=np.ones(2),
+                lower_kw=np.full(2, 0.5),
+                upper_kw=np.full(2, 2.0),
+            )
+        ],
         others,
     )
     assert house.forecast_kw.tolist() == [0.0, 4.5]
-    assert house.lower_kw.tolist() == [0.0, 4.5]
+    assert house.lower_kw.tolist() == [0.0, 4.0]
     assert house.upper_kw.tolist() == [0.5, 5.5]
     # What one holds over the other counts at the cheap price.
     day = whatif.new_day("2026-12-01", 5.0)

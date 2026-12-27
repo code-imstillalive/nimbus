@@ -1213,10 +1213,7 @@ async def _async_price_learning(hass: HomeAssistant) -> None:
         stopped = price_learning.take_switch_off()
         if stopped is None:
             return
-        switch = f"switch.nimbus_{price_learning.SWITCH}"
-        await hass.services.async_call(
-            "switch", "turn_off", {"entity_id": switch}, blocking=True
-        )
+        async_dispatcher_send(hass, price_learning.SIGNAL_STOP)
         from homeassistant.components import persistent_notification
 
         persistent_notification.async_create(
