@@ -362,6 +362,23 @@ def test_a_circuit_naming_an_unknown_load_is_refused_by_name():
     assert under.battery_discharge_kw[:6].sum() == pytest.approx(0.0, abs=1e-6)
     assert under.battery_charge_kw[6:12].sum() > 1.0  # then it fills up cheaply
     assert under.battery_soc_kwh.min() == pytest.approx(0.9, abs=1e-6)
+    # A forecast spike brings the charge forward (Mark Purcell, 27 Dec 2026): 35c
+    # now, $2.30 in four hours, 15c after it.
+    spike = network.build_plan(
+        periods=PeriodGrid(np.ones(12)),
+        grid=GridConfig(
+            import_price=np.array([0.35] * 4 + [2.30] + [0.15] * 7),
+            export_price=np.array([0.30] * 4 + [2.00] + [0.05] * 7),
+            import_limit_kw=40.0,
+            export_limit_kw=40.0,
+        ),
+        batteries=[_battery(initial_soc_kwh=0.5)],
+        solar=SolarConfig(forecast_kw=np.zeros(12)),
+        loads=[LoadConfig(name="house", forecast_kw=np.ones(12))],
+    )
+    assert spike.battery_charge_kw[:4].sum() > 1.0
+    assert spike.battery_discharge_kw[4] > 1.0
+    assert spike.battery_soc_kwh[4:].min() >= 1.0 - 1e-6  # the minimum again
     floor = network.soc_floor_kwh(_battery(initial_soc_kwh=0.9), np.ones(30))
     assert list(floor[[0, 23, 24, 29]]) == [0.9, 0.9, 1.0, 1.0]
     floor = network.soc_floor_kwh(_battery(initial_soc_kwh=5.0), np.ones(30))
