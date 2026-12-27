@@ -14,7 +14,7 @@
       },
       "question": {
         "title": "One question about {name}",
-        "description": "Nimbus found more than one source for **{role}** on {name}, or one it wants you to confirm. Pick the one that measures it.",
+        "description": "Which sensor shows **{role}** of {name}? Nimbus found these on your system. Pick the right one, or none of them to leave it for later.",
         "data": {
           "source": "Source"
         }

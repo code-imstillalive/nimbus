@@ -25,8 +25,10 @@ from collections.abc import Callable
 # (devhub, 11 Oct 2026).
 from pathlib import Path
 from time import monotonic
+from types import MappingProxyType
 from typing import Any
 
+from homeassistant.config_entries import ConfigSubentry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
@@ -39,12 +41,14 @@ from homeassistant.loader import async_get_integration
 from . import frontend, health, participant_watch, services, solver_runtime
 from .const import (
     CONF_LOAD_SENSOR,
+    CONF_SIGNAL_ROLE,
     CONF_SOLVE_ON_PRICE_CHANGE,
     CONF_SOLVE_ON_PRICE_CHANGE_DEBOUNCE_S,
     CONF_SOLVER_IMPORT_PRICE_SENSOR,
     DEFAULT_SOLVE_ON_PRICE_CHANGE,
     DEFAULT_SOLVE_ON_PRICE_CHANGE_DEBOUNCE_S,
     DOMAIN,
+    SIGNAL_ROLE_OTHER,
     SUBENTRY_TYPE_LOAD,
     SUBENTRY_TYPE_SIGNAL,
 )
@@ -468,6 +472,37 @@ def _run_once_started(hass: HomeAssistant, entry: NimbusConfigEntry, job) -> Non
     entry.async_on_unload(_cancel_if_pending)
 
 
+def _add_whole_house_signal(
+    hass: HomeAssistant, entry: NimbusConfigEntry, document: dict[str, Any]
+) -> None:
+    """A new install that named its whole-house power sensor gets the Power
+    Signal that forecasts it: the step the setup guide's section 5 does by
+    hand, and the house forecast the Solver needs."""
+    house: dict[str, Any] = next(
+        (d for d in document.get("devices") or () if d.get("id") == "load_house"), {}
+    )
+    sensor = (
+        ((house.get("bindings") or {}).get("power") or {}).get("source") or {}
+    ).get("entity_id")
+    if not sensor or any(
+        s.subentry_type == SUBENTRY_TYPE_SIGNAL for s in entry.subentries.values()
+    ):
+        return
+    state = hass.states.get(sensor)
+    title = (state.attributes.get("friendly_name") if state else None) or sensor
+    hass.config_entries.async_add_subentry(
+        entry,
+        ConfigSubentry(
+            data=MappingProxyType(
+                {CONF_LOAD_SENSOR: sensor, CONF_SIGNAL_ROLE: SIGNAL_ROLE_OTHER}
+            ),
+            subentry_type=SUBENTRY_TYPE_SIGNAL,
+            title=str(title),
+            unique_id=None,
+        ),
+    )
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: NimbusConfigEntry) -> bool:
     """Public entry point -- see _setup_tasks' own module-level comment for
     the full "why a re-entrancy guard, not just another backgrounded slow
@@ -672,7 +707,9 @@ async def _async_setup_entry_impl(
                 k: v for k, v in entry.data.items() if k != "pending_device_document"
             },
         )
-        if not adopted.get("ok"):
+        if adopted.get("ok"):
+            _add_whole_house_signal(hass, entry, pending)
+        else:
             from homeassistant.helpers import issue_registry as ir
 
             ir.async_create_issue(
