@@ -479,11 +479,6 @@ def _sub_forecast(
                 note += ", habit on days like today"
     if cycling:
         out[: STEPS_PER_DAY // 24] = float(np.mean(c[-STEPS_PER_DAY // 8 :]))
-    # An ordinary load (an air conditioner, a pump) is on at different hours: at
-    # those its average, not nothing, or the house's forecast loses it. A burst (a
-    # car) stays the most likely course.
-    if metered and float(c.max(initial=0.0)) < BURST_KW:
-        out = np.where(out > 0, out, expected)
     expected = np.where(out > 0, out, expected)
     return out, expected, note
 
@@ -783,21 +778,27 @@ def adapt_forecast(
     sub_exp = np.zeros(steps)
     sub_notes = {}
     sub_more = 0.0  # what metered loads draw now beyond their forecast
-    if sub_meters:
+    # Only a big burst (a car) is forecast apart. A load that usually draws less
+    # (a heat pump, an air conditioner, a pump) stays in the house's forecast,
+    # which learns its hours and how it follows the weather. Taken out, a 0.5 kW
+    # heat pump was gone from the house (nimbus #2872, noosso), and an air
+    # conditioner came back as its average whatever the day was like (Mark
+    # Purcell, 27 Dec 2026).
+    apart = {}
+    for name, sm in (sub_meters or {}).items():
+        c = np.nan_to_num(_dense(sm, anchor, n))
+        on = c[c > SUB_ON_KW]
+        if c.any() and (not on.size or float(np.median(on)) < BURST_KW):
+            sub_notes[name] = "forecast with the house"
+        else:
+            apart[name] = c
+    if apart:
         sub_hist = np.zeros(n)
-        for name, sm in sub_meters.items():
-            c = np.nan_to_num(_dense(sm, anchor, n))
+        for name, c in apart.items():
             drawn = (sub_now or {}).get(name)
-            # Only what it draws above SUB_ON_KW is forecast apart, so only
-            # that is taken out; below it the house's own forecast carries it.
-            # Taken out whole, a load that never reaches 1 kW (a 0.5 kW hot
-            # water heat pump) was gone from the house (nimbus #2872, noosso).
-            small = bool(c.any()) and not (c > SUB_ON_KW).any()
             c = np.where(c > SUB_ON_KW, c, 0.0)
             sub_hist += c
             f, ex_kw, note = _sub_forecast(c, steps, tod_first, drawn, metered=True)
-            if small and note == "never ran":
-                note = "small, forecast with the house"
             if drawn is not None and drawn > SUB_ON_KW:
                 sub_more += max(drawn - float(f[0]), 0.0)
             sub_fc += f

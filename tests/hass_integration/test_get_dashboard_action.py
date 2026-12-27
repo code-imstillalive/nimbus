@@ -31,6 +31,7 @@ STANDARD = [
     "Power Flow",
     "Topology",
     "Control Panel",
+    "Scorecard",
     "Regret",
     "Help",
 ]
@@ -84,6 +85,10 @@ async def test_the_action_returns_every_tab_resolved_against_this_install(
     for card in frontend._CARDS:
         data = (frontend._FRONTEND_DIR / card.filename).read_bytes()
         digest = hashlib.sha256(data).hexdigest()[:8]
+        if card.filename == "nimbus-lightstream-card.js":
+            # its version is its page's and every card's the page uses as well
+            assert frontend._card_digest(card.filename) != digest
+            digest = frontend._card_digest(card.filename)
         assert any(
             u.startswith(f"/{DOMAIN}/{card.filename}?v=") and u.endswith(f"-{digest}")
             for u in urls

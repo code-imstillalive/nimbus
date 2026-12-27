@@ -28,6 +28,7 @@ pinned here is structure that would silently break the card.
 from __future__ import annotations
 
 import colorsys
+import json
 import pathlib
 import re
 
@@ -67,6 +68,28 @@ def test_card_is_registered_with_a_matching_tag():
     assert (PKG / "frontend" / "echarts.min.js").stat().st_size > 500_000
     assert (PKG / "frontend" / "ECHARTS_LICENSE.txt").is_file()
     assert 'nimbusChartRegisterCard("nimbus-chart-card", NimbusChartCard)' in chart
+
+    # Lightstream (household, 27 Dec 2026: "developed in parallel ... and synced
+    # each release", "work offline ... but not become ginormous")
+    page_dir = PKG / "frontend" / "lightstream"
+    page = (page_dir / "index.html").read_text(encoding="utf-8")
+    views = (PKG / "forecaster_dashboard.py").read_text(encoding="utf-8")
+    views = views.split("STANDARD_VIEWS:", 1)[1].split("CARD_TYPE =", 1)[0]
+    tabs = re.findall(r'<a href="#[a-z-]+" data-v="[a-z-]+">([^<]+)</a>', page)
+    standard = re.findall(r'"title": "([^"]+)"', views)
+    assert len(standard) >= 9 and set(standard) <= set(tabs), (standard, tabs)
+    asks = re.search(r"for \(const n of (\[[^\]]+\])\)", page)
+    assert asks, "the page no longer asks Nimbus's cards for their data"
+    cards = json.loads(asks[1])
+    assert cards and all((PKG / "frontend" / c).is_file() for c in cards)
+    for text in (page, (page_dir / "matrix.html").read_text(encoding="utf-8")):
+        outside = set(re.findall(r"https?://[^\s\"'<>)]+", text))
+        assert outside <= {"http://www.w3.org/2000/svg"}, outside
+        for own in re.findall(r'(?:src|href)="(vendor/[^"]+)"', text):
+            assert (page_dir / own).is_file(), own
+    size = sum(f.stat().st_size for f in page_dir.rglob("*") if f.is_file())
+    assert size < 1_500_000, f"Lightstream has grown to {size} bytes"
+
     # card-mod styles written for apexcharts-card keep their element ids
     for eid in ("header", "header__title", "header__states", "graph-wrapper"):
         assert eid in chart

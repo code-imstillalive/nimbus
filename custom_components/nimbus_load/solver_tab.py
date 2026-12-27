@@ -639,8 +639,9 @@ _STOCHASTIC_NOW = {
         "| Solar day | Grid, 2 days | Battery at end |\n|:---|---:|---:|\n"
         "{% for k, label in [('p10', 'Low'), ('p50', 'Middle'), ('p90', 'High')] %}"
         "{% set v = c.get(k) %}"
-        "| {{ label }} | <font color=\"{{ '#ff5a5a' if v == hi else"
-        " ('#3ddc84' if v == lo else '#e8eaf0') }}\">{{ net(v) }}</font>"
+        "| {{ label }} | {% if v == hi or v == lo %}<font color=\"{{ '#ff5a5a' if"
+        " v == hi else '#3ddc84' }}\">{{ net(v) }}</font>{% else %}{{ net(v) }}"
+        "{% endif %}"
         " | {% if end.get(k) is not none %}{{ '%.0f' | format(end[k]) }} kWh"
         "{% else %}—{% endif %} |\n"
         "{% endfor %}"
@@ -938,7 +939,9 @@ def _section(
     return {
         "type": "grid",
         "column_span": span,
-        "cards": [{**c, "grid_options": grid} for c in cards],
+        "cards": [
+            {**c, "grid_options": {**grid, **c.get("grid_options", {})}} for c in cards
+        ],
         **({"nimbus_wide": wide} if wide else {}),
     }
 
@@ -1396,7 +1399,7 @@ def _chart() -> dict[str, Any]:
     ahead = {"extend_to": False, "show": {"in_header": False}}
     return _apex(
         "Battery: plan against measured",
-        "kW, up = discharging. White: measured. Teal: what each plan said "
+        "kW, up = discharging. White (dark on a light theme): measured. Teal: what each plan said "
         "to do at that moment (its first minute only); dashed: the plan "
         "ahead. Orange: the charge each plan held for later, before the next "
         "P2P block (% of battery); high and never worked off means the plan "
@@ -1905,6 +1908,104 @@ def _battery_card() -> dict[str, Any]:
     return {"type": "markdown", "content": content}
 
 
+def _nights(expression: str, attribute: str) -> str:
+    """A data_generator: one point per recorded night, at its noon."""
+    return (
+        f"return (entity.attributes.{attribute} || []).map(n => "
+        f"[new Date(n.night + 'T12:00:00').getTime(), {expression}]);"
+    )
+
+
+def _nights_chart(
+    title: str, note: str, sensor: str, series: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """One group of bars per night, under the card with the same nights in
+    words (household, 27 Dec 2026). Left out until there is a night to draw."""
+    card = _apex(
+        title,
+        note,
+        [
+            {"entity": sensor, "type": "column", "show": {"in_header": False}, **s}
+            for s in series
+        ],
+        graph_span="14d",
+        span={"end": "day"},
+        yaxis=[{"decimals": 1}],
+        apex_config=_zero_line(),
+    )
+    card["grid_options"] = {"rows": 6}
+    card["header"]["show_states"] = False
+    card["visibility"] = [
+        {
+            "condition": "state",
+            "entity": sensor,
+            "state_not": ["unknown", "unavailable"],
+        }
+    ]
+    return card
+
+
+_NIGHT_CAUSES = (
+    ("House", "house", "#4fa3ff"),
+    ("Export", "export", "#9575cd"),
+    ("Solar", "solar", "#ffb340"),
+    ("Battery, losses", "battery_and_losses", "#3ddc84"),
+    ("Starting level", "starting_level", "#ff7043"),
+)
+
+
+def _night_chart() -> dict[str, Any]:
+    """What made each night end better or worse than planned."""
+    return _nights_chart(
+        "What made each night better or worse",
+        "kWh against the plan. Above zero helped, below zero hurt; the flat mark "
+        "is all of it together.",
+        "@night_record",
+        [
+            {
+                "name": name,
+                "color": color,
+                "unit": "kWh",
+                "stack": "night",
+                "data_generator": _nights(f"n.{key} || 0", "nights"),
+            }
+            for name, key, color in _NIGHT_CAUSES
+        ]
+        + [
+            {
+                "name": "Altogether",
+                "type": "line",
+                "marker": True,
+                "extend_to": False,
+                "color": "#e8eaf0",
+                "unit": "kWh",
+                "data_generator": _nights("n.miss_kwh", "nights"),
+            }
+        ],
+    )
+
+
+def _battery_chart() -> dict[str, Any]:
+    """How far off the learned figure and the settings were, night by night."""
+    return _nights_chart(
+        "How far off each night",
+        "Points of battery level, on average through the night. Shorter is better.",
+        "@battery_learned",
+        [
+            {
+                "name": name,
+                "color": color,
+                "unit": "points",
+                "data_generator": _nights(f"n.{key}", "last_nights"),
+            }
+            for name, key, color in (
+                ("Learned", "learned_error", "#4FC3C7"),
+                ("Your settings", "settings_error", "#8A8F98"),
+            )
+        ],
+    )
+
+
 # The household's own cards, copied from their Forecaster tab as they are
 # (household, 12 Oct 2026: "move things as they are"), entity ids resolved
 # per install. Edits: the EPR card's `{% if %}` no longer leaves a
@@ -2179,7 +2280,8 @@ def template() -> list[dict[str, Any]]:
         _section([_styled(_energy_pie(), _FILL)], 2, half),
         banners["Performance"],
         _section([_cost_chart()], 4, {"rows": 6}),
-        _section([_night_card(), _battery_card()], 4),
+        _section([_night_card(), _night_chart()], 2),
+        _section([_battery_card(), _battery_chart()], 2),
         _section([_styled(_HOUSEHOLD_QUALITY, _QUALITY_STYLE)], 1, row),
         _section([_styled(_glance_chart(), _CHART_FIGURES_BELOW)], 1, row),
         _section([_styled(_score_chart(), _CHART_FIGURES_BELOW)], 1, row),

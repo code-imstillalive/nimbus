@@ -570,7 +570,9 @@ class NimbusFlowCard extends HTMLElement {
 
     const G = {};
     for (const id of ["ghosts", "flows", "nodes", "tags"]) { G[id] = root.getElementById(id); G[id].replaceChildren(); }
-    const C = FLOW_COLORS;
+    // The house in the theme's text colour, as its ring is (nimbus #2872).
+    const ink = (getComputedStyle(this).getPropertyValue("--primary-text-color") || "").trim();
+    const C = { ...FLOW_COLORS, house: ink || FLOW_COLORS.house };
 
     for (const g of m.ghosts) if (pos[g.from] && pos[g.to]) this._el("line", { ...this._seg(pos[g.from], pos[g.to]), class: "ghost" }, G.ghosts);
     for (const f of m.flows) if (pos[f.from] && pos[f.to]) this._line(G.flows, this._seg(pos[f.from], pos[f.to]), f.kw, C[f.colour]);

@@ -375,7 +375,11 @@ class NimbusChartCard extends HTMLElement {
     if (!this._ec || !this._hass || !this.isConnected) return;
     try {
       const win = this._window();
-      const list = (this._c.series || []).map((s, i) => ({ s, i, color: s.color || NC_PALETTE[i % NC_PALETTE.length] }));
+      // The near-white line of our own charts is the theme's text colour, so it
+      // shows on a light theme too (nimbus #2872), in tabs added before as well.
+      const ink = this._colours().ink;
+      const colour = (c) => (String(c).toLowerCase() === "#e8eaf0" ? ink : c);
+      const list = (this._c.series || []).map((s, i) => ({ s, i, color: colour(s.color || NC_PALETTE[i % NC_PALETTE.length]) }));
       for (const x of list) {
         const sh = this._show(x.s);
         x.show = sh;
@@ -549,6 +553,7 @@ class NimbusChartCard extends HTMLElement {
       if (bar) {
         o.itemStyle = { opacity: op ?? 0.9 };
         o.barMaxWidth = 26;
+        if (s.stack) o.stack = String(s.stack);
         const dl = apex.dataLabels || {};
         if (dl.enabled) { const f = ncEval(dl.formatter); o.label = { show: true, position: "top", color: col.ink, fontSize: 11, formatter: (p) => (f ? f(p.value[1]) : ncFmt(p.value[1], 1)) }; }
       } else {
@@ -558,6 +563,8 @@ class NimbusChartCard extends HTMLElement {
         const area = st === "area";
         o.lineStyle = { width, type: dash ? [dash, dash] : "solid", opacity: width === 0 ? 0 : area ? 1 : (op ?? 1) };
         if (area) o.areaStyle = { opacity: op ?? fillOp(k) ?? 0.7 };
+        // `marker`: a flat mark at each point and no line, for a total over stacked bars
+        if (s.marker) Object.assign(o, { showSymbol: true, symbol: "rect", symbolSize: [30, 3], sampling: undefined, z: 3, lineStyle: { opacity: 0 } });
         if (width === 0 && !area) { o.silent = true; o.tooltip = { show: false }; }
       }
       return o;
@@ -566,7 +573,9 @@ class NimbusChartCard extends HTMLElement {
     // carried by an empty helper series so no data series' tooltip changes
     const marks = new Map();
     const addMark = (axis, m) => { if (!marks.has(axis)) marks.set(axis, []); marks.get(axis).push(m); };
-    if (c.now && c.now.show) addMark(0, { xAxis: win.now, lineStyle: { color: c.now.color || "#e91e63", width: 2, type: "dashed" }, label: { formatter: c.now.label || "", color: c.now.color || col.ink, position: "end" } });
+    // a white Now line is the theme's text colour, or a light theme hides it
+    const nowColour = c.now && String(c.now.color).toLowerCase() === "#ffffff" ? col.ink : (c.now || {}).color;
+    if (c.now && c.now.show) addMark(0, { xAxis: win.now, lineStyle: { color: nowColour || "#e91e63", width: 2, type: "dashed" }, label: { formatter: c.now.label || "", color: nowColour || col.ink, position: "end" } });
     for (const a of (apex.annotations || {}).yaxis || []) {
       const axis = Number.isInteger(a.yAxisIndex) && a.yAxisIndex < yAxis.length ? a.yAxisIndex : 0;
       addMark(axis, { yAxis: a.y, lineStyle: { color: a.borderColor || col.mute, width: a.borderWidth || 1, type: a.strokeDashArray ? "dashed" : "solid", opacity: a.opacity ?? 0.6 }, label: { show: false } });

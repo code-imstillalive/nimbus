@@ -47,7 +47,7 @@ Each learned load forecast (a Load, or a Power Signal whose role is Other) is ad
 
 - **Several forecasters, scored against each other.** The model, the same time yesterday and over the last few days, a match of the last 24 hours against earlier days, and a few more. Each is re-run on earlier moments and scored by how far ahead and at what time of day; the forecast follows the ones that have been right lately. A new pattern (guests, a hot spell, a busy week) shows within a day or two and fades when it stops.
 - **Its own recent misses** are added back in part, by time of day.
-- **Loads marked "Part of" it** (in the Load's settings) are taken out and forecast on their own: a running charge carries on for a typical length, and a habit at a time of day is kept; a one-off isn't learned as usage.
+- **A big burst marked "Part of" it** (in the Load's settings), such as a car charger, is taken out and forecast on its own: a running charge carries on for a typical length, and a habit at a time of day is kept; a one-off isn't learned as usage. A load that usually runs under 5 kW (a heat pump, an air conditioner, a pump) stays in the house's forecast, which learns its hours and how it follows the weather.
 - It needs three days of history and most of the last 24 hours; until then the model's forecast is used as it is. Its history fills in the background after a restart.
 - What it did is on the forecast sensor's `pattern` attribute (the weights, and the 10th and 90th percentiles).
 
@@ -321,6 +321,7 @@ tune these directly, no need to re-run the wizard. Every entry in
 | `number.nimbus_solver_solar_running_low_confirm_minutes` | Solar Running Low Confirm: every reading must stay below *On Below* for this long before it turns on; 0 = on at the first low reading | 10.0 | 0-60 | min |
 | `number.nimbus_solver_battery_reserve_percent` | Battery Reserve: The bottom share of the battery kept back between the hold times | 0.0 | 0-100 | % |
 | `number.nimbus_solver_battery_reserve_release_price` | Battery Reserve Release Price: The reserve is sold only when the price beats this margin | 0.0 | 0-20 | $/kWh |
+| `number.nimbus_solver_price_learning_days` | Learned Prices Proof Days: How many of your own days decide whether the learned prices are used. More is surer, and takes longer | 14 | 10-30 | d |
 | `number.nimbus_solver_battery_need_premium` | Battery Overnight Need Premium: The battery keeps tonight's forecast house load until solar covers the house; selling below that must beat this | 0.0 | 0-20 | $/kWh |
 | `number.nimbus_solver_battery_need_contingency_percent` | Battery Morning Contingency: Kept on top of tonight's need, for a house that uses more than forecast | 0.0 | 0-50 | % |
 | `number.nimbus_solver_battery_sell_margin` | Battery Sell Margin: A cost on each kWh the battery sells to the grid, also when it covers the house so that more solar can be sold; covering the house otherwise is not charged | 0.0 | 0-1 | $/kWh |
@@ -507,6 +508,13 @@ dashboard rows say so:
   slow to check". While it is on, a cycle whose main plan alone took half the
   Stochastic Drive Time Limit or more (5 s at the default 10 s) skips the
   stochastic solve the same way, and the main plan drives that cycle.
+- **Learned prices**, on the Scorecard tab. *Automatic*
+  (`switch.nimbus_solver_price_learning_live`, off by default): the plan uses
+  the price forecast with what your own forecasts have taught Nimbus put right.
+  It starts by itself once your own days have proved it, stops when they earn
+  nothing, and starts again when they are proved again. *Price learning*
+  (`switch.nimbus_solver_price_learning_enabled`, on by default) collects and
+  tests. See [Price learning](entities.md#price-learning).
 - **Blend drives plan (experimental)**, on the Solver tab
   (`switch.nimbus_solver_price_consolidation_live`): every price source,
   combined, prices the plan instead of your provider alone. The blend's own

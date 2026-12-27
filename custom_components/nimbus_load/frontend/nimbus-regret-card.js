@@ -450,7 +450,7 @@ class NimbusRegretCard extends HTMLElement {
           j_star: d.j_star,
           regret_dollars: d.regret_dollars,
         };
-    subEl.textContent = this._cache.dateKey + " (Brisbane)"
+    subEl.textContent = this._cache.dateKey
       + (tableDay ? "" : " — not yet in table, showing live estimate");
 
     const caveat = this._caveatFor(

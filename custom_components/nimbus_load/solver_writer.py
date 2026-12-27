@@ -95,10 +95,14 @@ except ImportError:
         battery_soc as battery_soc_inputs,
     )
 try:
-    from .solver_inputs import price_blend, price_freshness
+    from .solver_inputs import price_blend, price_freshness, price_learning
     from .solver_inputs import prices as price_inputs
 except ImportError:
-    from solver_inputs import price_blend, price_freshness  # type: ignore[no-redef]
+    from solver_inputs import (  # type: ignore[no-redef]
+        price_blend,
+        price_freshness,
+        price_learning,
+    )
     from solver_inputs import prices as price_inputs  # type: ignore[no-redef]
 try:
     from .solver_inputs import solar_quantiles
@@ -3574,6 +3578,17 @@ def _price_blend_phase(
         ),
         ha_get,
     )
+    # Household, 27 Dec 2026: what this home's own forecasts taught, last of
+    # all. It changes the future prices only once the home's own days have
+    # proved it and the household's switch is on (price_learning.py).
+    price_learning.apply(
+        cfg,
+        _local(now),
+        [_local(t) for t in grid_times],
+        period_hours_arr,
+        spot_import_raw,
+        spot_export,
+    )
     return _PriceBlend(
         export_price_cross_spread=export_price_cross_spread,
         export_price_source=export_price_source,
@@ -3631,7 +3646,12 @@ def _limits_phase(
     # The config-flow's own solver_battery_soc_sensor field replaces the
     # old hardcoded sensor.logger_battery_level_soc -- any household's
     # own real, live-measured SoC sensor now works, not just this one's.
-    initial_pct = safe_num(cfg["solver_battery_soc_sensor"])
+    soc_sensor = cfg["solver_battery_soc_sensor"]
+    initial_pct = solver_shared.needed_num(
+        soc_sensor,
+        "the battery's level",
+        lambda: safe_num(soc_sensor, math.nan, quiet=True),
+    )
     max_charge_kw = float(cfg["solver_max_charge_kw"])
     # See resolve_max_discharge_kw()'s own docstring (near _cfg_num/
     # _cfg_int, top of file) for the full nimbus #125 story.
