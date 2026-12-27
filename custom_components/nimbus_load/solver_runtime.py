@@ -440,6 +440,9 @@ def reset_module_state() -> None:
     from .battery_learner import reset_battery_learner
 
     reset_battery_learner()
+    from .solver_inputs import price_learning
+
+    price_learning.reset()
 
 
 def set_default_env_vars(hass: HomeAssistant) -> None:
@@ -574,6 +577,11 @@ def set_default_env_vars(hass: HomeAssistant) -> None:
         "NIMBUS_SOLVER_PRICE_ERROR_HISTORY_PATH",
         hass.config.path("nimbus_solver_price_error_history.json"),
     )
+    # What this home's price forecasts taught, and its proof, survive restarts.
+    os.environ.setdefault(
+        "NIMBUS_SOLVER_PRICE_LEARNING_PATH",
+        hass.config.path("nimbus_solver_price_learning.json"),
+    )
 
 
 def _ensure_ready(hass: HomeAssistant):
@@ -593,6 +601,9 @@ def _ensure_ready(hass: HomeAssistant):
     from . import solver_plan as _sp
 
     _sp.STOCHASTIC_SHADOW_IN_BACKGROUND = True
+    from .solver_inputs import price_learning
+
+    price_learning.ENABLED = True
     _solver_writer = _sw
     return _solver_writer
 
@@ -1183,7 +1194,45 @@ async def async_run_solve(hass: HomeAssistant) -> bool:
             from .battery_learner import schedule as schedule_battery_learner
 
             schedule_battery_learner(hass, entry)
+            await _async_price_learning(hass)
     return ok
+
+
+async def _async_price_learning(hass: HomeAssistant) -> None:
+    """Show what the learned prices are worth, and turn their switch off when
+    they no longer earn anything. Never raises."""
+    from .solver_inputs import price_learning
+
+    try:
+        from homeassistant.helpers.dispatcher import async_dispatcher_send
+
+        shown = price_learning.view()
+        if shown is not _PRICE_LEARNING_SHOWN.get("view"):
+            _PRICE_LEARNING_SHOWN["view"] = shown
+            async_dispatcher_send(hass, price_learning.SIGNAL_UPDATED)
+        stopped = price_learning.take_switch_off()
+        if stopped is None:
+            return
+        switch = f"switch.nimbus_{price_learning.SWITCH}"
+        await hass.services.async_call(
+            "switch", "turn_off", {"entity_id": switch}, blocking=True
+        )
+        from homeassistant.components import persistent_notification
+
+        persistent_notification.async_create(
+            hass,
+            "Over the last 14 days the learned prices did not save money here, so "
+            "Nimbus switched **Learned prices** off and plans on the forecast as "
+            "it is. It keeps watching: the Scorecard tab shows when they are worth "
+            "using again.",
+            title="Nimbus: learned prices switched off",
+            notification_id="nimbus_price_learning_off",
+        )
+    except Exception:
+        _LOGGER.debug("Nimbus: price learning not shown", exc_info=True)
+
+
+_PRICE_LEARNING_SHOWN: dict = {}
 
 
 def _entry_id_for_snapshot(hass: HomeAssistant) -> str | None:

@@ -95,10 +95,14 @@ except ImportError:
         battery_soc as battery_soc_inputs,
     )
 try:
-    from .solver_inputs import price_blend, price_freshness
+    from .solver_inputs import price_blend, price_freshness, price_learning
     from .solver_inputs import prices as price_inputs
 except ImportError:
-    from solver_inputs import price_blend, price_freshness  # type: ignore[no-redef]
+    from solver_inputs import (  # type: ignore[no-redef]
+        price_blend,
+        price_freshness,
+        price_learning,
+    )
     from solver_inputs import prices as price_inputs  # type: ignore[no-redef]
 try:
     from .solver_inputs import solar_quantiles
@@ -3573,6 +3577,17 @@ def _price_blend_phase(
             p5min_guard.DEFAULT_THRESHOLD_MWH,
         ),
         ha_get,
+    )
+    # Household, 27 Dec 2026: what this home's own forecasts taught, last of
+    # all. It changes the future prices only once the home's own days have
+    # proved it and the household's switch is on (price_learning.py).
+    price_learning.apply(
+        cfg,
+        _local(now),
+        [_local(t) for t in grid_times],
+        period_hours_arr,
+        spot_import_raw,
+        spot_export,
     )
     return _PriceBlend(
         export_price_cross_spread=export_price_cross_spread,

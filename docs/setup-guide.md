@@ -833,13 +833,14 @@ Check power limits too. An `optimal` result can still use incorrect configuratio
 
 ## 9. Put a dashboard on it
 
-Nimbus ships four custom cards, installed automatically with the integration:
+Nimbus ships its own cards, installed automatically with the integration:
 there is nothing to copy into `www/` and no resource to register by hand.
 
 | Card | Shows |
 |---|---|
 | **Control Panel** (`custom:nimbus-dispatch-card-v4`) | The live plan: what it is doing now, why, prices, SoC, upcoming schedule |
 | **Topology** (`custom:nimbus-topology-card`) | An animated diagram of power flowing between solar, battery, house and grid. Set it up with [§16](#16-the-topology-diagram) |
+| **Scorecard** (`custom:nimbus-scorecard-card`) | Last night's plan against what happened, and what the learned prices are worth here |
 | **Regret** (`custom:nimbus-regret-card`) | Yesterday's score: what the plan captured vs what perfect foresight would have |
 | **Forecaster** (`custom:nimbus-forecast-card`) | The Power Signals and Load Forecasts charts, built automatically from your own Loads and Power Signals |
 

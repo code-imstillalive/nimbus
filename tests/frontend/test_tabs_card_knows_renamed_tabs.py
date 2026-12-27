@@ -123,6 +123,7 @@ def test_renamed_and_pathless_tabs_are_the_households_own():
     for name, helper in (
         ("nimbus-dispatch-card-v4.js", "nimbusDispatchMoney"),
         ("nimbus-regret-card.js", "nimbusRegretMoney"),
+        ("nimbus-scorecard-card.js", "nimbusScorecardMoney"),
         ("nimbus-topology-card.js", "nimbusTopologyMoney"),
     ):
         text = (CARD.parent / name).read_text(encoding="utf-8")

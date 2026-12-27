@@ -1,0 +1,271 @@
+// nimbus-scorecard-card.js
+//
+// Household, 27 Dec 2026: "Build it. For sure. All of it and make it great".
+// Every morning, on one card: what the plan said about last night and what
+// happened (sensor.nimbus_night_record), and what the prices Nimbus has learned
+// to correct are worth here (sensor.nimbus_price_learning), with the switch that
+// lets the plan use them (switch.nimbus_solver_price_learning_live).
+//
+// It works nothing out: every figure is read from the two sensors.
+
+function nimbusScorecardMoney(hass) {
+  const code = (hass && hass.config && hass.config.currency) || "AUD";
+  let sign = "$";
+  try {
+    const parts = new Intl.NumberFormat("en", { style: "currency", currency: code, currencyDisplay: "narrowSymbol" }).formatToParts(0);
+    sign = parts.find((p) => p.type === "currency").value;
+  } catch (e) { /* not a currency code: the dollar sign, as before */ }
+  const cent = { EUR: "ct", GBP: "p", INR: "p", CHF: "Rp", SEK: "öre", NOK: "øre", DKK: "øre", PLN: "gr" }[code];
+  return {
+    sign,
+    amount: /[A-Za-zł]$/.test(sign) && sign !== "R" ? sign + " " : sign,
+    cent: cent || "c",
+    centSign: cent || "\u00a2",
+  };
+}
+
+const SCORE_AHEAD = ["the next hour", "1 to 3 hours", "3 to 6 hours", "6 to 12 hours", "12 to 24 hours", "over a day"];
+
+class NimbusScorecardCard extends HTMLElement {
+  static getStubConfig() { return {}; }
+
+  setConfig(config) {
+    this._config = config || {};
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    this._drawn = null;
+  }
+
+  getCardSize() { return 12; }
+
+  set hass(hass) {
+    this._hass = hass;
+    const s = hass.states;
+    const now = [s[this._id("night")], s[this._id("prices")], s[this._id("switch")]];
+    // Only when one of the three changed: Home Assistant calls this many times a minute.
+    if (this._drawn && now.every((x, i) => x === this._drawn[i])) return;
+    this._drawn = now;
+    this._draw(...now);
+  }
+
+  _id(what) {
+    return this._config[what] || {
+      night: "sensor.nimbus_night_record",
+      prices: "sensor.nimbus_price_learning",
+      switch: "switch.nimbus_solver_price_learning_live",
+    }[what];
+  }
+
+  _day(iso, long) {
+    const d = new Date(iso + "T12:00:00");
+    const lang = (this._hass.locale && this._hass.locale.language) || undefined;
+    return isNaN(d) ? iso : d.toLocaleDateString(lang, long ? { weekday: "long", day: "numeric", month: "long" } : { weekday: "short", day: "numeric", month: "short" });
+  }
+
+  // 0.573 -> "57c", 1.2 -> "$1.20"; the sign only where asked.
+  _money(v, signed) {
+    if (typeof v !== "number") return "–";
+    const a = Math.abs(v), m = this._m;
+    const text = a < 0.995 ? `${Math.round(a * 100)}${m.cent.length > 1 ? " " : ""}${m.cent}` : `${m.amount}${a.toFixed(2)}`;
+    return (v < -0.0049 ? "−" : signed && v > 0.0049 ? "+" : "") + text;
+  }
+
+  _draw(night, prices, sw) {
+    this._m = nimbusScorecardMoney(this._hass);
+    const p = (prices && prices.attributes) || {};
+    this.shadowRoot.innerHTML = `<style>${SCORE_STYLE}</style><ha-card>
+      <div class="head"><div class="title">${this._escape(this._config.title || "Scorecard")}</div>
+      <div class="sub">What the plan said, what happened, and what Nimbus learned from it</div></div>
+      <div class="two">${this._worth(p, sw)}${this._night((night && night.attributes) || {})}</div>
+      ${this._days(p)}${this._lessons(p)}</ha-card>`;
+    const toggle = this.shadowRoot.querySelector(".toggle");
+    if (toggle) toggle.addEventListener("click", () => this._hass.callService("switch", "toggle", { entity_id: this._id("switch") }));
+  }
+
+  _escape(t) {
+    return String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  }
+
+  _status(p, on) {
+    const left = Math.max((p.days_needed || 14) - (p.days || 0), 0);
+    const nights = (n) => `${n} more ${n === 1 ? "day" : "days"}`;
+    switch (p.status) {
+      case "too_slow": return ["wait", "Paused", "This machine needs too long for the plan itself, so the test is left out."];
+      case "learning": return ["wait", "Learning", "Nimbus is collecting price forecasts and what the prices then were. The test starts after three days."];
+      case "watching": return ["wait", `Testing, day ${p.days || 0} of ${p.days_needed || 14}`,
+        on ? `Switched on. Your plan starts using them after ${nights(left)}, if they earn money.` : `Only watching: your plan doesn't use them. ${nights(left)[0].toUpperCase() + nights(left).slice(1)} to go.`];
+      case "proven": return p.using
+        ? ["good", "In use", "Your plan uses the learned prices. They switch themselves off if they stop earning."]
+        : ["good", "Proven here", on ? "Switched on. Your plan uses them from the next solve." : "They earned money on your own days. Switch them on when you like."];
+      case "no_gain": return ["bad", "Not worth it here", "They didn't earn money over the last 14 days, so your plan uses the forecast as it is."];
+      default: return ["wait", "Starting", "Filled in after the next plan."];
+    }
+  }
+
+  _worth(p, sw) {
+    const on = !!sw && sw.state === "on";
+    const [tone, word, says] = this._status(p, on);
+    const has = typeof p.per_day === "number";
+    const parts = has ? `<div class="row3">
+        <div><b class="good">${p.better}</b><span>better</span></div>
+        <div><b>${p.same}</b><span>same</span></div>
+        <div><b class="bad">${p.worse}</b><span>worse</span></div></div>` : "";
+    const lean = has && p.days >= 5 && typeof p.per_day_without_best_two === "number"
+      ? `<p class="note">Without its two best days: ${this._money(p.per_day_without_best_two, true)} a day.</p>` : "";
+    const off = p.stopped && !on ? `<p class="note">Switched off by itself on ${this._day(p.stopped.date)}: it had stopped earning.</p>` : "";
+    return `<section class="panel">
+      <div class="ptop"><h3>Learned prices</h3><span class="chip ${tone}">${word}</span></div>
+      <div class="big ${has ? (p.per_day >= 0.005 ? "good" : p.per_day <= -0.005 ? "bad" : "") : ""}">${has ? this._money(p.per_day, true) : "–"}<small> a day</small></div>
+      <p class="under">${has ? (p.using ? "what they earn, measured beside a plan without them" : "what they would have earned, played out day by day") : "nothing measured yet"}</p>
+      ${parts}${this._progress(p)}${lean}${off}<p class="says">${says}</p>
+      ${sw ? `<button class="toggle ${on ? "on" : ""}" role="switch" aria-checked="${on}"><i></i><span>Use learned prices</span><em>${on ? "On" : "Off"}</em></button>` : ""}
+      <p class="foot">Only prices change. Your P2P blocks, limits and settings are never touched.</p></section>`;
+  }
+
+  // How far along the test is, while it is not finished.
+  _progress(p) {
+    const learning = p.status === "learning";
+    if (!learning && p.status !== "watching") return "";
+    const of = learning ? 72 : p.days_needed || 14, got = Math.min(learning ? (p.lessons || {}).hours || 0 : p.days || 0, of);
+    return `<div class="prog"><div class="track"><i style="width:${(100 * got) / of}%"></i></div><span>${got} of ${of} ${learning ? "hours of forecasts" : "days"}</span></div>`;
+  }
+
+  _night(a) {
+    const n = (v, d = 1) => (typeof v === "number" ? v.toFixed(d) : "–");
+    if (!a.plan || !a.real) {
+      return `<section class="panel"><div class="ptop"><h3>Last night</h3></div><p class="says">The first night is recorded the morning after updating.</p></section>`;
+    }
+    const rows = [["House used", "house"], ["Sun gave", "solar"], ["Sold", "grid_out"], ["Bought", "grid_in"]]
+      .map(([label, k]) => {
+        const x = a.plan[k], y = a.real[k], d = typeof x === "number" && typeof y === "number" ? y - x : null;
+        return `<tr><td>${label}</td><td>${n(x)}</td><td><b>${n(y)}</b></td><td>${d === null ? "–" : (Math.abs(d) < 0.05 ? "0.0" : (d > 0 ? "+" : "−") + Math.abs(d).toFixed(1))}</td></tr>`;
+      }).join("");
+    const e = a.plan.level_end, f = a.real.level_end, gap = typeof e === "number" && typeof f === "number" ? f - e : null;
+    const tone = gap === null ? "" : Math.abs(gap) <= 3 ? "good" : gap < 0 ? "bad" : "";
+    return `<section class="panel"><div class="ptop"><h3>Last night</h3><span class="when">${a.night ? this._day(a.night) : ""}</span></div>
+      <div class="big ${tone}">${n(f)}<small> % left in the battery</small></div>
+      <p class="under">planned ${n(e)} %${gap === null ? "" : `, so ${Math.abs(gap) < 0.5 ? "right on plan" : `${Math.abs(gap).toFixed(1)} points ${gap > 0 ? "more" : "less"}`}`}</p>
+      <table><tr><th>kWh</th><th>Planned</th><th>Real</th><th>Off by</th></tr>${rows}</table>
+      <p class="says">${this._escape(a.summary || "")}</p>
+      <p class="foot">Sold includes your P2P blocks.</p></section>`;
+  }
+
+  _days(p) {
+    const d = (p.daily || []).slice(-30);
+    if (!d.length) return "";
+    const top = Math.max(0.5, ...d.map((x) => Math.abs(x.saved)));
+    const crowded = d.length > 16;
+    const cols = d.map((x, i) => {
+      const h = Math.max((Math.abs(x.saved) / top) * 56, 2).toFixed(1);
+      const cls = x.saved > 0.02 ? "g" : x.saved < -0.02 ? "b" : "z";
+      const bar = `<i class="${cls}" style="height:${h}px"></i>`, text = crowded ? "" : `<b>${this._money(x.saved)}</b>`;
+      const up = x.saved >= 0;
+      return `<div class="col${i < d.length - 8 ? " old" : ""}" title="${this._day(x.date)}: ${this._money(x.saved, true)}">
+        <div class="up">${up ? text + bar : ""}</div><div class="down">${up ? "" : bar + text}</div>
+        <span>${crowded && (d.length - 1 - i) % 3 ? "&nbsp;" : x.date.slice(8)}</span></div>`;
+    }).join("");
+    return `<section class="panel wide"><div class="ptop"><h3>Day by day</h3><span class="when">what the learned prices were worth</span></div>
+      <div class="bars" role="img" aria-label="Saved per day">${cols}</div>
+      <p class="foot">Two batteries that don't exist are planned side by side each hour, one on the price forecast as it is and one on the corrected one, and played against your real house, sun and prices. Above the line: the corrected one came out cheaper.</p></section>`;
+  }
+
+  _lessons(p) {
+    const l = (p.lessons || {}).buy;
+    if (!l) return "";
+    const bars = SCORE_AHEAD.map((name, i) => {
+      const v = Math.max(0, Math.min(l.believe_percent[i], 120));
+      return i === 0 ? "" : `<div class="bl"><span>${name}</span><div class="track"><i style="width:${Math.min(v, 100)}%"></i></div><b>${v} %</b></div>`;
+    }).join("");
+    const lean = l.lean_cents.map((c, i) => [c, i]).sort((a, b) => Math.abs(b[0]) - Math.abs(a[0]))[0];
+    const hour = (h) => `${String(h % 24).padStart(2, "0")}:00`;
+    const leans = lean && Math.abs(lean[0]) >= 0.3
+      ? `Between ${hour(lean[1] * 3)} and ${hour(lean[1] * 3 + 3)} the forecast usually says ${Math.abs(lean[0]).toFixed(1)}${this._m.cent.length > 1 ? " " : ""}${this._m.cent} too ${lean[0] > 0 ? "little" : "much"}.` : "The forecast doesn't lean either way.";
+    const miss = l.miss_cents ? `<div class="miss"><div><b>${l.miss_cents[0].toFixed(1)}</b><span>${this._m.cent} off, as forecast</span></div><div class="arrow">→</div><div><b class="${l.miss_cents[1] < l.miss_cents[0] ? "good" : ""}">${l.miss_cents[1].toFixed(1)}</b><span>${this._m.cent} off, corrected</span></div></div><p class="under">12 to 24 hours ahead, last two weeks</p>` : "";
+    return `<section class="panel wide"><div class="ptop"><h3>What it learned about buying prices</h3></div><div class="learn">
+      <div><p class="says">How much of a surprising price came true, by how far ahead it was said:</p>${bars}</div>
+      <div>${miss}<p class="says">${leans}</p></div></div>
+      <p class="foot">A surprising price is one far from what that time of day usually costs. A low share means: wait and see before planning on it.</p></section>`;
+  }
+}
+
+const SCORE_STYLE = `
+  :host { display: block; }
+  ha-card { display: block; padding: 18px; color: var(--primary-text-color, #E7EBEF); container-type: inline-size; }
+  .title { font-size: 1.35rem; font-weight: 600; }
+  .sub, .when, .foot, .under { color: var(--secondary-text-color, #9AA5B1); }
+  .sub { font-size: .85rem; margin: 2px 0 14px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .panel { border: 1px solid var(--divider-color, #2A323D); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; min-width: 0; }
+  .wide { margin-top: 12px; }
+  .ptop { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+  .when { font-size: .85rem; }
+  .chip { font-size: .78rem; font-weight: 600; padding: 3px 10px; border-radius: 999px; white-space: nowrap; background: var(--divider-color, #2A323D); }
+  .chip.good { background: rgba(46, 160, 110, .18); color: var(--score-good); }
+  .chip.bad { background: rgba(214, 96, 77, .18); color: var(--score-bad); }
+  :host { --score-good: #2f9e6e; --score-bad: #d4604d; }
+  .good { color: var(--score-good); } .bad { color: var(--score-bad); }
+  .big { font-size: 2.3rem; font-weight: 600; line-height: 1.15; margin-top: 10px; font-variant-numeric: tabular-nums; }
+  .big small { font-size: 1rem; font-weight: 400; color: var(--secondary-text-color, #9AA5B1); }
+  p { margin: 6px 0 0; line-height: 1.4; font-size: .9rem; }
+  .under { font-size: .85rem; margin-top: 2px; }
+  .foot { font-size: .8rem; margin-top: auto; padding-top: 12px; }
+  .note { font-size: .85rem; }
+  .row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; text-align: center; }
+  .row3 div { background: var(--secondary-background-color, rgba(127,127,127,.1)); border-radius: 8px; padding: 6px 4px; }
+  .row3 b { display: block; font-size: 1.25rem; font-variant-numeric: tabular-nums; } .row3 span { font-size: .78rem; opacity: .75; }
+  .prog { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; margin-top: 12px; font-size: .82rem; color: var(--secondary-text-color, #9AA5B1); }
+  .toggle { margin-top: 12px; display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--divider-color, #2A323D); background: none; color: inherit; font: inherit; font-size: .92rem; cursor: pointer; text-align: left; }
+  .toggle i { flex: none; width: 36px; height: 20px; border-radius: 10px; background: rgba(127,127,127,.45); position: relative; transition: background .15s; }
+  .toggle i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; }
+  .toggle.on i { background: var(--score-good); } .toggle.on i::after { left: 18px; }
+  .toggle em { margin-left: auto; font-style: normal; opacity: .7; }
+  .toggle:focus-visible { outline: 2px solid var(--primary-color, #03a9f4); }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: .92rem; font-variant-numeric: tabular-nums; }
+  th { font-weight: 500; font-size: .8rem; color: var(--secondary-text-color, #9AA5B1); }
+  td { color: var(--primary-text-color, #E7EBEF); }
+  th, td { text-align: right; padding: 6px 4px; border-bottom: 1px solid var(--divider-color, #2A323D); }
+  th:first-child, td:first-child { text-align: left; }
+  .bars { display: flex; gap: 6px; margin-top: 10px; }
+  .col { flex: 1 1 0; min-width: 0; max-width: 72px; text-align: center; font-size: .78rem; font-variant-numeric: tabular-nums; }
+  .col b { font-weight: 500; white-space: nowrap; } .col span { color: var(--secondary-text-color, #9AA5B1); }
+  .up, .down { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  .up { height: 80px; justify-content: flex-end; border-bottom: 1px solid var(--divider-color, #2A323D); } .down { min-height: 40px; }
+  .col i { width: 62%; max-width: 28px; border-radius: 3px; }
+  .g { background: var(--score-good); } .b { background: var(--score-bad); } .z { background: rgba(127,127,127,.5); }
+  .learn { display: grid; grid-template-columns: 3fr 2fr; gap: 20px; margin-top: 4px; }
+  .bl { display: grid; grid-template-columns: 7.5em 1fr 3.2em; gap: 10px; align-items: center; font-size: .88rem; margin-top: 8px; }
+  .bl b { text-align: right; font-variant-numeric: tabular-nums; }
+  .track { height: 8px; border-radius: 4px; background: rgba(127,127,127,.22); overflow: hidden; } .track i { display: block; height: 100%; background: var(--primary-color, #03a9f4); border-radius: 4px; }
+  .miss { display: flex; align-items: center; gap: 14px; margin-top: 8px; } .miss b { font-size: 1.6rem; display: block; line-height: 1.1; font-variant-numeric: tabular-nums; } .miss span { font-size: .8rem; opacity: .75; } .arrow { font-size: 1.3rem; opacity: .5; }
+  @container (max-width: 620px) { .two, .learn { grid-template-columns: 1fr; } .big { font-size: 2rem; } .old { display: none; } }
+`;
+
+// nimbus #1601: Home Assistant swaps the element registry just after the page
+// starts, so register now and check again.
+function nimbusRegisterCard(name, cls) {
+  const ensure = () => {
+    const registry = window.customElements;
+    if (!registry || registry.get(name)) return;
+    try {
+      registry.define(name, class extends cls {});
+    } catch (_e) {
+      // registered meanwhile by another copy of this card: nothing to do
+    }
+  };
+  try {
+    customElements.define(name, cls);
+  } catch (_e) {
+    // already registered (an older copy of this card loaded first)
+  }
+  for (const ms of [0, 100, 500, 1500, 5000, 15000]) setTimeout(ensure, ms);
+  window.addEventListener("load", ensure, { once: true });
+}
+
+nimbusRegisterCard("nimbus-scorecard-card", NimbusScorecardCard);
+
+window.customCards = window.customCards || [];
+window.customCards.push({
+  type: "nimbus-scorecard-card",
+  name: "Nimbus Scorecard",
+  description: "Last night's plan against what happened, and what the learned prices are worth.",
+});

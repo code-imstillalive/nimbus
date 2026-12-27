@@ -507,6 +507,11 @@ dashboard rows say so:
   slow to check". While it is on, a cycle whose main plan alone took half the
   Stochastic Drive Time Limit or more (5 s at the default 10 s) skips the
   stochastic solve the same way, and the main plan drives that cycle.
+- **Learned prices**, on the Scorecard tab
+  (`switch.nimbus_solver_price_learning_live`, off by default): the plan uses
+  the price forecast with what your own forecasts have taught Nimbus put right.
+  It takes effect only after 14 of your own days have earned money with it, and
+  switches itself off if they stop. See [Price learning](entities.md#price-learning).
 - **Blend drives plan (experimental)**, on the Solver tab
   (`switch.nimbus_solver_price_consolidation_live`): every price source,
   combined, prices the plan instead of your provider alone. The blend's own

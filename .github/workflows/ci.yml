@@ -274,6 +274,8 @@ jobs:
             custom_components/nimbus_load/solver_inputs/price_consolidation.py \
             custom_components/nimbus_load/solver_inputs/price_error_history.py \
             custom_components/nimbus_load/solver_inputs/price_freshness.py \
+            custom_components/nimbus_load/solver_inputs/price_learning.py \
+            custom_components/nimbus_load/solver_inputs/price_lessons.py \
             custom_components/nimbus_load/solver_inputs/price_offset_replay.py \
             custom_components/nimbus_load/solver_inputs/prices.py \
             custom_components/nimbus_load/solver_inputs/rrp_crosscheck.py \

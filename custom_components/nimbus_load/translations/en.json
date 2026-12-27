@@ -1587,6 +1587,9 @@
       "battery_learned": {
         "name": "Battery Learned"
       },
+      "price_learning": {
+        "name": "Price Learning"
+      },
       "best_candidate_cost": {
         "name": "Backtest Best Candidate Cost"
       },
@@ -2065,6 +2068,9 @@
       },
       "solver_price_event_enabled": {
         "name": "Price Event Simulation Armed"
+      },
+      "solver_price_learning_live": {
+        "name": "Learned Prices"
       },
       "solver_price_spike_override_armed": {
         "name": "Price Spike Override Armed"
