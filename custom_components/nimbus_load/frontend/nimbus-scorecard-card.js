@@ -103,7 +103,7 @@ class NimbusScorecardCard extends HTMLElement {
 
   _worth(p, sw) {
     const on = !!sw && sw.state === "on";
-    const [tone, word, says] = this._status(p, on);
+    const [tone, word, says] = p.problem ? ["bad", "Stopped", `Something went wrong: ${this._escape(p.problem)}. Your plan is not affected.`] : this._status(p, on);
     const has = typeof p.per_day === "number";
     const parts = has ? `<div class="row3">
         <div><b class="good">${p.better}</b><span>better</span></div>

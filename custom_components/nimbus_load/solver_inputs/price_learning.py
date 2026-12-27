@@ -24,7 +24,9 @@ from __future__ import annotations
 import contextlib
 import copy
 import json
+import logging
 import os
+import sys
 import threading
 from collections.abc import Sequence
 from datetime import datetime, timedelta
@@ -38,12 +40,12 @@ try:
     from .price_lessons import SLOT_SECONDS, PriceLessons, slot_of
 except ImportError:  # pragma: no cover - standalone/cron path
     import solver_shared  # type: ignore[no-redef]
+    from solver import price_whatif as whatif  # type: ignore[no-redef]
     from solver_inputs.price_lessons import (  # type: ignore[no-redef]
         SLOT_SECONDS,
         PriceLessons,
         slot_of,
     )
-    from solver import price_whatif as whatif  # type: ignore[no-redef]
 
 #: Set by solver_runtime inside Home Assistant.
 ENABLED = False
@@ -81,6 +83,7 @@ class _State:
         self.too_slow = False
         self.wanted = False
         self.shown: dict[str, Any] = {}
+        self.problem: str | None = None
         self.lesson_summary: dict[str, Any] = {}
 
 
@@ -152,8 +155,20 @@ def _seconds(state_last: datetime | None, now: datetime) -> float:
     return min(max((now - state_last).total_seconds(), 0.0), _MOST_SECONDS)
 
 
-def _warn(state_name: str) -> None:
-    solver_shared._LOGGER.debug("Nimbus: price learning, %s", state_name, exc_info=True)
+def _warn(what: str) -> None:
+    """Say what went wrong: once in the log, and on the sensor until it works
+    again. A learner that has stopped must not look like one that is busy."""
+    error = f"{what}: {sys.exc_info()[1]!r}"[:200]
+    with _LOCK:
+        new = _STATE.problem != error
+        _STATE.problem = error
+        _show(_STATE)
+    solver_shared._LOGGER.log(
+        logging.WARNING if new else logging.DEBUG,
+        "Nimbus: price learning, %s. The plan is not affected",
+        error,
+        exc_info=True,
+    )
 
 
 # ---- in the solve -----------------------------------------------------------
@@ -351,6 +366,7 @@ def _hour(
             )
             state.lesson_summary = state.lessons.summary()
             _save(state)
+            state.problem = None
             _show(state)
     except Exception:  # noqa: BLE001 -- see the docstring
         _warn("hour skipped")
@@ -424,6 +440,8 @@ def _show(state: _State) -> None:
     elif not state.lessons.ready() and not state.days:
         out["status"] = "learning"
     out["using"] = state.using
+    if state.problem:
+        out["problem"] = state.problem
     if state.stopped and not state.wanted:
         out["stopped"] = dict(state.stopped)
     out["lessons"] = state.lesson_summary

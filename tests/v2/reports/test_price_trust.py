@@ -322,9 +322,15 @@ def _learned_prices_are_used_only_once_proved(tmp_path, monkeypatch):
         m.setattr("builtins.open", MagicMock(side_effect=PermissionError))
         solve(now + timedelta(minutes=50))
     assert path.read_text(encoding="utf-8") == before
+    # When the hour's work fails, the sensor says so until it works again.
+    with monkeypatch.context() as m:
+        m.setattr(whatif, "next_hour", MagicMock(side_effect=ValueError("no plan")))
+        solve(now + timedelta(minutes=60))
+    assert "no plan" in learning.view()["problem"]
+    solve(now + timedelta(minutes=120))
+    assert "problem" not in learning.view()
     # Another price sensor is another forecast.
-    solve(now + timedelta(minutes=60))
     cfg["solver_import_price_sensor"] = "sensor.other"
-    solve(now + timedelta(minutes=70))
+    solve(now + timedelta(minutes=130))
     assert learning.view()["status"] == "learning"
     learning.reset()
