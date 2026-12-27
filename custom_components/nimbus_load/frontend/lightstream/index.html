@@ -1676,7 +1676,8 @@ function topology(){
     w_.cross = []; for (let j = 0; j < Math.round(k * .8); j++) { const a = Math.floor(rnd() * k), b = Math.floor(rnd() * k); if (a === b) continue; const t1 = .2 + rnd() * .6; w_.cross.push({ i: a, j: b, t1, t2: Math.max(.1, Math.min(.9, t1 + (rnd() - .5) * .25)) }); } });
   const toPx = (el, px, py) => { const m = el.getCTM(), s_ = svg.getBoundingClientRect(), i_ = inner.getBoundingClientRect(); return [m.a * px + m.c * py + m.e + (s_.left - i_.left), m.b * px + m.d * py + m.f + (s_.top - i_.top)]; };
   let W = 0, H = 0; const r = Math.min(devicePixelRatio || 1, 2);
-  const fit = () => { const w = inner.clientWidth, h = inner.clientHeight; if (w !== W || h !== H) { W = w; H = h; fx.width = w * r; fx.height = h * r; x.setTransform(r, 0, 0, r, 0, 0); } };
+  // as wide as the drawing itself: on a phone it is wider than the page and scrolls sideways
+  const fit = () => { const w = Math.max(inner.clientWidth, Math.round(svg.getBoundingClientRect().width)), h = inner.clientHeight; if (w !== W || h !== H) { W = w; H = h; fx.style.width = w + 'px'; fx.width = w * r; fx.height = h * r; x.setTransform(r, 0, 0, r, 0, 0); } };
   const dot = (X, Y, rad, col, a) => { const g = x.createRadialGradient(X, Y, 0, X, Y, rad); g.addColorStop(0, rgba(col, a)); g.addColorStop(.4, rgba(col, a * .45)); g.addColorStop(1, rgba(col, 0)); x.fillStyle = g; x.beginPath(); x.arc(X, Y, rad, 0, 6.2832); x.fill(); };
   STAGES.topology.push({ frame(t){ fit(); x.clearRect(0, 0, W, H);
 
@@ -1798,8 +1799,8 @@ window.nimbusMatrixData = () => {
 };
 function matrixView(){
   const root = $('matrix');
-  root.innerHTML = '<article class="p c12"><div class="ph"><h2><span>01</span>Matrix</h2><i>the whole plan as a river of light · scroll or ← → to move through time</i></div>' +
-    '<div class="pb" style="padding:0"><iframe src="matrix.html' + location.search + '" title="Workflow Matrix" style="display:block;width:100%;height:calc(100vh - 150px);min-height:560px;border:0;background:#000"></iframe></div></article>';
+  root.innerHTML = '<article class="p c12"><div class="ph"><h2><span>01</span>Matrix</h2><i>the whole plan as a river of light · ' + (matchMedia('(pointer:coarse)').matches ? 'swipe sideways' : 'scroll or ← →') + ' to move through time</i></div>' +
+    '<div class="pb" style="padding:0"><iframe src="matrix.html' + location.search + '" title="Workflow Matrix" data-h="calc(100vh - 150px)" style="display:block;width:100%;height:calc(100vh - 150px);min-height:560px;border:0;background:#000"></iframe></div></article>';
 }
 
 /* routing */
