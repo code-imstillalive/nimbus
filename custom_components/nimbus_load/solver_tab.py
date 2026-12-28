@@ -2074,7 +2074,7 @@ _TABLES_BESIDE: Any = {
     ".": _FILL_SCROLL,
     "ha-markdown$": (
         "ha-markdown-element { display: flow-root; } "
-        "p { margin-top: 0; margin-bottom: 6px; } "
+        "p { margin-top: 0; margin-bottom: 5px; } "
         "div:has(> table) { float: right; max-width: 100%; margin-bottom: 8px; } "
         "div:has(> table):not(div:has(> table) ~ div) { float: left; } "
         "div:has(> table) ~ p { clear: left; } "
