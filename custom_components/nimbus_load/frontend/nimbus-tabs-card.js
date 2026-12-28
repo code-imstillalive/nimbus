@@ -124,7 +124,14 @@ class NimbusTabsCard extends HTMLElement {
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
-    if (first) this._render();
+    if (!first) return;
+    this._render();
+    // On the self-updating dashboard there is nothing to check or add. Asked of
+    // the dashboard itself, so it is right after "Take control" as well.
+    hass.callWS({ type: "lovelace/config", url_path: this._urlPath() }).then((config) => {
+      this._auto = nimbusTabsSelfUpdating(config);
+      if (this._auto) this._render();
+    }, () => { /* no stored dashboard here: the buttons say so when pressed */ });
   }
 
   getCardSize() {
@@ -148,11 +155,8 @@ class NimbusTabsCard extends HTMLElement {
   async _load() {
     const urlPath = this._urlPath();
     const config = await this._hass.callWS({ type: "lovelace/config", url_path: urlPath });
-    // Shown from Lightstream, the card can't be told by its own config.
-    if (nimbusTabsSelfUpdating(config)) {
-      this._config = { ...this._config, self_updating: true };
-      return { urlPath, config, standard: [] };
-    }
+    this._auto = nimbusTabsSelfUpdating(config);
+    if (this._auto) return { urlPath, config, standard: [] };
     return { urlPath, config, standard: await nimbusTabsStandard(this._hass) };
   }
 
@@ -174,7 +178,7 @@ class NimbusTabsCard extends HTMLElement {
       });
       this._plan = items;
       const todo = items.filter((i) => i.status === "changed" || i.status === "missing").length;
-      this._message = this._config.self_updating ? "" : todo
+      this._message = this._auto ? "" : todo
         ? `${todo} tab${todo === 1 ? "" : "s"} can be added beside yours.`
         : "Your Nimbus tabs are up to date.";
     } catch (e) {
@@ -320,7 +324,7 @@ class NimbusTabsCard extends HTMLElement {
     const rows = (this._plan || [])
       .map((i) => `<li><b>${nimbusTabsEscape(i.title)}</b>: ${label[i.status]}</li>`)
       .join("");
-    const auto = this._config.self_updating;
+    const auto = this._auto;
     const todo = (this._plan || []).some((i) => i.status === "changed" || i.status === "missing");
     this.shadowRoot.innerHTML = `
       <style>
@@ -371,9 +375,7 @@ class NimbusDashboardStrategy extends HTMLElement {
         content: "**The Nimbus tabs could not be read.** They come back by themselves once Nimbus is running; or refresh the page.\n\n" + why,
       }] }] };
     }
-    // The Tabs card on the Help tab: here there is nothing to check or add.
-    return { views: JSON.parse(JSON.stringify(views), (_k, v) =>
-      (v && v.type === "custom:nimbus-tabs-card" ? { ...v, self_updating: true } : v)) };
+    return { views };
   }
 
   // Not on every registry change, which would redraw the tab being read. Only

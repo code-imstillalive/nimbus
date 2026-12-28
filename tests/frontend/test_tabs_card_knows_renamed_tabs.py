@@ -127,7 +127,16 @@ def test_renamed_and_pathless_tabs_are_the_households_own():
       const card = Object.create(Card.prototype), sent = [];
       Object.assign(card, { _hass: home({ mine: own }, sent), _config: {}, _render() {}, _urlPath: () => "mine" });
       await card._check(); await card._apply();
+      // Told apart by the dashboard itself: "Take control" stores plain tabs.
+      const told = async (config) => {
+        const c = Object.create(Card.prototype);
+        Object.assign(c, { _config: {}, _render() {}, _urlPath: () => "mine" });
+        c.hass = home({ mine: config }, []);
+        await new Promise((r) => setTimeout(r, 5));
+        return !!c._auto;
+      };
       console.log(JSON.stringify({ made, read: read.map((m) => m.type), down, tabs,
+        told: [await told(own), await told({ views: tabs })],
         again: [S.shouldRegenerate({}, { services: {} }, ready), S.shouldRegenerate({}, ready, ready)],
         first: await press({ mine: { views: tabs } }), second: await press({ mine: { views: tabs }, there: own }),
         writes: sent.filter((m) => /create|save/.test(m.type)), listed: window.customStrategies }));
@@ -143,9 +152,7 @@ def test_renamed_and_pathless_tabs_are_the_households_own():
         timeout=30,
     )
     auto = json.loads(run.stdout)
-    solver, help_tab = auto["made"]["views"]
-    assert solver == auto["tabs"][0], "the release's tab, unchanged"
-    assert help_tab["sections"][0]["cards"][0]["self_updating"] is True
+    assert auto["made"]["views"] == auto["tabs"], "the release's tabs, unchanged"
     assert auto["read"] == ["call_service"], "reads, never writes"
     assert "could not be read" in json.dumps(auto["down"]["views"])
     # Drawn again when Nimbus arrives, not on every change in the registry.
@@ -158,6 +165,7 @@ def test_renamed_and_pathless_tabs_are_the_households_own():
     assert auto["second"] == {"went": ["/there"], "wrote": []}
     # On that dashboard "Check for updates" has nothing to add, so saves nothing.
     assert auto["writes"] == []
+    assert auto["told"] == [True, False]
     assert auto["listed"][0]["strategyType"] == "dashboard"
 
     # test_the_control_panel_hides_p2p_abroad_unless_used (nimbus #2872)
