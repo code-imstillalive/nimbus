@@ -182,6 +182,14 @@ def test_card_is_registered_with_a_matching_tag():
     for eid, colour in live.items():
         assert _py_hash_color(eid) == colour, eid
 
+    # test_the_legend_names_the_next_value_not_the_plans_last_one: the level is
+    # drawn at each period's end, so nothing of it lies before now.
+    chart = (PKG / "frontend" / "nimbus-chart-card.js").read_text(encoding="utf-8")
+    now = chart[chart.index("_current(s, pts, win) {") :]
+    now = now[: now.index("\n  }\n")]
+    assert "for (const p of pts) if (p[1] !== null) { v = p[1]; break; }" in now
+    assert "pts.length - 1" not in now
+
     # test_js_hash_port_has_the_same_constants
     src = _card()
     body = src[src.index("function nimbusFcHashColor") :]

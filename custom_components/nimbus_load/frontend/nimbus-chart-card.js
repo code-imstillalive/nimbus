@@ -411,7 +411,9 @@ class NimbusChartCard extends HTMLElement {
     if (!s.data_generator) return this._value(s, this._hass.states[s.entity]);
     let v = null;
     for (const p of pts) { if (p[0] <= win.now && p[1] !== null) v = p[1]; }
-    if (v === null) for (let k = pts.length - 1; k >= 0; k--) if (pts[k][1] !== null) { v = pts[k][1]; break; }
+    // Nothing up to now: the next one to come. It took the last, so the battery
+    // level showed where the plan ends, days ahead.
+    if (v === null) for (const p of pts) if (p[1] !== null) { v = p[1]; break; }
     return v;
   }
 
