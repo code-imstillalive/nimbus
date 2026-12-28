@@ -4414,21 +4414,26 @@ def _build_plan_once(
     # ---- SoC dynamics -- each battery's own independent recursion ----
     departure_reach: dict[str, float] = {}
     trip_gaps: dict[str, dict[int, str]] = {}
+    # Variable -> its cost in soft-SoC penalties.
+    trip_penalties: dict[str, float] = {}
     for b in batteries:
-        idx = b.must_have_soc_by_period_index
+        due = b.must_have_soc_by_period_index
         hard_target: tuple[int, float] | None = None
-        if idx is not None and b.must_have_soc_kwh is not None and idx < n:
+        if due is not None and b.must_have_soc_kwh is not None and due < n:
             departure_reach[b.name] = _departure_reachable_soc_kwh(
-                p, b, charge_vars[b.name], hours, idx, batteries
+                p, b, charge_vars[b.name], hours, due, batteries
             )
             if (
                 b.must_have_soc_kwh
                 <= departure_reach[b.name] + _DEPARTURE_REACH_TOLERANCE_KWH
             ):
-                hard_target = (idx, b.must_have_soc_kwh)
-        trip_gaps[b.name] = _trip_energy_not_there(
-            p, b, discharge_vars[b.name], n, hard_target, soft_soc_penalty_per_kwh
+                hard_target = (due, b.must_have_soc_kwh)
+        trip_gaps[b.name], weights = _trip_energy_not_there(
+            p, b, discharge_vars[b.name], soc_vars[b.name], hard_target
         )
+        for var, weight in weights.items():
+            p.set_cost(var, soft_soc_penalty_per_kwh * weight)
+        trip_penalties.update(weights)
     for b in batteries:
         for t in range(n):
             prev = b.initial_soc_kwh if t == 0 else None
@@ -5194,9 +5199,8 @@ def _build_plan_once(
         )
         + sum(departure_target_shortfall_kwh.values())
         + sum(
-            _trip_gap_weight(t, n) * float(p.value_of(result, var))
-            for gaps in trip_gaps.values()
-            for t, var in gaps.items()
+            weight * float(p.value_of(result, var))
+            for var, weight in trip_penalties.items()
         )
     )
 
@@ -5623,9 +5627,8 @@ def _build_plan_once(
                 for shorts in (departure_shortfall_vars, later_shortfall_vars):
                     for var in (v for vs in shorts.values() for v in vs):
                         costs[var] = penalty
-                for gaps in trip_gaps.values():
-                    for t, var in gaps.items():
-                        costs[var] = penalty * _trip_gap_weight(t, n)
+                for var, weight in trip_penalties.items():
+                    costs[var] = penalty * weight
             return costs
 
         base_imp = np.asarray(effective_import_price, dtype=np.float64)
@@ -6348,7 +6351,8 @@ def _departure_reachable_soc_kwh(
             float(b.capacity_kwh),
         )
         # #2914: a trip already under way, or one before this deadline.
-        soc = max(soc - _trip_energy_kwh(b, t), 0.0)
+        # It stops at the minimum (`_trip_energy_not_there`).
+        soc = max(soc - _trip_energy_kwh(b, t), min(soc, float(b.min_soc_kwh)))
     return soc
 
 
@@ -6358,47 +6362,61 @@ def _trip_energy_kwh(b: BatteryConfig, t: int) -> float:
     return driven[t] if driven is not None and t < len(driven) else 0.0
 
 
-def _trip_gap_weight(t: int, n: int) -> float:
-    """How many soft-SoC penalties a kWh of trip left out in period `t` costs:
-    more than being a kWh under the minimum from `t` to the end of the plan,
-    so the plan never leaves out energy to look fuller on return."""
-    return float(n - t + 1)
-
-
 def _trip_energy_not_there(
     p: LPProblem,
     b: BatteryConfig,
     discharge_vars: list[str],
-    n: int,
+    soc_vars: list[str],
     hard_target: tuple[int, float] | None,
-    penalty_per_kwh: float,
-) -> dict[int, str]:
+) -> tuple[dict[int, str], dict[str, float]]:
     """Period -> variable: the part of a trip's energy the battery does not
-    hold (#2914). A car that leaves with 5 kWh on a 30 kWh trip comes back at
-    0; without this the level would have to go under 0 and the whole plan
-    would be infeasible.
+    hold above its minimum (#2914); and each variable's cost in soft-SoC
+    penalties. A car that leaves at 20 % on a 300 km trip charges on the way,
+    so its planned level stops at the minimum, or stays where it is if already
+    under it. Without this the level would have to go under 0 and the whole
+    plan, home battery and all, would be infeasible.
+
+    Leaving a kWh out costs more than it could save in every later charge
+    target and later trip period together, so none is left out to help one,
+    and the car drives on what it has first. Being under the minimum in a
+    trip's period costs more again, so what is needed is left out.
 
     Only where it can be needed. `held` is what the battery is certain to hold:
     its level now, not below its minimum once it can discharge, and at least
-    its first departure target where that is a hard row. A trip within `held`
-    gets no variable, so the usual plan carries none."""
+    its first departure target where that is a hard row. A trip that leaves
+    `held` at or above the minimum gets no variable, so the usual plan carries
+    none."""
     gaps: dict[int, str] = {}
+    weights: dict[str, float] = {}
     if not b.trip_energy_kwh_by_period:
-        return gaps
+        return gaps, weights
+    n = len(soc_vars)
+    minimum = float(b.min_soc_kwh)
+    short: list[int] = []
     held = float(b.initial_soc_kwh)
     for t in range(n):
         if float(p.upper_bound(discharge_vars[t])) > 0.0:
-            held = min(held, float(b.min_soc_kwh))
+            held = min(held, minimum)
         driven = _trip_energy_kwh(b, t)
-        if driven > held + 1e-9:
-            gaps[t] = p.add_variable(
-                f"battery_trip_not_there_{b.name}_{t}", lb=0.0, ub=driven
-            )
-            p.set_cost(gaps[t], penalty_per_kwh * _trip_gap_weight(t, n))
-        held = max(held - driven, 0.0)
+        if driven > 0.0 and driven > held - minimum + 1e-9:
+            short.append(t)
+        held = max(held - driven, min(held, minimum))
         if hard_target is not None and t == hard_target[0]:
             held = max(held, hard_target[1])
-    return gaps
+    step = len(b.later_departure_targets or ()) + 2.0
+    for later, t in enumerate(reversed(short), start=1):
+        gaps[t] = p.add_variable(
+            f"battery_trip_not_there_{b.name}_{t}", lb=0.0, ub=_trip_energy_kwh(b, t)
+        )
+        weights[gaps[t]] = step * later
+        under = p.add_variable(f"battery_trip_under_{b.name}_{t}", lb=0.0)
+        weights[under] = step * later + 1.0
+        p.add_ub_constraint(
+            {soc_vars[t]: -1.0, under: -1.0},
+            -minimum,
+            name=f"battery_trip_minimum_{b.name}_{t}",
+        )
+    return gaps, weights
 
 
 def _warn_departure_target_unreachable(

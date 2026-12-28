@@ -67,7 +67,7 @@ def _ev(must_have: tuple[int, float] | None, **extra) -> BatteryConfig:
     return BatteryConfig(
         name="ev",
         capacity_kwh=_EV_CAPACITY,
-        initial_soc_kwh=10.0,
+        initial_soc_kwh=extra.pop("initial_soc_kwh", 10.0),
         min_soc_kwh=_EV_MIN_SOC,
         max_soc_kwh=_EV_CAPACITY,
         max_charge_kw=7.0,
@@ -265,7 +265,7 @@ class TestABiggerTripCostsMoreCharge(unittest.TestCase):
             atol=1e-5,
         )
 
-        # test_a_car_that_cannot_charge_enough_comes_back_at_zero: it can't
+        # test_a_trip_larger_than_the_charge_stops_at_the_minimum: it can't
         # charge before it leaves, has 10 kWh and drives 21.6, then has two
         # hours for a trip that needs more. The plan still solves, says how far
         # short it is, and never shows a fuller car than there would be.
@@ -279,14 +279,34 @@ class TestABiggerTripCostsMoreCharge(unittest.TestCase):
         )
         self.assertEqual(flat.status, "optimal")
         soc = _ev_soc(flat)
-        self.assertAlmostEqual(soc[1], 0.0, places=5)
-        self.assertAlmostEqual(soc[3], 2 * 7.0 * 0.95, places=4)
-        self.assertAlmostEqual(soc[4], 0.0, places=5)
+        self.assertAlmostEqual(soc[1], _EV_MIN_SOC, places=5)
+        self.assertAlmostEqual(soc[3], _EV_MIN_SOC + 13.3, places=4)
+        self.assertAlmostEqual(soc[4], _EV_MIN_SOC, places=5)
         self.assertAlmostEqual(
             flat.departure_target_shortfall_kwh["ev"],
-            (27.6 - 10.0) + (46.0 - 13.3),
+            (27.6 - 10.0) + (46.0 - 19.3),
             places=3,
         )
+
+        # Over several periods the car drives on what it has first, and the
+        # next trip's target gains nothing from what was left out.
+        long = _solve(
+            None,
+            trip_energy_kwh_by_period=[3.0, 3.0, 3.0],
+            later_departure_targets=[(10, 60.0)],
+            unavailable_period_indices=set(range(_N)),
+        )
+        np.testing.assert_allclose(_ev_soc(long)[:4], [7.0, 6.0, 6.0, 6.0], atol=1e-5)
+
+        # Already under its minimum when it leaves: it stays where it is.
+        low = _solve(
+            None,
+            initial_soc_kwh=2.0,
+            trip_energy_kwh_by_period=[20.0],
+            unavailable_period_indices=set(range(_N)),
+        )
+        self.assertEqual(low.status, "optimal")
+        self.assertAlmostEqual(_ev_soc(low)[-1], 2.0, places=5)
 
         # test_a_trip_under_way: half of it is left; at home it is left out.
         # One that runs past the horizon drives only its share inside it.

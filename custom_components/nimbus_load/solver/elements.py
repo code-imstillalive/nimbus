@@ -943,8 +943,8 @@ class BatteryConfig:
     #
     # Energy driven out of the battery in each period, kWh. It lowers the
     # level and nothing else: no price, no part in the house's balance, no
-    # discharge power. The level never goes under 0: what a trip takes beyond
-    # what is in the battery is left out. Periods past the end drive nothing.
+    # discharge power. A trip stops at min_soc_kwh: what it takes beyond that
+    # the car charges on the way. Periods past the end drive nothing.
     trip_energy_kwh_by_period: tuple[float, ...] | None = None
     # (period, kWh) charge targets after the one above, one per later trip.
     # Always soft, at the soft-SoC rate: a second trip may be too soon after
