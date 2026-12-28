@@ -166,6 +166,8 @@ class NimbusForecastCard extends HTMLElement {
       found.house && found.house.entity_id,
       found.weather.map((s) => s.entity_id),
       !!found.solver,
+      // its config can arrive after the forecasts, or change while the page is open
+      found.signals.map((s) => this._countsCharging(s)),
       this._batteryNames(found),
       this._batteryNames(found).length ? this._batteryViewKey() : "",
       this._batteryNames(found).map((n) => this._carLabel(n, this._batteryNames(found))),
