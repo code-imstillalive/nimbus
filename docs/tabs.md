@@ -1,8 +1,11 @@
 # Dashboard tabs
 
-Nimbus adds a **Nimbus** dashboard on a new install and keeps its tabs up to
-date. A tab you have edited is never overwritten. When a release redesigns it,
-the new design is added beside yours.
+There are two ways to have these tabs. The
+[self-updating dashboard](dashboards.md#self-updating-tabs) (**Settings →
+Dashboards → + Add Dashboard → Nimbus**) takes them from the installed release
+each time it opens. Tabs you [paste in](dashboards.md) are yours to arrange: Nimbus
+never changes them, and **Help → Check for updates** adds a changed tab beside
+yours.
 
 | Tab | What it shows | What it needs before it is not blank |
 |---|---|---|

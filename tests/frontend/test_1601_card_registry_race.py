@@ -37,7 +37,7 @@ CARDS = {
     "nimbus-regret-card.js": ["nimbus-regret-card"],
     "nimbus-lightstream-card.js": ["nimbus-lightstream-card"],
     "nimbus-scorecard-card.js": ["nimbus-scorecard-card"],
-    "nimbus-tabs-card.js": ["nimbus-tabs-card"],
+    "nimbus-tabs-card.js": ["nimbus-tabs-card", "ll-strategy-dashboard-nimbus"],
     "nimbus-flow-card.js": ["nimbus-flow-card"],
     "nimbus-solar-card.js": ["nimbus-solar-card"],
     "nimbus-topology-card.js": ["nimbus-topology-card", "switchboard-topology-card"],
