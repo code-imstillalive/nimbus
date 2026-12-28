@@ -259,6 +259,7 @@ def _hass_located(region):
             "QLD1",
         ),
         ({}, "VIC1", "VIC1"),
+        ({const.CONF_SITE_POSTCODE: "4000"}, "TAS1", "QLD1"),
         ({}, None, None),
         ({}, "WA1", None),
     ],

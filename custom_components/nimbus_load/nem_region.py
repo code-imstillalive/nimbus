@@ -144,8 +144,8 @@ def region_for_postcode(postcode: str | None) -> str | None:
     """nimbus #2133: the NEM region an Australian postcode is in, by
     Australia Post's ranges -- 02xx (ACT) and 1-2 NSW1, 3 and 8 VIC1, 4 and
     9 QLD1, 5 SA1, 7 TAS1; NT (08xx, 09xx) and WA (6) are not in the NEM.
-    A handful of NSW border towns carry Victorian postcodes; a household's
-    own geocoded-location sensor, when there is one, wins over this."""
+    A handful of NSW border towns carry Victorian postcodes; for those the
+    configured AEMO sensors, where a region matters, are read first."""
     if not postcode or not re.fullmatch(r"\d{4}", postcode):
         return None
     if postcode[:2] in ("08", "09"):

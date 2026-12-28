@@ -150,7 +150,7 @@
           "solver_envelope_import_limit_entity": "Optional. A dynamic connection agent's own live import-limit entity (e.g. Open Dynamic Export's opModImpLimW, published over MQTT once you point HA at it) -- read as a live value, or as a forecast schedule if the entity has one. Leave blank to use only your static import limit above -- a complete no-op.",
           "solver_envelope_export_limit_entity": "The mirror of the above for export (e.g. Open Dynamic Export's opModExpLimW).",
           "live_solver_grid_max_import_kw": "Your connection's import limit. Blank keeps the current value.",
-          "site_postcode": "Optional -- your site's 4-digit postcode. The flex telemetry record needs the site's NEM region and the first three digits of its postcode. Nimbus reads them from the Companion App's geocoded location when exactly one phone has it; set this when there is none, or more than one. Leave blank to skip."
+          "site_postcode": "Optional -- your site's 4-digit postcode. The flex telemetry record needs the site's NEM region and the first three digits of its postcode. This setting comes first. Left blank, Nimbus reads them from the Companion App's geocoded location when exactly one phone at or near home has it."
         },
         "sections": {
           "advanced": {
@@ -190,7 +190,7 @@
               "solver_envelope_import_limit_entity": "Optional. A dynamic connection agent's own live import-limit entity (e.g. Open Dynamic Export's opModImpLimW, published over MQTT once you point HA at it) -- read as a live value, or as a forecast schedule if the entity has one. Leave blank to use only your static import limit above -- a complete no-op.",
               "solver_envelope_export_limit_entity": "The mirror of the above for export (e.g. Open Dynamic Export's opModExpLimW).",
               "live_solver_grid_max_import_kw": "Your connection's import limit. Blank keeps the current value.",
-              "site_postcode": "Optional -- your site's 4-digit postcode. The flex telemetry record needs the site's NEM region and the first three digits of its postcode. Nimbus reads them from the Companion App's geocoded location when exactly one phone has it; set this when there is none, or more than one. Leave blank to skip."
+              "site_postcode": "Optional -- your site's 4-digit postcode. The flex telemetry record needs the site's NEM region and the first three digits of its postcode. This setting comes first. Left blank, Nimbus reads them from the Companion App's geocoded location when exactly one phone at or near home has it."
             }
           }
         }

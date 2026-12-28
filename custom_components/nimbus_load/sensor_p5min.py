@@ -41,8 +41,16 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.event import async_track_time_interval
 
-from . import dispatch_rhs, p5min, p5min_guard, price_intervals, sensor_discovery
+from . import (
+    dispatch_rhs,
+    nem_region,
+    p5min,
+    p5min_guard,
+    price_intervals,
+    sensor_discovery,
+)
 from .const import (
+    CONF_SITE_POSTCODE,
     CONF_SOLVER_P5MIN_FALSE_SPIKE_THRESHOLD_MWH,
     CONF_SOLVER_REGIONAL_SPOT_CURRENT_PRICE_SENSOR,
     CONF_SOLVER_REGIONAL_SPOT_FORECAST_SENSOR,
@@ -60,8 +68,8 @@ _TIMEOUT = aiohttp.ClientTimeout(total=20)
 
 
 def resolve_region(hass: HomeAssistant, entry) -> str | None:
-    """The configured AEMO sensors' region; the geocoded location only when
-    they name none. Sensors naming two regions is a contradiction, not an
+    """The configured AEMO sensors' region; when they name none the site's
+    postcode, and only without one the geocoded location. Sensors naming two regions is a contradiction, not an
     absence of evidence: no region, no entity, and a warning -- never a
     geocoded guess over the top of it (#1668 review, DC-R13)."""
     cfg = {**(entry.data or {}), **(entry.options or {})}
@@ -81,6 +89,9 @@ def resolve_region(hass: HomeAssistant, entry) -> str | None:
     region: str | None
     if named:
         region = next(iter(named))
+    elif cfg.get(CONF_SITE_POSTCODE):
+        # The home's own setting before any phone (Forgejo nimbus-issues 53).
+        region = nem_region.region_for_postcode(str(cfg[CONF_SITE_POSTCODE]))
     else:
         region, _prefix = sensor_discovery.resolve_geocoded_region_and_prefix(
             hass.states.async_all("sensor"),
