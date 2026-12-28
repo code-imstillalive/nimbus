@@ -182,6 +182,23 @@ def test_card_is_registered_with_a_matching_tag():
     for eid, colour in live.items():
         assert _py_hash_color(eid) == colour, eid
 
+    # test_the_legend_names_the_next_value_not_the_plans_last_one: the level is
+    # drawn at each period's end, so nothing of it lies before now.
+    chart = (PKG / "frontend" / "nimbus-chart-card.js").read_text(encoding="utf-8")
+    now = chart[chart.index("_current(s, pts, win) {") :]
+    now = now[: now.index("\n  }\n")]
+    assert "for (const p of pts) if (p[1] !== null) { v = p[1]; break; }" in now
+    assert "pts.length - 1" not in now
+
+    # test_a_battery_sensor_counting_charging_is_turned_over, and the chart is
+    # built again when that setting arrives late or changes.
+    src = _card()
+    sig = src[src.index("const sig = JSON.stringify([") :]
+    assert "this._countsCharging(s)" in sig[: sig.index("]);")]
+    assert 'NIMBUS_FC_GEN[over ? "valueOver" : "value"]' in src
+    assert 'lowerOver: "return entity.attributes.forecast.map' in src
+    assert "p.upper == null ? null : -p.upper]" in src
+
     # test_js_hash_port_has_the_same_constants
     src = _card()
     body = src[src.index("function nimbusFcHashColor") :]
@@ -193,7 +210,7 @@ def test_card_is_registered_with_a_matching_tag():
 
     # test_soc_series_is_labelled_percent_not_the_plan_sensors_kw: The Solver plan sensor's unit is kW, so without an explicit unit the
     src = _card()
-    soc = src[src.index('name: "Solver SoC % (proposed)"') :]
+    soc = src[src.index('name: "Battery level plan"') :]
     soc = soc[: soc.index("}")]
     assert 'unit: "%"' in soc
 

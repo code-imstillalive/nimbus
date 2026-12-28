@@ -795,7 +795,13 @@ async def _async_handle_rescore_history(hass: HomeAssistant, call: ServiceCall) 
             )
 
     try:
-        return await hass.async_add_executor_job(_blocking)
+        result = await hass.async_add_executor_job(_blocking)
+        # Into the archive now, not after the next plan (#2911). Never raises.
+        from .quality_history_store import async_capture_quality_day
+
+        for entry in hass.config_entries.async_entries(DOMAIN):
+            await async_capture_quality_day(hass, entry.entry_id)
+        return result
     except ValueError as e:
         # Shape errors (days out of range) are the caller's, not a failure
         # of the scorer -- surfaced as a validation error so the UI says

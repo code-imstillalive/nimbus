@@ -483,7 +483,7 @@ Leave the remaining fields blank initially.
 | **🔴 Live export (sell) price sensor ($/kWh)** | What you are paid to export, right now. It must follow the live price; on LocalVolts, Sell Flex Up, not Sell Rate All Var. |
 | Source 2, AEMO (regional forecast, price now, TNI and DLF code sensors) | NEM sites: your region's forecast and 5-minute price, and your provider's TNI and DLF code sensors if it has them. Otherwise **leave blank.** [§18](#18-optional-inputs) |
 | Sources 3 and 4 (other price forecasts) | **Leave blank** to start. Add another forecast later to compare; it counts in the blend only once it has been scored. |
-| Advanced (site postcode, price-event simulation, DNSP envelopes) | **Leave blank**, except **Site postcode** if you'd like Nimbus's flex telemetry to know your region and Home Assistant has no single phone location (see [Configuration reference](configuration-reference.md)). The rest: [§18](#18-optional-inputs) |
+| Advanced (site postcode, price-event simulation, DNSP envelopes) | **Leave blank**, except **Site postcode** if you'd like Nimbus to know your region without relying on a phone (see [Configuration reference](configuration-reference.md)). The rest: [§18](#18-optional-inputs) |
 
 ![Solver Grid Prices, screen 2 of 3, with the two required price sensors set](images/setup/solver-wizard-2-prices.png)
 
@@ -847,7 +847,11 @@ there is nothing to copy into `www/` and no resource to register by hand.
 
 ### The fastest way in
 
-Start with a sensor-only **Entities** card.
+**Settings → Dashboards → + Add Dashboard → Nimbus** gives you every standard
+tab, filled in for your home and
+[kept up to date by itself](dashboards.md#self-updating-tabs).
+
+For a single card of your own, start with a sensor-only **Entities** card.
 It needs no mode selector, armed helper or household-specific sensor placeholders.
 
 1. Open **Settings → Dashboards → + Add Dashboard**.

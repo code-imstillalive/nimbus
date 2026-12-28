@@ -55,16 +55,26 @@ class NimbusLightstreamCard extends HTMLElement {
       openStandard: (path, why) => {
         const to = card._config.standard || "";
         if (!/^\/[\w-]+$/.test(to)) return false;
-        const go = (tab) => {
-          history.pushState(null, "", to + (tab ? "/" + tab : ""));
+        const go = (tab, board = to) => {
+          history.pushState(null, "", board + (tab ? "/" + tab : ""));
           window.dispatchEvent(new CustomEvent("location-changed", { bubbles: true, composed: true, detail: { replace: false } }));
           if (why) document.querySelector("home-assistant")?.dispatchEvent(new CustomEvent("hass-notification", { detail: { message: why } }));
         };
         // the same tab over there: at its own path, or at the "-new" one an updated tab was kept at; else the dashboard's first
         card._hass.callWS({ type: "lovelace/config", url_path: to === "/lovelace" ? null : to.slice(1) }).then((config) => {
           const have = ((config && config.views) || []).map((v) => v.path);
+          // self-updating tabs are made on opening, each at its own path
+          if (config && config.strategy) return go(path);
           go([path + "-new", path].find((p) => path && have.includes(p)));
-        }, () => go(""));
+        }, async () => {
+          // That dashboard is gone, deleted once the self-updating tabs took over: open those.
+          const ask = (m) => card._hass.callWS(m).catch(() => null);
+          for (const d of (await ask({ type: "lovelace/dashboards/list" })) || []) {
+            const c = await ask({ type: "lovelace/config", url_path: d.url_path });
+            if (c && c.strategy && c.strategy.type === "custom:nimbus") return go(path, "/" + d.url_path);
+          }
+          go("");
+        });
         return true;
       },
       // Home Assistant fills in a text's live parts, once

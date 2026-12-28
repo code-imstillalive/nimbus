@@ -73,7 +73,7 @@ body{background:var(--void);color:var(--ink);font:11.5px/1.5 var(--mono);margin:
   -webkit-mask-image:linear-gradient(to bottom,transparent,#000 40%);mask-image:linear-gradient(to bottom,transparent,#000 40%)}
 .term div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .term .t{color:var(--dim)} .term .ok{font-weight:500}
-.a-sell{color:var(--hot);text-shadow:0 0 8px var(--hotGlow)} .a-solar{color:var(--sun)} .a-grid{color:var(--pri)} .a-house{color:var(--ink2)} .a-hold{color:var(--dim)}
+.a-sell{color:var(--hot);text-shadow:0 0 8px var(--hotGlow)} .a-solar{color:var(--sun)} .a-grid{color:var(--pri)} .a-house,.a-self{color:var(--ink2)} .a-hold{color:var(--dim)}
 table{border-collapse:collapse;width:100%;font-size:inherit;color:inherit;font-variant-numeric:tabular-nums}
 td,th{padding:4px 5px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
 th{color:var(--dim);font-weight:400;text-transform:uppercase;font-size:9px;letter-spacing:.1em}
@@ -366,7 +366,7 @@ const MY=D.money,BLK=D.blocks;
 
 // ---- shared: snapshot model, helpers (data comes only from D) ----
 const $=id=>document.getElementById(id);
-const P=D.P.map((r,i)=>({t:r[0],soc:r[1],sun:r[2],lo:r[3],hi:r[4],load:r[5],imp:r[6],exp:r[7],bat:r[8],ip:r[9],ep:r[10],iso:r[11],loads:(D.LOADS||[]).map(L=>L.at[i]||0)}));
+const P=D.P.map((r,i)=>({t:r[0],soc:r[1],sun:r[2],lo:r[3],hi:r[4],load:r[5],imp:r[6],exp:r[7],bat:r[8],ip:r[9],ep:r[10],iso:r[11],mode:r[12]||'',loads:(D.LOADS||[]).map(L=>L.at[i]||0)}));
 const hh=t=>t.slice(6,11), dd=t=>t.slice(3,5)+'/'+t.slice(0,2);
 const REDUCE=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const RES=+D.reserve;
@@ -375,9 +375,9 @@ const tOf=p=>p.iso?Date.parse(p.iso):Date.parse('2026-'+p.t.slice(0,5)+'T'+hh(p.
 const T0=tOf(P[0]),TS_=P.map(p=>tOf(p)-T0),TS=TS_.at(-1);
 const XF=TS_.map(v=>v/TS);                       // 0..1 position on the horizon
 const DUR=P.map((p,i)=>i<P.length-1?(TS_[i+1]-TS_[i])/3.6e6:(TS_[i]-TS_[i-1])/3.6e6); // hours each period covers
-function act(p){return p.exp>0.5?'sell':(p.bat<-0.5&&p.imp>0.5)?'grid':p.bat<-0.5?'solar':p.bat>0.5?'house':'hold';}
-const ACTN={sell:'Sell to grid',solar:'Solar charge',grid:'Grid charge',house:'Battery → house',hold:'Hold'};
-function actText(p){const a=act(p);return a==='sell'?'SELL '+p.exp.toFixed(1)+' kW':a==='grid'?'GRID → BAT '+(-p.bat).toFixed(1)+' kW':a==='solar'?'SUN → BAT '+(-p.bat).toFixed(1)+' kW':a==='house'?'BAT → HOUSE '+p.bat.toFixed(1)+' kW':'HOLD';}
+function act(p){return p.exp>0.5?'sell':(p.bat<-0.5&&p.imp>0.5)?'grid':p.bat<-0.5?'solar':p.bat>0.5?'house':p.mode==='hold'?'hold':p.bat>0.05?'house':p.bat<-0.05?'solar':p.mode?'self':'hold';}   // hold only where the plan says so: covering a small night load is self-consumption
+const ACTN={sell:'Sell to grid',solar:'Solar charge',grid:'Grid charge',house:'Battery → house',self:'Self-consumption',hold:'Hold'};
+function actText(p){const a=act(p);return a==='sell'?'SELL '+p.exp.toFixed(1)+' kW':a==='grid'?'GRID → BAT '+(-p.bat).toFixed(1)+' kW':a==='solar'?'SUN → BAT '+(-p.bat).toFixed(1)+' kW':a==='house'?'BAT → HOUSE '+p.bat.toFixed(1)+' kW':a==='self'?'SELF-CONSUMPTION':'HOLD';}
 const mid=P.find(p=>p.t.endsWith('00:00')&&p.t.slice(3,5)!==P[0].t.slice(3,5));
 const night=P.filter(p=>mid&&p.t.slice(0,5)===mid.t.slice(0,5)&&hh(p.t)<=(D.res[1]==='24:00'?'23:59':D.res[1]));
 const low=night.reduce((a,b)=>b.soc<a.soc?b:a,night[0]||P[0]);
@@ -472,7 +472,7 @@ if(!BLK.length){$('sP2P').hidden=true;document.querySelector('.dock [data-go="sP
 $('fR').textContent=D.read_at;$('socI').textContent=P.length+' periods';$('mxI').textContent=P.length+' / '+P.length+' solved';
 $('pxI').textContent=MY.c+'/kWh';$('earnT').innerHTML=EARN_HTML;$('earnK').innerHTML=EARN_KV;
 const famTok={core:'--pri',sun:'--sun',price:'--pri2',p2p:'--hot',guard:'--ink3'};
-const actTok={sell:'--hot',solar:'--sun',grid:'--pri',house:'--ink3',hold:'--faint'};
+const actTok={sell:'--hot',solar:'--sun',grid:'--pri',house:'--ink3',self:'--ink3',hold:'--faint'};
 let FOCUS=0;
 function detail(i){const p=P[i],a=act(p);$('pdI').textContent=dd(p.t)+' '+hh(p.t);
   const e=$('pdAct');e.textContent=actText(p);e.className='big a-'+a;
@@ -482,7 +482,7 @@ function detail(i){const p=P[i],a=act(p);$('pdI').textContent=dd(p.t)+' '+hh(p.t
   $('pdIp').textContent=(p.ip*100).toFixed(1)+MY.c;$('pdEp').textContent=(p.ep*100).toFixed(1)+MY.c;
   $('pdIns').innerHTML=INS.filter(I=>I.on(p)).map(I=>'<span style="--c:var('+famTok[I.f]+')">'+I.k+' · '+I.v(p)+'</span>').join('');}
 // matrix
-const mxEl=$('mx');mxEl.innerHTML=P.map(p=>{const a=act(p),c=a==='sell'?'s':a==='grid'?'g':a==='solar'?'u':a==='house'?'o':'';return '<i class="'+c+'" title="'+dd(p.t)+' '+hh(p.t)+' · '+ACTN[a]+' · soc '+p.soc+'%"></i>';}).join('');
+const mxEl=$('mx');mxEl.innerHTML=P.map(p=>{const a=act(p),c=a==='sell'?'s':a==='grid'?'g':a==='solar'?'u':a==='house'||a==='self'?'o':'';return '<i class="'+c+'" title="'+dd(p.t)+' '+hh(p.t)+' · '+ACTN[a]+' · soc '+p.soc+'%"></i>';}).join('');
 const cells=[...mxEl.children];
 let PIN=null;
 function pin(i){i=Math.max(0,Math.min(P.length-1,i));PIN=i;setFocus(i);pinUI();if(typeof onPin==='function')onPin(i);}
@@ -537,7 +537,7 @@ if(typeof LOG_SYNC==='undefined'){for(let i=0;i<14;i++)tick();if(!REDUCE)setInte
   el.innerHTML='<div class="kv two" style="margin-bottom:8px">'+
     '<span>soc high</span><span>'+hi.soc.toFixed(1)+' % · '+dd(hi.t)+' '+hh(hi.t)+'</span><span>soc low</span><span>'+lo.soc.toFixed(1)+' % · '+dd(lo.t)+' '+hh(lo.t)+'</span>'+
     '<span>hours selling</span><span>'+f1(hrs('sell'))+' h</span><span>hours charging</span><span>'+f1(hrs('grid')+hrs('solar'))+' h</span>'+
-    '<span>battery → house</span><span>'+f1(hrs('house'))+' h</span><span>holding</span><span>'+f1(hrs('hold'))+' h</span></div>'+
+    '<span>self-consumption</span><span>'+f1(hrs('house')+hrs('self'))+' h</span><span>holding</span><span>'+f1(hrs('hold'))+' h</span></div>'+
     '<div class="tw"><table><tr><th>day</th><th>solar kWh</th><th>house kWh</th><th>sold kWh</th><th>bought kWh</th><th>bat in / out</th><th>≈ $ in</th><th>≈ $ out</th><th>≈ net '+MY.s+'</th></tr>'+
     days.map(r=>row(r)).join('')+row(T,'tot')+'</table></div>'+
     '<div class="dim" style="font-size:9.5px;margin-top:6px">plan forecast · '+MY.s+' at the plan\'s buy and sell prices · first and last days are part days</div>';})();

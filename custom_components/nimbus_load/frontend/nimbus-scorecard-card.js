@@ -8,6 +8,53 @@
 // It works nothing out: every figure is read from the two sensors, and last
 // night's curve from Home Assistant's own history of the battery's charge.
 
+// The home's own clock: a Date that reads and sets hours and days in Home
+// Assistant's time zone, not in that of the device showing the card (Forgejo
+// nimbus-issues 52). The same block in every Nimbus card; the first one loaded
+// defines it. Without a zone it is the device's own Date.
+window.NimbusHouseDate = window.NimbusHouseDate || (() => {
+  const Device = window.Date, offsets = new Map(), formats = {};
+  let zone, forZone;
+  const offset = (t) => {
+    if (!zone || !Number.isFinite(t)) return Number.isFinite(t) ? -new Device(t).getTimezoneOffset() * 6e4 : NaN;
+    if (forZone !== zone) { offsets.clear(); forZone = zone; }
+    const slot = Math.floor(t / 9e5);
+    let o = offsets.get(slot);
+    if (o === undefined) {
+      const f = formats[zone] || (formats[zone] = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }));
+      const p = {};
+      for (const x of f.formatToParts(slot * 9e5)) p[x.type] = +x.value;
+      o = Device.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - slot * 9e5;
+      if (offsets.size > 2e4) offsets.clear();
+      offsets.set(slot, o);
+    }
+    return o;
+  };
+  // a wall-clock reading (kept as if it were UTC) -> the moment it names
+  const moment = (w) => { const t = w - offset(w - offset(w)); return t + offset(t) === w ? t : w - offset(w); };
+  const WALL = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?$/;
+  class HouseDate extends Device {
+    constructor(...a) {
+      if (!a.length) super();
+      else if (a.length > 1) super(moment(Device.UTC(...a)));
+      else if (typeof a[0] === "string" && WALL.test(a[0])) super(moment(Device.parse(a[0] + "Z")));
+      else super(a[0]);
+    }
+    static parse(s) { return new HouseDate(String(s)).getTime(); }
+    static get zone() { return zone; }
+    static set zone(z) { if (z) { try { new Intl.DateTimeFormat("en-US", { timeZone: z }); zone = z; } catch (_e) { /* a zone this browser does not know: the device's */ } } }
+    getTimezoneOffset() { return -offset(this.getTime()) / 6e4; }
+  }
+  for (const part of ["FullYear", "Month", "Date", "Day", "Hours", "Minutes", "Seconds", "Milliseconds"]) {
+    HouseDate.prototype["get" + part] = function () { const t = this.getTime(); return new Device(t + offset(t))["getUTC" + part](); };
+    if (part !== "Day") HouseDate.prototype["set" + part] = function (...a) { const t = this.getTime(), w = new Device(t + offset(t)); w["setUTC" + part](...a); return this.setTime(moment(w.getTime())); };
+  }
+  for (const say of ["toLocaleString", "toLocaleDateString", "toLocaleTimeString"]) {
+    HouseDate.prototype[say] = function (lang, o) { return Device.prototype[say].call(this, lang, zone ? { timeZone: zone, ...o } : o); };
+  }
+  return HouseDate;
+})();
+
 function nimbusScorecardMoney(hass) {
   const code = (hass && hass.config && hass.config.currency) || "AUD";
   let sign = "$";
@@ -39,6 +86,7 @@ class NimbusScorecardCard extends HTMLElement {
   getCardSize() { return 12; }
 
   set hass(hass) {
+    window.NimbusHouseDate.zone = hass && hass.config && hass.config.time_zone;
     this._hass = hass;
     const s = hass.states;
     const now = ["night", "prices", "switch", "learn", "days"].map((x) => s[this._id(x)]);
@@ -59,7 +107,7 @@ class NimbusScorecardCard extends HTMLElement {
   }
 
   _day(iso, long) {
-    const d = new Date(iso + "T12:00:00");
+    const d = new window.NimbusHouseDate(iso + "T12:00:00");
     const lang = (this._hass.locale && this._hass.locale.language) || undefined;
     return isNaN(d) ? iso : d.toLocaleDateString(lang, long ? { weekday: "long", day: "numeric", month: "long" } : { weekday: "short", day: "numeric", month: "short" });
   }
@@ -200,9 +248,9 @@ class NimbusScorecardCard extends HTMLElement {
     pts.forEach(([t, v], i) => { const x = X(t); if (i && x - px < 1 && i < pts.length - 1) return; line += `${line ? "L" : "M"}${f(x)} ${f(Y(v))}`; px = x; });
     line += `L${f(X(t1))} ${f(Y(last[1]))}`;
     const grid = [0, 25, 50, 75, 100].map((v) => `<line class="gl" x1="${L}" x2="${W - R}" y1="${f(Y(v))}" y2="${f(Y(v))}"/><text x="${L - 6}" y="${f(Y(v) + 3.5)}" text-anchor="end">${v}</text>`).join("");
-    const first = new Date(t0); first.setMinutes(0, 0, 0);
+    const first = new window.NimbusHouseDate(t0); first.setMinutes(0, 0, 0);
     let hours = "";
-    for (let t = +first; t <= t1; t += 36e5) { const h = new Date(t).getHours(); if (t >= t0 && t <= t1 && h % (t1 - t0 > 12 * 36e5 && W < 600 ? 6 : 3) === 0) hours += `<text x="${f(X(t))}" y="${H - 6}" text-anchor="middle">${String(h).padStart(2, "0")}:00</text>`; }
+    for (let t = +first; t <= t1; t += 36e5) { const h = new window.NimbusHouseDate(t).getHours(); if (t >= t0 && t <= t1 && h % (t1 - t0 > 12 * 36e5 && W < 600 ? 6 : 3) === 0) hours += `<text x="${f(X(t))}" y="${H - 6}" text-anchor="middle">${String(h).padStart(2, "0")}:00</text>`; }
     const e = a.plan.level_end, r = typeof a.real.level_end === "number" ? a.real.level_end : last[1], has = typeof e === "number";
     // the two labels at the end never sit on each other
     let ye = has ? Y(e) : 0, yr = Y(r);

@@ -229,6 +229,28 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.156.0",
+        "29 Dec 2026",
+        (
+            (
+                "Every card and Lightstream show the home's own time, also on a "
+                "phone or PC in another time zone."
+            ),
+            (
+                "Forecaster: 'Battery forecast' is what the battery usually does, "
+                "'Battery plan' is what Nimbus plans. Grid and battery level the same."
+            ),
+            (
+                "If you ran the rescore_history action on 0.154.0 or 0.155.0, run it "
+                "once more: only the newest day had reached the lasting archive."
+            ),
+            (
+                "The home's region comes from the postcode in Configure first, and "
+                "never from a phone that is away from home."
+            ),
+        ),
+    ),
+    (
         "0.155.0",
         "28 Dec 2026",
         (

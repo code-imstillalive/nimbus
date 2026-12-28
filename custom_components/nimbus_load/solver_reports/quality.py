@@ -2448,6 +2448,16 @@ def _archived_quality_records() -> dict:
     return merged
 
 
+def _note_rescored_for_archive(day: str, attributes: dict) -> None:
+    """Hand one re-scored day to the durable archive, reached the same way as
+    in `_archived_quality_records()`: the standalone/cron path has none."""
+    for name, module in list(sys.modules.items()):
+        if name.endswith("quality_history_store"):
+            note = getattr(module, "note_rescored", None)
+            if callable(note):
+                note(day, attributes)
+
+
 def _refill_history_from_archive(history: dict, day_key: str) -> list[str]:
     """Add each archived day the table is missing, within the table's own
     window. Returns the days added. Never raises: the archive is a backstop,
@@ -2605,6 +2615,18 @@ def rescore_quality_history(
         )
         if key == latest_date:
             latest_entry = entry
+        else:
+            # The published report describes one day, and the archive reads
+            # that: any other re-scored day is handed to it here (#2911).
+            _note_rescored_for_archive(
+                key,
+                {
+                    **entry,
+                    **sw._version_stamp(),
+                    "latest_date": key,
+                    "history": {key: dict(attrs["history"][key])},
+                },
+            )
 
     if rescored:
         if latest_entry is not None:

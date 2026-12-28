@@ -97,6 +97,118 @@ def test_renamed_and_pathless_tabs_are_the_households_own():
     # so a tab added a minute earlier and renamed reads up to date.
     assert got["control-panel"]["mine"] == 6 and got["control-panel"]["same"] is True
 
+    # test_the_self_updating_dashboard (household, 29 Dec 2026): it holds no
+    # tabs, hands over the release's own on opening, and never writes.
+    harness = """
+    globalThis.HTMLElement = class {}; const defs = {};
+    globalThis.window = globalThis; window.addEventListener = () => {};
+    globalThis.customElements = { get: (n) => defs[n], define: (n, k) => { defs[n] = k; } };
+    require("vm").runInThisContext(require("fs").readFileSync(process.argv[1], "utf8"));
+    const S = defs["ll-strategy-dashboard-nimbus"], Card = defs["nimbus-tabs-card"];
+    const tabs = [{ title: "Solver", path: "solver", sections: [7] },
+      { title: "Help", path: "help", sections: [{ cards: [{ type: "custom:nimbus-tabs-card" }] }] }];
+    const own = { strategy: { type: "custom:nimbus" } };
+    const home = (boards, sent) => ({ callWS: async (m) => {
+      sent.push(m);
+      if (m.type === "call_service") return { response: { views: tabs } };
+      if (m.type === "lovelace/dashboards/list") return Object.keys(boards).map((url_path) => ({ url_path }));
+      if (m.type === "lovelace/config") return boards[m.url_path];
+    } });
+    const press = async (boards) => {
+      const sent = [], card = Object.create(Card.prototype), went = [];
+      Object.assign(card, { _hass: home(boards, sent), _config: {}, _render() {}, _go: (p) => went.push(p) });
+      await card._selfUpdating();
+      return { went, wrote: sent.filter((m) => /create|save/.test(m.type)) };
+    };
+    (async () => {
+      const read = [], ready = { services: { nimbus_load: { get_dashboard: {} } } };
+      const made = await S.generate({}, home({}, read));
+      const down = await S.generate({}, { callWS: async () => { throw new Error("Service not found"); } });
+      const card = Object.create(Card.prototype), sent = [];
+      Object.assign(card, { _hass: home({ mine: own }, sent), _config: {}, _render() {}, _urlPath: () => "mine" });
+      await card._check(); await card._apply();
+      // Told apart by the dashboard itself: "Take control" stores plain tabs.
+      const told = async (config) => {
+        const c = Object.create(Card.prototype);
+        Object.assign(c, { _config: {}, _render() {}, _urlPath: () => "mine" });
+        c.hass = home({ mine: config }, []);
+        await new Promise((r) => setTimeout(r, 5));
+        return !!c._auto;
+      };
+      console.log(JSON.stringify({ made, read: read.map((m) => m.type), down, tabs,
+        told: [await told(own), await told({ views: tabs })],
+        again: [S.shouldRegenerate({}, { services: {} }, ready), S.shouldRegenerate({}, ready, ready)],
+        first: await press({ mine: { views: tabs } }), second: await press({ mine: { views: tabs }, there: own }),
+        writes: sent.filter((m) => /create|save/.test(m.type)), listed: window.customStrategies }));
+      process.exit(0);
+    })();
+    """
+    run = subprocess.run(
+        ["node", "-e", harness, str(CARD)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+        timeout=30,
+    )
+    auto = json.loads(run.stdout)
+    assert auto["made"]["views"] == auto["tabs"], "the release's tabs, unchanged"
+    assert auto["read"] == ["call_service"], "reads, never writes"
+    assert "could not be read" in json.dumps(auto["down"]["views"])
+    # Drawn again when Nimbus arrives, not on every change in the registry.
+    assert auto["again"] == [True, False]
+    # The first press makes a dashboard of its own; the next only opens it.
+    create, save = auto["first"]["wrote"]
+    assert create["url_path"] == save["url_path"] == "nimbus-standard"
+    assert save["config"] == {"strategy": {"type": "custom:nimbus"}}
+    assert auto["first"]["went"] == ["/nimbus-standard"]
+    assert auto["second"] == {"went": ["/there"], "wrote": []}
+    # On that dashboard "Check for updates" has nothing to add, so saves nothing.
+    assert auto["writes"] == []
+    assert auto["told"] == [True, False]
+    assert auto["listed"][0]["strategyType"] == "dashboard"
+
+    # test_lightstream_finds_the_self_updating_tabs_once_the_old_ones_are_gone
+    harness = """
+    globalThis.HTMLElement = class {}; const defs = {}, went = [];
+    globalThis.window = globalThis; window.addEventListener = () => {}; window.dispatchEvent = () => {};
+    globalThis.CustomEvent = class {}; globalThis.history = { pushState: (a, b, url) => went.push(url) };
+    globalThis.customElements = { get: (n) => defs[n], define: (n, k) => { defs[n] = k; } };
+    const frame = { style: {} };
+    globalThis.document = { createElement: () => frame };
+    require("vm").runInThisContext(require("fs").readFileSync(process.argv[1], "utf8"));
+    const own = { strategy: { type: "custom:nimbus" } }, old = { views: [{ path: "solver-new" }] };
+    const press = async (boards) => {
+      const card = Object.create(defs["nimbus-lightstream-card"].prototype);
+      const hass = { callWS: async (m) => {
+        if (m.type === "lovelace/dashboards/list") return Object.keys(boards).map((url_path) => ({ url_path }));
+        if (!boards[m.url_path]) throw new Error("no such dashboard");
+        return boards[m.url_path];
+      } };
+      Object.assign(card, { shadowRoot: { append() {} }, _hass: hass, _config: { standard: "/old" } });
+      card._open(); frame.nimbusHost.openStandard("solver");
+      await new Promise((r) => setTimeout(r, 10));
+    };
+    (async () => {
+      await press({ old, other: own }); await press({ map: {}, other: own }); await press({ old: own }); await press({});
+      console.log(JSON.stringify(went)); process.exit(0);
+    })();
+    """
+    run = subprocess.run(
+        ["node", "-e", harness, str(CARD.parent / "nimbus-lightstream-card.js")],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+        timeout=30,
+    )
+    assert json.loads(run.stdout) == [
+        "/old/solver-new",  # theirs is there: theirs opens
+        "/other/solver",  # theirs is gone: the self-updating one
+        "/old/solver",
+        "/old",
+    ]
+
     # test_the_control_panel_hides_p2p_abroad_unless_used (nimbus #2872)
     text = (CARD.parent / "nimbus-dispatch-card-v4.js").read_text(encoding="utf-8")
     assert "(this._noP2p ? '' : '<span><span class=\"dot\"" in text  # the legend
