@@ -229,6 +229,24 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.155.0",
+        "28 Dec 2026",
+        (
+            (
+                "Lightstream's Solver tab opens with any number of batteries and "
+                "cars. With three or more it could stay empty."
+            ),
+            (
+                "The forecast table leaves out Fees, Cons and P2P where they say "
+                "nothing. Press show beside its legend to bring them up."
+            ),
+            (
+                "Batteries are drawn in the order of their names, and the Solver "
+                "tab's last-night tables stand side by side."
+            ),
+        ),
+    ),
+    (
         "0.154.0",
         "28 Dec 2026",
         (

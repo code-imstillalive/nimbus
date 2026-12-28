@@ -8,9 +8,17 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.155.0] - 2026-12-28
+
+**Lightstream's Solver tab opens in every home, the forecast table drops columns that say nothing, and the Solver tab has no hole beside last night.**
+
+- **Lightstream's Solver tab opens with any number of batteries and cars.** With five or more rings in *At a glance*, for example three batteries beside the score and P2P, the tab read "This view could not be drawn". The rings now move closer together as there are more.
 - **Solver tab, no hole beside last night.** The two tables under *Last night* stand side by side, and the four cards of that block end on one line. For this, use Help, *Check for updates*, *Add updated tabs beside mine*.
 - **Batteries are drawn in the order of their names,** 1, 2, 3, 4, not in the order they were added to the setup. In the Topology and Power Flow cards and in Lightstream.
 - **The forecast table hides price columns with nothing in them.** *Fees* and *Cons* are left out while no period of the plan has one, and are back with the first plan that does. *P2P* is left out where it isn't set up, in Australia too: a block with a rate, a bonus price or a P2P sensor brings it back, also while nothing is matched. *show* beside the table's legend brings them up at any time. In the Control Panel and in Lightstream. The table's *Total* row was one cell short, so its P2P stood under *Sell*; it no longer is.
+- The Solver tab in Lightstream and the empty columns were found by Mark Purcell, with thanks.
+- Install shapes (#2394): the rings: homes with three or more planned batteries and cars. The columns: every install without separate fees, without price consolidation or without P2P; P2P set up keeps its column. The order: homes with several batteries whose names carry a number. Mark Purcell's, the reference household's and the testers' installs: unseen live.
+- Internal: tests 1020 -> 1020 (named parts in existing tests).
 
 ## [0.154.0] - 2026-12-28
 
@@ -30,6 +38,15 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - The four faults in scoring, prices and nights were found by noosso, with thanks.
 - Install shapes (#2394): Lightstream: every install that added it. Scoring: every install, felt on slow machines. The prices: sensors in a hundredth of a currency, or per MWh. The night: homes whose winter sun doesn't cover the house. The hourly cost: nobody until it is set. The setup question: new installs. Mark Purcell's, the reference household's and the testers' installs: unseen live.
 - Also here: the 15 golden rules agreed by both maintainers (`docs/golden-rules.md`).
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at 91442597** (installed untagged and restarted at 13:38 AEST, 28 Dec; read through 13:51).
+  - 127 of the 131 Nimbus entities carrying a version read 0.154.0; the other four are the daily reports. Plan `optimal` 49 seconds after the restart was asked for, all 67 Solver numbers unchanged, no Nimbus ERROR line and no Nimbus repair. The cards and the page it serves are the released files.
+  - **Lightstream updating itself:** left open while the test box went from its previous build to this one, it kept the old page until it was refreshed; one refresh brought the new one, every file under the new version's address. Tried in a page of our own with the files the test box serves, not in Home Assistant's own window.
+  - **Lightstream's tabs** opened on its live figures at a PC's and a phone's width, Solar Lab at a PC's only, without an error. An inverter that is off, a battery at rest and one inverter charging another's battery: seen with made-up figures.
+  - **Plan times:** the first 13 took a median of 8.8 seconds, six of them over 9. After the two restarts earlier that day it was 7.0 and 7.2 with a third over 9, and that morning's hourly medians lay between 6.4 and 14.2. Within what this box does, but too few to call it as fast as before.
+  - **Scoring a day** on request took 5.6 seconds and the test box answered within 0.15 seconds meanwhile. The full nightly run in its own process was measured on this box earlier the same day (the figures above), not again on this build.
+  - All the Solver tab's fixed-height cards fit their boxes.
+  - Not exercised on devhub: a real price sensor in a hundredth of a currency, a winter's night, *Battery Reserve Hourly Cost* at anything but 0, the setup question on a new install, the tie-break's second try on a live failure (all covered by tests); a real phone.
+- Consumer check: no entity id changes. One new entity, `number.nimbus_solver_battery_reserve_hourly_cost` (0, off). For the changed Solver and Help tabs use Help, *Check for updates*, *Add updated tabs beside mine*. Lightstream needs only a refresh of the page. After the update, homes whose price sensor is in a hundredth of a currency may run `nimbus_load.rescore_history` once.
 - Internal: tests 1020 -> 1020 (named parts in existing tests).
 
 ## [0.153.0] - 2026-12-27
