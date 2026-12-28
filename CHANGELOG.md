@@ -9,6 +9,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 ## [Unreleased]
 
 - **Nimbus tabs that update themselves.** A new dashboard takes the standard tabs from the installed release each time it opens, so after an update you only refresh the page. Add it from **Settings → Dashboards → + Add Dashboard → Nimbus**, or press **Self-updating tabs** on the Help tab. Its cards can't be moved or edited; Home Assistant's *Take control* turns it into an ordinary dashboard, which then stops updating itself. Dashboards you already have are not changed, and Nimbus itself still writes none.
+- **An unknown region names its fix.** With no region or postcode, `sensor.nimbus_flex_telemetry` now says to set **Site postcode** in Configure; it only described the phone. Reported by Mark Purcell.
 
 ## [0.156.0] - 2026-12-29
 
