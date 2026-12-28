@@ -49,7 +49,9 @@ standard: /your-nimbus-dashboard   # what its Standard button opens
   opens Standard by itself and says so. Press *Lightstream* there to stay with
   it anyway; the choice is kept on that device.
 - It is always dark. For a light theme use Standard.
-- To remove it, delete the *Nimbus Lightstream* dashboard.
+- A new Nimbus version updates it by itself: restart Home Assistant as for any
+  update, then refresh the page. There is no tab to add again.
+- To remove it, delete the *NIMBUS Lightstream* dashboard.
 
 ## The standard Nimbus dashboard: one action, then paste
 
