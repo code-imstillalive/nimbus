@@ -1,3 +1,52 @@
+
+
+// The home's own clock: a Date that reads and sets hours and days in Home
+// Assistant's time zone, not in that of the device showing the card (Forgejo
+// nimbus-issues 52). The same block in every Nimbus card; the first one loaded
+// defines it. Without a zone it is the device's own Date.
+window.NimbusHouseDate = window.NimbusHouseDate || (() => {
+  const Device = window.Date, offsets = new Map(), formats = {};
+  let zone, forZone;
+  const offset = (t) => {
+    if (!zone || !Number.isFinite(t)) return Number.isFinite(t) ? -new Device(t).getTimezoneOffset() * 6e4 : NaN;
+    if (forZone !== zone) { offsets.clear(); forZone = zone; }
+    const slot = Math.floor(t / 9e5);
+    let o = offsets.get(slot);
+    if (o === undefined) {
+      const f = formats[zone] || (formats[zone] = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }));
+      const p = {};
+      for (const x of f.formatToParts(slot * 9e5)) p[x.type] = +x.value;
+      o = Device.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - slot * 9e5;
+      if (offsets.size > 2e4) offsets.clear();
+      offsets.set(slot, o);
+    }
+    return o;
+  };
+  // a wall-clock reading (kept as if it were UTC) -> the moment it names
+  const moment = (w) => { const t = w - offset(w - offset(w)); return t + offset(t) === w ? t : w - offset(w); };
+  const WALL = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?$/;
+  class HouseDate extends Device {
+    constructor(...a) {
+      if (!a.length) super();
+      else if (a.length > 1) super(moment(Device.UTC(...a)));
+      else if (typeof a[0] === "string" && WALL.test(a[0])) super(moment(Device.parse(a[0] + "Z")));
+      else super(a[0]);
+    }
+    static parse(s) { return new HouseDate(String(s)).getTime(); }
+    static get zone() { return zone; }
+    static set zone(z) { if (z) { try { new Intl.DateTimeFormat("en-US", { timeZone: z }); zone = z; } catch (_e) { /* a zone this browser does not know: the device's */ } } }
+    getTimezoneOffset() { return -offset(this.getTime()) / 6e4; }
+  }
+  for (const part of ["FullYear", "Month", "Date", "Day", "Hours", "Minutes", "Seconds", "Milliseconds"]) {
+    HouseDate.prototype["get" + part] = function () { const t = this.getTime(); return new Device(t + offset(t))["getUTC" + part](); };
+    if (part !== "Day") HouseDate.prototype["set" + part] = function (...a) { const t = this.getTime(), w = new Device(t + offset(t)); w["setUTC" + part](...a); return this.setTime(moment(w.getTime())); };
+  }
+  for (const say of ["toLocaleString", "toLocaleDateString", "toLocaleTimeString"]) {
+    HouseDate.prototype[say] = function (lang, o) { return Device.prototype[say].call(this, lang, zone ? { timeZone: zone, ...o } : o); };
+  }
+  return HouseDate;
+})();
+
 /**
  * Topology Card — a real SVG power-flow diagram: Switchboard, 2 Inverters
  * (each with PV strings + battery towers), auto-discovered Loads, whole-
@@ -632,6 +681,7 @@ class TopologyCard extends HTMLElement {
   }
 
   set hass(hass) {
+    window.NimbusHouseDate.zone = hass && hass.config && hass.config.time_zone;
     this._hass = hass;
     this._render();
   }
@@ -1576,7 +1626,7 @@ class TopologyCard extends HTMLElement {
         const wxVal = svgEl("text", { x: wxX + 26, y: 60, class: "stat-value", style: `fill:${wxHealthy ? COLORS.wh : COLORS.unavailable}` });
         wxVal.textContent = wxHealthy && typeof wxTemp === "number" ? `${wxTemp.toFixed(0)}${wxUnit}` : "—";
         whGroup.appendChild(wxVal);
-        const now = new Date();
+        const now = new window.NimbusHouseDate();
         const hh = String(now.getHours()).padStart(2, "0");
         const mm = String(now.getMinutes()).padStart(2, "0");
         const conditionLabel = wxHealthy ? wxState.state.replace(/-/g, " ") : "unavailable";
@@ -1692,6 +1742,7 @@ class NimbusTopologyCardEditor extends HTMLElement {
   }
 
   set hass(hass) {
+    window.NimbusHouseDate.zone = hass && hass.config && hass.config.time_zone;
     this._hass = hass;
     this._draw();
   }

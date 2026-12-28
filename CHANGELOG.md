@@ -8,6 +8,20 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.156.0] - 2026-12-29
+
+**Every card shows the home's own time, re-scored days last, and the Forecaster says which line is a forecast and which is the plan.**
+
+- **Every card shows the home's own time.** Opened on a device in another time zone, the forecast table, the charts, *today* and *yesterday* followed the device: an hour out between Brisbane and Sydney, a day out from overseas. All cards and Lightstream now go by the time zone set in Home Assistant. Reported by Mark Purcell.
+- **A re-scored day also reaches the archive.** `nimbus_load.rescore_history` corrected the history table for every day it scored, but the lasting archive only for the newest. Lost rows of the table are refilled from that archive, so an old wrong figure could come back. The re-score after a late P2P settlement had the same gap. If you ran `rescore_history` on 0.154.0 or 0.155.0, run it once more. Reported by noosso ([#2911](https://github.com/code-imstillalive/nimbus/issues/2911)).
+- **The Forecaster says which line is which.** *Battery forecast* is what the battery usually does; *Battery plan* is what Nimbus plans for it. *Grid import plan*, *Grid export plan* and *Battery level plan* follow the same rule. A battery sensor that counts charging as positive is turned over, so both battery lines read the same way: up is discharging. Asked for by Mark Purcell.
+- **The battery level under the Forecaster chart is the coming one.** It named the level at the end of the plan, days ahead: 70.6 % while the battery was at 48 %. The line itself was right.
+- **Lightstream, forecast ranges** read "-32.4 to 11.8", not "-32.4–11.8", which looked like two negative numbers.
+- **Lightstream, Matrix: HOLD only where the plan holds.** A battery covering a small night load showed HOLD; it now shows what it gives the house, or *self-consumption*. Reported by Mark Purcell.
+- **The home's region no longer follows a phone.** With the Companion App on one phone, Nimbus took the region from where that phone was, so a Queensland home became Tasmania on a trip. The postcode in Configure now comes first, and a phone more than 50 km from home is ignored. Without an AEMO sensor set, this also chose which region's pre-dispatch prices were read. Reported by Mark Purcell.
+- Install shapes (#2394): the clock: any device in another time zone than the home; nothing changes on one at home. The archive: every install that ran `rescore_history` over more than one day, or has a P2P settlement that arrives late. The turned-over battery line: homes whose battery sensor counts charging as positive. The region: Australian homes in the NEM with the Companion App on one phone.
+- Internal: tests 1020 -> 1020 (named parts in existing tests).
+
 ## [0.155.0] - 2026-12-28
 
 **Lightstream's Solver tab opens in every home, the forecast table drops columns that say nothing, and the Solver tab has no hole beside last night.**
@@ -18,6 +32,14 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **The forecast table hides price columns with nothing in them.** *Fees* and *Cons* are left out while no period of the plan has one, and are back with the first plan that does. *P2P* is left out where it isn't set up, in Australia too: a block with a rate, a bonus price or a P2P sensor brings it back, also while nothing is matched. *show* beside the table's legend brings them up at any time. In the Control Panel and in Lightstream. The table's *Total* row was one cell short, so its P2P stood under *Sell*; it no longer is.
 - The Solver tab in Lightstream and the empty columns were found by Mark Purcell, with thanks.
 - Install shapes (#2394): the rings: homes with three or more planned batteries and cars. The columns: every install without separate fees, without price consolidation or without P2P; P2P set up keeps its column. The order: homes with several batteries whose names carry a number. Mark Purcell's, the reference household's and the testers' installs: unseen live.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at 7c416c1e** (the same files, installed untagged and restarted at 16:28 AEST, 28 Dec; read through 16:50).
+  - 127 of the 131 Nimbus entities carrying a version read 0.155.0; the other four are the daily reports. Plan `optimal` after the restart, all 67 Solver numbers unchanged, no Nimbus ERROR line and no Nimbus repair.
+  - **Lightstream's Solver tab:** with made-up batteries on the build before, 5 and 11 rings gave the reported message and an empty tab; on this build it opens with 4, 5 and 11. All ten Lightstream tabs opened at a PC's width without an error.
+  - **The forecast table:** *Fees* hidden and *P2P* kept on the box's own setup; with every P2P setting emptied (made-up) *P2P* is hidden too. In the Control Panel.
+  - All the Solver tab's fixed-height cards fit their boxes, and the last-night block ends on one line with two and with seven nights.
+  - **Plan times on this box:** about 40 seconds a plan for most of the afternoon, against its usual 6 to 14. It began at 15:30 on an earlier build, without a restart, and the same spells were there on 22, 26 and 27 Dec. A step of the plan meets its 10-second stop several times over; the plans are `optimal`. No solver code changed since 0.154.0. What sets a spell off is still open.
+  - Not exercised on devhub: batteries added in another order than their names (covered by a test); a real home with three or more planned batteries and cars; a real phone.
+- Consumer check: no setting, entity or attribute is added, moved or renamed. For the changed Solver tab use Help, *Check for updates*, *Add updated tabs beside mine*. Lightstream and the Control Panel's table need only a refresh of the page.
 - Internal: tests 1020 -> 1020 (named parts in existing tests).
 
 ## [0.154.0] - 2026-12-28

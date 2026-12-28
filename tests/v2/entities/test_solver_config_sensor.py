@@ -42,9 +42,10 @@ def _sensor(monkeypatch, states, *, options=None, renamed=None, subentries=None)
     )
     s = sm.NimbusSolverConfigSensor(entry, "0.94.485")
     s.hass = SimpleNamespace(
+        config=SimpleNamespace(latitude=-27.47, longitude=153.03),
         states=SimpleNamespace(
             get=lambda eid: states.get(eid), async_all=lambda domain: []
-        )
+        ),
     )
     return s
 

@@ -29,6 +29,7 @@ with a silently-chosen source.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable
 from typing import Protocol
 
@@ -117,8 +118,32 @@ def discover_aemo_30min_forecast_sensor(states: Iterable[StateLike]) -> str | No
     return discover_unique_entity_id(states, AEMO_30MIN_FORECAST_SUFFIX)
 
 
+#: How far from home a phone may be and still speak for the home's region.
+_NEAR_HOME_KM = 50.0
+
+
+def _is_away(state: StateLike, home: tuple[float, float] | None) -> bool:
+    """True when the phone says where it is and that is not near home. One
+    that doesn't say (no coordinates) is taken as before."""
+    attributes = getattr(state, "attributes", None) or {}
+    at = attributes.get("Location") or attributes.get("location")
+    try:
+        lat, lon = float(at[0]), float(at[1])  # type: ignore[index]
+        home_lat, home_lon = float(home[0]), float(home[1])  # type: ignore[index]
+    except (TypeError, ValueError, IndexError, KeyError):
+        return False
+    a = (
+        math.sin(math.radians(lat - home_lat) / 2) ** 2
+        + math.cos(math.radians(home_lat))
+        * math.cos(math.radians(lat))
+        * math.sin(math.radians(lon - home_lon) / 2) ** 2
+    )
+    return 2 * 6371 * math.asin(min(1.0, math.sqrt(a))) > _NEAR_HOME_KM
+
+
 def resolve_geocoded_region_and_prefix(
     states: Iterable[StateLike],
+    home: tuple[float, float] | None = None,
 ) -> tuple[str | None, str | None]:
     """(region, postcode_prefix) from the Companion App's own
     `sensor.<device>_geocoded_location`, or (None, None).
@@ -148,7 +173,14 @@ def resolve_geocoded_region_and_prefix(
     instruction said *one time* setup -- a consumer should read this
     once and store it, not re-derive it per record.
     """
-    candidates = usable_candidates(states, GEOCODED_LOCATION_SUFFIX)
+    # A phone away from `home` (Home Assistant's own latitude and longitude)
+    # says nothing about it: a Queensland home read TAS1 while its owner was
+    # in Tasmania (Forgejo nimbus-issues 53).
+    candidates = [
+        st
+        for st in usable_candidates(states, GEOCODED_LOCATION_SUFFIX)
+        if not _is_away(st, home)
+    ]
     if len(candidates) != 1:
         return None, None
     return nem_region.resolve_region_and_prefix(candidates[0].state)
