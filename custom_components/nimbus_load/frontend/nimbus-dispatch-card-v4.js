@@ -30,12 +30,18 @@ function nimbusDispatchNoP2p(hass, plan) {
 }
 
 // The price columns of the forecast table that say nothing in this plan: no fee
-// (0.05 c or more) and no consolidated price in any of its periods.
-function nimbusDispatchUnusedColumns(plan) {
+// (0.05 c or more) and no consolidated price in any of its periods. P2P goes by
+// whether it is set up, in any country: a block with a rate, a bonus price or a
+// P2P sensor keeps it, also while nothing is matched. `settings` are the
+// attributes of sensor.nimbus_solver_config; one still unread counts as set.
+function nimbusDispatchUnusedColumns(plan, settings) {
   const rows = Array.isArray(plan) ? plan : [], num = (v) => parseFloat(v) || 0;
   const moved = (p) => p.import_price_source === "consolidated" && p.consolidated_import_price != null && !isNaN(parseFloat(p.consolidated_import_price));
   const fee = (p) => num(p.import_price) - num(moved(p) ? p.consolidated_import_price : p.import_price_raw);
-  return [rows.some((p) => Math.abs(fee(p)) >= 0.0005) ? "" : "Fees", rows.some(moved) ? "" : "Cons"].filter(Boolean);
+  const set = settings || {}, rates = [1, 2, 3].map((n) => set["solver_p2p_block_" + n + "_rate_kw"]).concat(set.solver_p2p_bonus_price);
+  const p2p = rates.some((v) => v == null || num(v) > 0) || set.solver_p2p_settlement_history_sensor || set.solver_p2p_matched_rate_forecast_sensor || set.solver_p2p_matched_rate_forecast_sensor_2
+    || rows.some((p) => num(p.p2p_rate) > 0 || num(p.bonus_price) > 0);
+  return [rows.some((p) => Math.abs(fee(p)) >= 0.0005) ? "" : "Fees", rows.some(moved) ? "" : "Cons", p2p ? "" : "P2P"].filter(Boolean);
 }
 
 class NimbusDispatchCardV4 extends HTMLElement {
@@ -1055,11 +1061,12 @@ class NimbusDispatchCardV4 extends HTMLElement {
       );
     }
     const forecastRows = ftRows.join('');
-    // Fees and Cons only where they say something (Mark Purcell, 28 Dec 2026).
+    // Fees, Cons and P2P only where they say something (Mark Purcell, 28 Dec 2026).
     // Looked for in the whole plan, not only in the rows shown, so a column is
     // back with the first plan after a fee is entered or consolidation is on.
     // The link beside the legend shows them anyway.
-    const ftUnused = nimbusDispatchUnusedColumns(fc);
+    const ftUnused = nimbusDispatchUnusedColumns(fc, (hass.states['sensor.nimbus_solver_config'] || {}).attributes)
+      .filter((c) => !(c === 'P2P' && this._noP2p));
     let ftAll = false;
     try { ftAll = window.localStorage.getItem('nimbus_all_columns') === '1'; } catch (e) { /* per-viewer only */ }
     const ftHide = (c) => !ftAll && ftUnused.includes(c);
@@ -1594,12 +1601,12 @@ class NimbusDispatchCardV4 extends HTMLElement {
           ('Buy&cent; = raw commodity price' +
             (ftHide('Fees') ? '' : ' &middot; Fees&cent; = network TOU/certificates on top') +
             (ftHide('Cons') ? '' : ' &middot; Cons&cent; = how far price consolidation moved Buy&cent; (violet, blank when it did not)') +
-            (this._noP2p ? '' : ' &middot; P2P&cent; = real total P2P rate (Sell&cent; + bonus, gold when active, 0 otherwise) &middot; &#9889; = period counts toward tonight\'s matched P2P volume')
+            (this._noP2p || ftHide('P2P') ? '' : ' &middot; P2P&cent; = real total P2P rate (Sell&cent; + bonus, gold when active, 0 otherwise) &middot; &#9889; = period counts toward tonight\'s matched P2P volume')
           ).replace(/&cent;/g, money.centSign === '\u00a2' ? '&cent;' : ' ' + money.centSign) +
           (ftUnused.length ? ' &middot; Not used here: ' + ftUnused.join(', ') + ' <button type="button" class="ft-columns" id="ft-columns">' + (ftAll ? 'hide' : 'show') + '</button>' : '') +
         '</div>' +
         this._batteryChips(fcEnt) +
-        '<div class="ftable-wrap"><table class="ftable' + (this._noP2p ? ' no-p2p' : '') + (ftHide('Fees') ? ' no-fees' : '') + (ftHide('Cons') ? ' no-cons' : '') + '">' +
+        '<div class="ftable-wrap"><table class="ftable' + (this._noP2p || ftHide('P2P') ? ' no-p2p' : '') + (ftHide('Fees') ? ' no-fees' : '') + (ftHide('Cons') ? ' no-cons' : '') + '">' +
           '<thead><tr>' +
             // nimbus #459: each header cell carries a .hdr-name and .hdr-unit
             // span. Wide format shows both inline ("Buy\u00a2" reads as one

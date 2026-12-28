@@ -139,7 +139,7 @@ table.ft{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;f
 #scorecard .learn{display:grid;grid-template-columns:3fr 2fr;gap:24px}#scorecard .bl{display:grid;grid-template-columns:9em 1fr 3.4em;gap:12px;align-items:center;margin-top:9px;color:var(--ink2);font-size:11px}#scorecard .bl b{text-align:right;color:var(--ink);font-weight:500}
 #scorecard .miss{display:flex;align-items:center;gap:16px;margin-top:8px}#scorecard .miss b{display:block;font:300 30px var(--disp)}#scorecard .miss span,#scorecard .arrow{color:var(--dim);font-size:10px}
 @media (max-width:700px){#scorecard .steps{grid-template-columns:1fr 1fr}#scorecard .learn{grid-template-columns:1fr}#scorecard .old{display:none}}
-body.live .note{display:none}body.nop2p .cp2p,.nofee .cfee,.nocon .ccon{display:none}.lnk{background:none;border:0;padding:0;font:inherit;color:var(--jarvis);cursor:pointer;text-decoration:underline}
+body.live .note{display:none}body.nop2p .cp2p,.nop2p .cp2p,.nofee .cfee,.nocon .ccon{display:none}.lnk{background:none;border:0;padding:0;font:inherit;color:var(--jarvis);cursor:pointer;text-decoration:underline}
 /* Regret and Help */
 .rday .stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:8px}.rday .stat{border:1px solid var(--line);background:var(--cell);padding:9px 12px}.rday .stat .l{color:var(--dim);font-size:9.5px;letter-spacing:.14em;text-transform:uppercase}.rday .stat .v{font:300 26px var(--disp);color:var(--ink);font-variant-numeric:tabular-nums;margin-top:2px}.rday .stat:first-child .v{color:var(--pri)}.rday .stat:last-child .v{color:var(--sun)}
 .rday .sub,.rday .cost,.rday .msg{color:var(--dim);font-size:10px}.rday .caveat{border:1px solid var(--sun);background:rgba(255,196,107,.07);color:var(--ink2);padding:9px 12px;margin-bottom:10px;font-size:11px;line-height:1.5}.rday .caveat b{color:var(--sun);font-weight:500}.rday .chart-wrap{margin-top:8px}.rday .ondemand{display:flex;gap:12px;align-items:center;margin-top:10px;border-top:1px solid var(--line);padding-top:10px}.rday h2 b{font-weight:inherit}
@@ -364,16 +364,19 @@ function path(x, pts, X, Y, step){ let first = true, py = 0; for (const [t, v] o
 
 /* ---------- forecast table, ported from the Control Panel card ---------- */
 // The price columns that say nothing in this plan (as in the Control Panel card): hidden, one press shows them.
-function unusedColumns(plan){
+function unusedColumns(plan, settings){
   const rows = Array.isArray(plan) ? plan : [], num = (v) => parseFloat(v) || 0;
   const moved = (p) => p.import_price_source === "consolidated" && p.consolidated_import_price != null && !isNaN(parseFloat(p.consolidated_import_price));
   const fee = (p) => num(p.import_price) - num(moved(p) ? p.consolidated_import_price : p.import_price_raw);
-  return [rows.some((p) => Math.abs(fee(p)) >= 0.0005) ? "" : "Fees", rows.some(moved) ? "" : "Cons"].filter(Boolean);
+  const set = settings || {}, rates = [1, 2, 3].map((n) => set["solver_p2p_block_" + n + "_rate_kw"]).concat(set.solver_p2p_bonus_price);
+  const p2p = rates.some((v) => v == null || num(v) > 0) || set.solver_p2p_settlement_history_sensor || set.solver_p2p_matched_rate_forecast_sensor || set.solver_p2p_matched_rate_forecast_sensor_2
+    || rows.some((p) => num(p.p2p_rate) > 0 || num(p.bonus_price) > 0);
+  return [rows.some((p) => Math.abs(fee(p)) >= 0.0005) ? "" : "Fees", rows.some(moved) ? "" : "Cons", p2p ? "" : "P2P"].filter(Boolean);
 }
 const allColumns = () => { try { return localStorage.getItem('nimbus_all_columns') === '1'; } catch (_) { return false; } };
 document.addEventListener('click', (e) => { if (!e.target.closest('[data-cols]')) return; try { localStorage.setItem('nimbus_all_columns', allColumns() ? '0' : '1'); } catch (_) {} built = {}; show(); });
 function forecastTable(rows, more){
-  const unused = unusedColumns(rows), all = allColumns(), hid = (c) => !all && unused.includes(c);
+  const unused = unusedColumns(rows, CFG).filter((c) => !(c === 'P2P' && noP2p)), all = allColumns(), hid = (c) => !all && unused.includes(c);
   const realGridNow = DC._numAsKw(DC._gridEntity, NaN) * GRIDSIGN, realBattNow = DC._numAsKw(DC._battEntity, NaN) * DC._battSign();
   const key = (t) => { const d = new Date(t); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); };
   let day = null, net = 0, p2p = 0, n = 0, ext = false, dn = 'Total'; const out = [];
@@ -411,8 +414,8 @@ function forecastTable(rows, more){
       '<td>' + (parseFloat(p.soc_pct) || 0).toFixed(0) + '%</td><td style="color:' + (nc < -0.001 ? 'var(--ok)' : nc > 0.001 ? 'var(--hot)' : 'inherit') + '">' + MON + nc.toFixed(2) + '</td></tr>');
   }
   const th = (n, u) => '<th>' + n + (u ? '<small>' + u + '</small>' : '') + '</th>';
-  return { n, html: '<p class="note2"><span class="src" style="width:28px"><i style="width:60%;background:var(--sun)"></i><i style="width:40%;background:var(--jarvis)"></i></span> Source = solar / grid share · Buy' + CS_ + ' = raw commodity price' + (hid('Fees') ? '' : ' · Fees' + CS_ + ' = network TOU and certificates on top') + (hid('Cons') ? '' : ' · Cons' + CS_ + ' = how far price consolidation moved Buy' + CS_ + ' (blank when it did not)') + (noP2p ? '' : ' · P2P' + CS_ + ' = real total P2P rate, gold when active · <span class="p2p">⚡</span> = period counts toward tonight’s matched P2P volume') + (unused.length ? ' · Not used here: ' + unused.join(', ') + ' <button type="button" class="lnk" data-cols>' + (all ? 'hide' : 'show') + '</button>' : '') + '</p>' +
-    '<div class="tw"><table class="ft' + (hid('Fees') ? ' nofee' : '') + (hid('Cons') ? ' nocon' : '') + '"><thead><tr>' + th('Time') + th('Source') + th('Buy', CSIGN) + th('Fees', CSIGN).replace('<th', '<th class="cfee"') + th('Cons', CSIGN).replace('<th', '<th class="ccon"') + th('Sell', CSIGN) + th('P2P', CSIGN).replace('<th', '<th class="cp2p"') + th('Load', 'kW') + th('PV', 'kW') + th('Batt', 'kW') + th('Grid', 'kW') + th('SoC', '%') + th('Net', MON_) + '</tr></thead><tbody>' + out.join('') + '</tbody></table></div>' };
+  return { n, html: '<p class="note2"><span class="src" style="width:28px"><i style="width:60%;background:var(--sun)"></i><i style="width:40%;background:var(--jarvis)"></i></span> Source = solar / grid share · Buy' + CS_ + ' = raw commodity price' + (hid('Fees') ? '' : ' · Fees' + CS_ + ' = network TOU and certificates on top') + (hid('Cons') ? '' : ' · Cons' + CS_ + ' = how far price consolidation moved Buy' + CS_ + ' (blank when it did not)') + (noP2p || hid('P2P') ? '' : ' · P2P' + CS_ + ' = real total P2P rate, gold when active · <span class="p2p">⚡</span> = period counts toward tonight’s matched P2P volume') + (unused.length ? ' · Not used here: ' + unused.join(', ') + ' <button type="button" class="lnk" data-cols>' + (all ? 'hide' : 'show') + '</button>' : '') + '</p>' +
+    '<div class="tw"><table class="ft' + (hid('Fees') ? ' nofee' : '') + (hid('Cons') ? ' nocon' : '') + (hid('P2P') ? ' nop2p' : '') + '"><thead><tr>' + th('Time') + th('Source') + th('Buy', CSIGN) + th('Fees', CSIGN).replace('<th', '<th class="cfee"') + th('Cons', CSIGN).replace('<th', '<th class="ccon"') + th('Sell', CSIGN) + th('P2P', CSIGN).replace('<th', '<th class="cp2p"') + th('Load', 'kW') + th('PV', 'kW') + th('Batt', 'kW') + th('Grid', 'kW') + th('SoC', '%') + th('Net', MON_) + '</tr></thead><tbody>' + out.join('') + '</tbody></table></div>' };
 }
 function batteryChips(onPick){
   const bats = DC._batteries(FCE) || []; if (bats.length < 2) return '';

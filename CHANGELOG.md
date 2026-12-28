@@ -10,7 +10,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 - **Solver tab, no hole beside last night.** The two tables under *Last night* stand side by side, and the four cards of that block end on one line. For this, use Help, *Check for updates*, *Add updated tabs beside mine*.
 - **Batteries are drawn in the order of their names,** 1, 2, 3, 4, not in the order they were added to the setup. In the Topology and Power Flow cards and in Lightstream.
-- **The forecast table hides price columns with nothing in them.** *Fees* and *Cons* are left out while no period of the plan has one, and are back with the first plan that does. *show* beside the table's legend brings them up at any time. In the Control Panel and in Lightstream. The table's *Total* row was one cell short, so its P2P stood under *Sell*; it no longer is.
+- **The forecast table hides price columns with nothing in them.** *Fees* and *Cons* are left out while no period of the plan has one, and are back with the first plan that does. *P2P* is left out where it isn't set up, in Australia too: a block with a rate, a bonus price or a P2P sensor brings it back, also while nothing is matched. *show* beside the table's legend brings them up at any time. In the Control Panel and in Lightstream. The table's *Total* row was one cell short, so its P2P stood under *Sell*; it no longer is.
 
 ## [0.154.0] - 2026-12-28
 
