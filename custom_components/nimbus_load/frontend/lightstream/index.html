@@ -152,8 +152,6 @@ body.live .note{display:none}body.nop2p .cp2p{display:none}
 .hnote{border:1px solid var(--line2);border-left:2px solid var(--jarvis);padding:9px 12px;margin:0 0 12px;font-size:11.5px;line-height:1.55;color:var(--ink2)}.hnote>b{display:block;color:var(--ink)}.hnote.error{border-left-color:var(--hot)}.hnote.warning{border-left-color:var(--sun)}.hnote.success{border-left-color:var(--ok)}
 @media (max-width:700px){.rday .stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 /* Power Flow in the Control Panel's look: the gauge, thin lines with small moving lights, Sora numbers, tracked labels */
-.pfw{position:relative}
-.pfw canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 
 .ov{position:absolute;inset:0;pointer-events:none}
 .nv{position:absolute;transform:translate(-50%,-50%);font-family:var(--disp);font-weight:300;color:var(--ink);white-space:nowrap;line-height:1;font-variant-numeric:tabular-nums}
@@ -233,7 +231,9 @@ body.live .note{display:none}body.nop2p .cp2p{display:none}
 .slcrowd{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .peeker{position:fixed;pointer-events:none;z-index:15}
 /* Topology: Nimbus's own diagram, in the Control Panel's type */
-.topoin{position:relative}#topoFx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.hit.sq{border-radius:0}
+.stagebox{position:relative;margin:0 auto}.stagebox canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.hit.sq{border-radius:0}
+.nx{list-style:none;display:flex;flex-wrap:wrap;overflow:hidden;max-height:18px;gap:4px 0;margin:0;padding:0 0 0 1px;min-width:0;flex:1}.nx li{display:flex;align-items:center;gap:6px;white-space:nowrap}.nx b{color:var(--ink2);font-weight:600}.nx li::before{content:"";width:7px;height:7px;border:1px solid var(--c);flex:none}.nx li.now::before{background:var(--c)}.nx li.now{color:var(--ink2)}.nx li.now b{color:var(--ink);text-transform:uppercase;letter-spacing:.1em}.nx li:not(:last-child)::after{content:"";width:22px;height:1px;background:var(--line2);margin:0 8px 0 4px}
+@media (max-width:700px){.pfoot{flex-direction:column}.nx{flex-direction:column;gap:5px;max-height:none}.nx li:not(:last-child)::after{display:none}}
 .pfoot{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;color:var(--dim);font-size:11px;margin-top:8px}
 .today .tile b{color:var(--c);text-shadow:0 0 14px color-mix(in srgb,var(--c) 30%,transparent)}
 </style>
@@ -597,60 +597,158 @@ function placeTip(tip, host, X, Y){
   let t = Y - th / 2; t = Math.max(6, Math.min(H - th - 6, t)); tip.style.left = l + 'px'; tip.style.top = t + 'px';
 }
 
-// Household, 29 Nov: the circuits sat too far from House (long legs). Same fan and order, pulled in towards House.
-function pullCircuits(lay, k){
-  const h = lay.pos.house; let low = 0, far = 0;
-  for (const id in lay.pos) if (/^cir/.test(id)) { const p = lay.pos[id]; far = Math.max(far, p.y - h.y); p.x = h.x + (p.x - h.x) * k; p.y = h.y + (p.y - h.y) * k; low = Math.max(low, p.y - h.y); }
-  if (far) lay.H = Math.round(lay.H - (far - low));
-  // Household, 29 Nov: House a bit lower, inverters and battery towers a bit higher; solar strings stay where they are
-  for (const id in lay.pos) { const p = lay.pos[id]; if (id === 'house' || /^cir/.test(id)) p.y += 30; else if (/^inv|^tow/.test(id)) p.y -= 18; }
-  lay.H += 30;
-  return lay;
-}
-const circuitLines = (c) => c.subs ? c.subs.map(d => d.name + ' ' + kwT(d.kw)).concat('other ' + kwT(c.other)) : [];
-// The circuits under House keep their fan, but each takes the width its own words need, so no name lies on another; more than one row where they
-// do not fit in one. And a battery's name keeps clear of the solar ring above it. The sizes are the ones draw() writes in; `s` is its scale.
-function roomForNames(lay, m, s){
-  const pos = {}; for (const id in lay.pos) pos[id] = { ...lay.pos[id] };
-  const W = lay.W, tiny = s < .6, z = Math.min(1.1, Math.max(.85, s)), gap = Math.max(.75, s), CH = .61;   // CH: the width of a letter against its size
-  const ls = Math.max(8.5, 9.5 * z), hs = pos.house;
-  const C = m.circuits.map((c, i) => { const p = pos['cir' + i]; if (!p) return null; const r = 12 + Math.sqrt(c.kw) * 9, sub = tiny ? [] : circuitLines(c);
-    const words = Math.max((tiny ? c.name.replace(/^battery\s+/i, '').replace(/\s*\(.*\)$/, '') : c.name).length * CH * ls, ...sub.map(t => t.length * CH * 9));
-    return { p, r, w: Math.max(words / s, 2 * r + 10) + 14 / s, low: r + (18 * gap + ls * .7 + (sub.length ? 13 + sub.length * 12 : 6)) / s }; }).filter(Boolean).sort((a, b) => a.p.x - b.p.x);
-  let H = lay.H;
-  // a phone's drawing is taller: the prices get a line of their own above the solar rings, and the rows stand further apart
-  if (tiny) { for (const id in pos) pos[id].y = pos[id].y * 1.3 + 34 / s; H = Math.round(H * 1.3 + 34 / s); }
-  if (C.length){
-    const need = C.reduce((t, c) => t + c.w, 0), rows = Math.ceil(need / (W - 8)); let y0 = 0, low = 0;
-    for (let k = 0; k < rows; k++){ const row = C.filter((_, i) => i % rows === k), sum = row.reduce((t, c) => t + c.w, 0); if (!row.length) continue;
-      let x = Math.max(4, Math.min(W - 4 - sum, hs.x - sum / 2));
-      for (const c of row){ c.p.x = x + c.w / 2; x += c.w; if (rows > 1) c.p.y = Math.max(hs.y + hs.r + 62, y0 + c.r + 8); low = Math.max(low, c.p.y + c.low); }
-      y0 = low; }
-    H = Math.max(hs.y + hs.r + 40, Math.ceil(low + 10));
+/* =================== THE CORE DRAWING =================== */
+// Power Flow and Topology are one drawing seen two ways (household, 28 Dec 2026), in the manner of the Forecaster's and Control Panel's charts: flat solid
+// blocks, crisp thin lines in the series colours, dark space, and a faint glow on one thing only, the two rails of the core. A core of bricks is the
+// switchboard; plates in a corner-marked box are an inverter, slats a battery or a car, half-round ports the circuits. A link is one clean curve with a few small
+// lights moving the way the power goes; a big flow is a solid brighter line. Everything is found and laid out by rule, for any home, whatever its things are called.
+const FT = (p, k) => (k || 500) + ' ' + p + 'px "JetBrains Mono", ui-monospace, monospace', SR = (p, k) => (k || 300) + ' ' + p + 'px Sora, sans-serif';
+const V_ = [0, 1], O_ = [1, 0], rev = (p) => [...p].reverse();
+const ln = (a, b, y) => [[a, y], [a + (b - a) / 3, y], [a + (b - a) * 2 / 3, y], [b, y]], sw = (a, b, ya, yb) => [[a, ya], [a + (b - a) * .55, ya], [b - (b - a) * .55, yb], [b, yb]], dn = (X, b, ya, yb) => [[X, ya], [X, yb], [X, yb], [b, yb]],
+  swv = (xa, xb, ya, yb) => [[xa, ya], [xa, ya + (yb - ya) * .55], [xb, yb - (yb - ya) * .55], [xb, yb]], vt = (X, ya, yb) => [[X, ya], [X, ya + (yb - ya) / 3], [X, ya + (yb - ya) * 2 / 3], [X, yb]];
+function newLayout(h, phone){ const L = { phone, h, R: [], hits: [], inv: [], bat: [], str: [], load: [], ev: [], ports: [], ins: [] }; L.link = (p, o0, o1, kw, c0, c1) => L.R.push({ p, kw, c0, c1 }); return L; }
+const BG0 = '#040b0e';
+function coreStage(box, L, room, cw){
+  const h = L.h, { W, H, phone, SX, hw, CT, CB } = L; cw = cw || box.clientWidth; let s = Math.min(L.maxScale || 1.25, cw / W); if (room && H * s > room) s = Math.max(s * .8, room / H);
+  const w = Math.round(W * s), hh = Math.round(H * s), r = Math.min(devicePixelRatio || 1, 2); box.style.width = w + 'px'; box.style.height = hh + 'px';
+  box.innerHTML = '<canvas></canvas><div class="ov"></div><div class="ltip" hidden></div>'; const cv = box.firstChild, ov = cv.nextSibling, tip = ov.nextSibling;
+  const mk = (c) => { c.width = w * r; c.height = hh * r; const q = c.getContext('2d'); q.setTransform(r * s, 0, 0, r * s, 0, 0); return q; }, live = mk(cv), still = document.createElement('canvas'), fixed = mk(still); let x = fixed;
+  const mix = (a, b, t) => { const p = rgbOf(a), q = rgbOf(b); return 'rgb(' + p.map((v, i) => Math.round(v + (q[i] - v) * t)).join(',') + ')'; }, flat = (c, t) => mix(BG0, c, t);
+  const wide = (t, font) => { x.font = font; return x.measureText(t).width; }, cut = (t, font, max) => { if (wide(t, font) <= max) return t; while (t.length > 1 && wide(t + '…', font) > max) t = t.slice(0, -1); return t.trim() + '…'; };
+  const txt = (t, X, Y, font, c, al) => { x.font = font; x.textAlign = al || 'left'; x.fillStyle = c; x.fillText(t, X, Y); x.textAlign = 'left'; };
+  const fig = (v, X, Y, p, c, al) => { const a = kwN(v), u = kwU(v), n = wide(a, SR(p)), k = wide(u, FT(Math.max(8, p * .42))) + 4, X0 = al === 'right' ? X - n - k : al === 'center' ? X - (n + k) / 2 : X; txt(a, X0, Y, SR(p), c); txt(u, X0 + n + 4, Y, FT(Math.max(8, p * .42)), LC.dim); return n + k; };
+  const px = (v) => Math.round(v * s * r) / (s * r);   // on a whole pixel, so a thin line is crisp
+  const hit = (n, X, Y, a, b, rows) => L.hits.push({ n, X, Y, a, b, rows }), pc = (v) => v == null ? '—' : f(v, 0) + '%', GC = h.grid == null || !h.grid ? LC.dim : h.grid < 0 ? LC.ok : LC.hot;
+  // a module: a fine outline all the way round, its corners marked
+  const corners = (a, t, b, q, k, c, lw, on) => { a = px(a) + .5 / s; t = px(t) + .5 / s; b = px(b) - .5 / s; q = px(q) - .5 / s; x.fillStyle = rgba(c, on ? .06 : .025); x.fillRect(a, t, b - a, q - t); x.strokeStyle = flat(c, .34); x.lineWidth = 1; x.strokeRect(a, t, b - a, q - t); x.strokeStyle = on ? c : flat(c, .5); x.lineWidth = lw; x.lineCap = 'square'; x.beginPath(); x.moveTo(a + k, t); x.lineTo(a, t); x.lineTo(a, t + k); x.moveTo(b - k, t); x.lineTo(b, t); x.lineTo(b, t + k); x.moveTo(a + k, q); x.lineTo(a, q); x.lineTo(a, q - k); x.moveTo(b - k, q); x.lineTo(b, q); x.lineTo(b, q - k); x.stroke(); x.lineCap = 'butt'; };
+  const tab = (X, Y, c, on, d) => { const t = 12, a = on ? 8 : 6, q = 6; x.fillStyle = on ? c : flat(LC.dim, .34); x.beginPath(); if (d < 0) x.roundRect(X - 3 - a, Y - t / 2, a, t, [q, 0, 0, q]); else x.roundRect(X + 3, Y - t / 2, a, t, [0, q, q, 0]); x.fill(); };
+  const api = { txt, fig, wide, cut, hit, GC, flat, get x(){ return x; } };
+
+  function standing(){
+    for (const q of L.str) { const { z, X, y, mode } = q, on = z.kw > .02, c = z.gone ? LC.hot : on ? LC.sun : flat(LC.sun, .45), col = on ? LC.ink : LC.dim, nc = z.gone ? LC.hot : on ? LC.sun : LC.dim, t = 16; x.strokeStyle = c; x.lineWidth = 2; x.lineCap = 'square'; x.beginPath();
+      if (mode === 'top') { x.moveTo(X - t / 2, y + 4); x.lineTo(X - t / 2, y); x.lineTo(X + t / 2, y); x.lineTo(X + t / 2, y + 4); x.stroke(); x.lineCap = 'butt'; const up = 12; txt(cut(z.n, FT(11, 600), q.lw), X, y - up - 18, FT(11, 600), nc, 'center'); if (z.gone) txt('no answer', X, y - up, FT(9.5), LC.hot, 'center'); else fig(z.kw, X, y - up, 16, col, 'center');
+        hit(z.n, X - q.lw / 2, y - up - 30, q.lw, up + 36, [[LC.sun, 'Making', z.gone ? 'no answer' : kwT(z.kw)]]); continue; }
+      const d = mode === 'right' ? -1 : 1; x.moveTo(X + d * 4, y - t / 2); x.lineTo(X, y - t / 2); x.lineTo(X, y + t / 2); x.lineTo(X + d * 4, y + t / 2); x.stroke(); x.lineCap = 'butt';
+      const tx = d < 0 ? X + 14 : X - 14, al = d < 0 ? 'left' : 'right'; txt(cut(z.n, FT(11, 600), q.lw || 106), tx, y - 3, FT(11, 600), nc, al); if (z.gone) txt('no answer', tx, y + 13, FT(9.5), LC.hot, al); else fig(z.kw, tx, y + 15, 16, col, al);
+      hit(z.n, d < 0 ? X - 6 : X - 130, y - 18, 136, 36, [[LC.sun, 'Making', z.gone ? 'no answer' : kwT(z.kw)]]); }
+    for (const q of L.inv) { const { i, X, Y, k, name } = q, on = k > .02 || !!i.batt; corners(X - 39, Y - 32, X + 39, Y + 32, 12, LC.sun, 1.6, on); const F_ = FT(12.5, 600), n = cut(i.n, F_, q.nw || 160), o = wide(n, F_);
+      if (name === 'right') { txt(n, X + 52, Y - 3, F_, LC.sun); fig(k, X + 52, Y + 19, 20, on ? LC.ink : LC.dim); }
+      else if (name === 'below') { const fw = wide(kwN(k), SR(20)) + wide(kwU(k), FT(8.4)) + 4, X0 = X - (o + 12 + fw) / 2; txt(n, X0, Y + 52, F_, LC.sun); fig(k, X0 + o + 12, Y + 53, 20, on ? LC.ink : LC.dim); }
+      else { txt(n, X - 39, Y - 42, F_, LC.sun); fig(k, X - 27 + o, Y - 41, 20, on ? LC.ink : LC.dim); }
+      hit(i.n, X - 40, Y - 34, 80, 68, [[LC.sun, 'Solar', kwT(i.solar)], [LC.pri, 'Battery', i.batt > 0 ? kwT(i.batt) + ' out' : i.batt < 0 ? kwT(i.batt) + ' in' : 'idle'], [null, i.batt < 0 ? 'Charging' : i.batt > 0 ? 'Giving' : 'Passing through', ''], [null, 'Strings · batteries', i.s.length + ' · ' + i.b.length]]); }
+    for (const q of L.bat) { const { b, X, y, n, d, side } = q; corners(X - 5, y - 19, X + n + 5, y + 19, 7, LC.pri, 1.4, !!d); const o = wide(pc(b.soc), SR(21, 400)), st = d > 0 ? 'charging' : d < 0 ? 'giving' : 'idle';
+      if (side < 0) { const tx = X - 16; txt(pc(b.soc), tx, y + 3, SR(21, 400), LC.ink, 'right'); txt(cut(b.n, FT(10.5, 600), tx - q.end), tx, y + 17, FT(10.5, 600), LC.pri, 'right'); if (!L.plain) { txt(st, tx - o - 8, y - 6, FT(9), LC.ink2, 'right'); if (b.temp != null) txt(f(b.temp, 0) + '°C', tx - o - 8, y + 5, FT(9), LC.dim, 'right'); } }
+      else { const tx = X + n + 16; txt(pc(b.soc), tx, y + 3, SR(21, 400), LC.ink); txt(cut(b.n, FT(10.5, 600), q.end - tx), tx, y + 17, FT(10.5, 600), LC.pri); if (!L.plain) { txt(st, tx + o + 8, y - 6, FT(9), LC.ink2); if (b.temp != null) txt(f(b.temp, 0) + '°C', tx + o + 8, y + 5, FT(9), LC.dim); } }
+      hit(b.n, side < 0 ? X - 110 : X - 6, y - 20, n + 116, 40, [[LC.pri, 'Charge', b.soc == null ? '—' : f(b.soc, 1) + '%'], [null, d > 0 ? 'Charging' : d < 0 ? 'Giving' : 'Idle', b.kw ? kwT(b.kw) : ''], [null, 'Health', pc(b.soh)], [null, 'Temperature', b.temp == null ? '—' : f(b.temp, 1) + '°C'], [null, 'Voltage', b.volt == null ? '—' : f(b.volt, 0) + ' V']]); }
+    for (const q of L.load) { const { l, X, y, side, tx, end, sub, list } = q, on = l.kw > .004 || (l.run && l.on), c = l.gone ? LC.hot : l.late ? LC.sun : l.run ? LC.ok : LC.vio; tab(X, y, c, on || l.gone, side);
+      const nc = l.gone ? LC.hot : on ? (sub ? LC.ink2 : LC.ink) : flat(LC.dim, .85), v = l.gone ? 'no answer' : l.run && !l.known ? (l.on ? 'on' : 'off') : on ? null : l.run ? 'off' : 'idle', vc = l.gone ? LC.hot : l.on ? LC.ok : flat(LC.dim, .85);
+      const big = !sub && l.kw >= 1, F_ = FT(q.fs || (list ? 13 : sub ? 10.5 : 11.5), 600), fc = q.fc ? (l.run ? l.today : l.fc != null ? 'forecast ' + kwT(l.fc) : '') : '';
+      if (q.head) { const o = wide(l.n, F_); txt(l.n, tx - 14, y - 10, F_, nc); if (v) txt(v, tx - 4 + o, y - 10, FT(10), nc); else fig(l.kw, tx - 4 + o, y - 9, 17, LC.ink); }
+      else if (list) { const vw = v ? wide(v, FT(10.5)) : 58; txt(cut(l.n, F_, end - tx - vw - 10), tx, y + 4, F_, nc); if (v) txt(v, end, y + 4, FT(10.5), vc, 'right'); else fig(l.kw, end, y + 5, sub ? 14 : 19, sub ? LC.ink2 : LC.ink, 'right'); }
+      else if (side < 0) { const gap = sub ? 62 : 82; if (v) txt(v, tx, y + 4, FT(10.5), vc, 'right'); else fig(l.kw, tx, y + (big ? 8 : 5), big ? 24 : sub ? 14 : 16, sub ? LC.ink2 : LC.ink, 'right'); txt(cut(l.n, F_, tx - gap - end), tx - gap, y + 4, F_, nc, 'right'); }
+      else { const gap = sub ? 62 : 82, fw = fc ? wide(fc, FT(9.5)) + 14 : 0; if (v) txt(v, tx, y + 4, FT(10.5), vc); else fig(l.kw, tx, y + (big ? 8 : 5), big ? 24 : sub ? 14 : 16, sub ? LC.ink2 : LC.ink); txt(cut(l.n, F_, end - tx - gap - fw), tx + gap, y + 4, F_, nc); if (fc) txt(fc, end, y + 4, FT(9.5), flat(LC.dim, .9), 'right'); }
+      hit(l.n, Math.min(X, end), y - 13, Math.abs(end - X), 26, [[c, 'Using', l.gone ? 'no answer' : v || kwT(l.kw)]].concat((l.subs || []).map(u => [null, u.n, kwT(u.kw)])).concat((l.subs || []).length ? [[null, 'other', kwT(Math.max(0, l.kw - l.subs.reduce((t, u) => t + u.kw, 0)))]] : []).concat(l.fc != null ? [[null, 'Forecast now', kwT(l.fc)]] : []).concat(l.late ? [[LC.sun, 'Its forecast failed', 'last plan']] : []).concat(l.run ? [[LC.ok, 'Run by Nimbus', l.cmd || '—'], [null, 'Today', l.today || '—']] : [])); }
+    for (const q of L.ev) { const { e, X, y, cx, n, side, end } = q; tab(X, y, LC.pri2, !!e.kw, side); corners(cx - 5, y - 19, cx + n + 5, y + 19, 7, LC.pri2, 1.4, !!e.kw); const o = wide(pc(e.soc), SR(19, 400)) + 10, line = e.kw > 0 ? 'charging ' + kwT(e.kw) : e.kw < 0 ? 'giving ' + kwT(e.kw) : 'idle';
+      if (side < 0) { const tx = cx - 16; txt(pc(e.soc), tx, y + 2, SR(19, 400), LC.ink, 'right'); txt(cut(e.n, FT(11.5, 600), tx - o - end), tx - o, y - 2, FT(11.5, 600), LC.pri2, 'right'); txt(line, tx - o, y + 15, FT(10), LC.dim, 'right'); }
+      else { const tx = cx + n + 16; txt(pc(e.soc), tx, y + (phone ? -1 : 2), SR(19, 400), LC.ink); txt(cut(e.n, FT(11.5, 600), end - tx - o), tx + o, y - 2, FT(11.5, 600), LC.pri2); txt(line, phone ? tx : tx + o, y + 15, FT(10), LC.dim); }
+      hit(e.n, side < 0 ? cx - 120 : cx - 6, y - 20, n + 126, 40, [[LC.pri2, 'Charge', pc(e.soc)], [null, e.kw > 0 ? 'Charging' : e.kw < 0 ? 'Supplying' : 'Idle', e.kw ? kwT(e.kw) : '']]); }
+    // where a link meets the core: a solid plug in the link's colour, on the rail
+    const plugAt = (y, c, d, on, t) => { x.fillStyle = on ? c : flat(LC.dim, .4); x.fillRect(SX + (d > 0 ? hw + 5 : -hw - 12), y - t / 2, 7, t); };
+    for (const [y, k, c, d] of L.ports) plugAt(y, c, d, k > 0, 10);
+    for (const [y, k, d, c] of L.ins) plugAt(y, c || LC.sun, d, true, 14);
+    for (const [y, c] of [[CT, GC === LC.dim ? flat(LC.dim, .6) : GC], [CB, LC.vio]]) { x.fillStyle = c; x.fillRect(SX - hw - 12, y - 2.5, 2 * hw + 24, 5); }
+    if (L.figures) L.figures(api);
   }
-  const sr = m.site.strings.map((_, j) => pos['str' + j]).filter(Boolean), ts = Math.max(8.5, 10.5 * z);
-  for (const side of [0, 1]){ const tw = m.site.towers.map((t, j) => ({ p: pos['tow' + j], n: t.title.length + 6 })).filter(t => t.p && (t.p.x > W / 2) === !!side); let dy = 0;
-    for (const t of tw){ const hw = (t.n * CH * ts / 2 + 3) / s, cx = Math.max(hw, Math.min(W - hw, t.p.x)), top = t.p.y - t.p.r - (26 * gap + ts) / s;
-      for (const q of sr) if (Math.abs(q.x - cx) < hw + q.r) dy = Math.max(dy, q.y + q.r + 8 - top);
-      m.invs.forEach((v, k) => { const q = pos['inv' + k]; if (!q) return; const iw = ((v.name.length + (tiny ? 0 : 11)) * CH * ts / 2 + 3) / s, base = q.y - q.r - 26 * gap / s, mine = top + ts / s;
-        if (Math.abs(q.x - cx) < hw + iw && Math.abs(mine - base) < 1.4 * ts / s) dy = Math.max(dy, base + 1.4 * ts / s - mine); }); }
-    if (dy > 0) for (const t of tw) t.p.y += dy; }
-  return { W, H, pos };
+
+  // ---- links: ONE clean curve each, with a few small lights evenly spaced along it that move the way the power goes; a big flow is a solid brighter line
+  const bz = (p, t) => { const m = 1 - t, a = m * m * m, b = 3 * m * m * t, c = 3 * m * t * t, d = t * t * t; return [a * p[0][0] + b * p[1][0] + c * p[2][0] + d * p[3][0], a * p[0][1] + b * p[1][1] + c * p[2][1] + d * p[3][1]]; };
+  const links = L.R.map((q, n) => { const P = Array.from({ length: 41 }, (_, i) => bz(q.p, i / 40)), D = [0]; for (let i = 1; i < P.length; i++) D.push(D[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+    const len = D[40], big = q.kw >= 5, c = q.c1 === LC.pri && q.c0 !== LC.hot ? LC.pri : q.c0 === LC.pri2 && q.c1 !== LC.pri2 ? q.c1 : q.c0, m = Math.max(1, Math.round(len / 34)); return { p: q.p, P, D, len, c, big, kw: q.kw, v: 20 + 5 * Math.round(Math.sqrt(q.kw)), gap: len / m, ph: (n * 13) % 31 }; });
+  const path = (p) => { x.beginPath(); x.moveTo(...p[0]); x.bezierCurveTo(...p[1], ...p[2], ...p[3]); x.stroke(); };
+  const spot = (q, d) => { let i = 1; while (i < 40 && q.D[i] < d) i++; const t = (d - q.D[i - 1]) / Math.max(1e-6, q.D[i] - q.D[i - 1]); return [q.P[i - 1][0] + (q.P[i][0] - q.P[i - 1][0]) * t, q.P[i - 1][1] + (q.P[i][1] - q.P[i - 1][1]) * t]; };
+  function wires(T){ x.lineCap = 'butt'; for (const q of links) if (!q.kw) { x.strokeStyle = flat(LC.dim, .34); x.lineWidth = 1; path(q.p); }
+    for (const q of links) if (q.kw) { x.strokeStyle = q.big ? flat(q.c, .92) : flat(q.c, .6); x.lineWidth = q.big ? 2.4 : 1.2; path(q.p); }
+    for (const q of links) if (q.kw) { x.fillStyle = q.big ? mix(q.c, '#ffffff', .82) : mix(q.c, '#ffffff', .5); const rad = q.big ? 1.6 : 1.5; for (let d = (T * q.v + q.ph) % q.gap; d < q.len - 1; d += q.gap) { if (d < 2) continue; const [X, Y] = spot(q, d); x.beginPath(); x.arc(X, Y, rad, 0, 6.3); x.fill(); } } }
+  // ---- the core: bricks, one exactly where each live link plugs in; lit in the colour of what plugs in there
+  const src = L.ins.filter(q => q[1] > 0).map(q => [q[0], q[1], q[3] || LC.sun]).concat(h.grid > 0 ? [[CT + 8, h.grid, LC.hot]] : []).concat(L.ev.filter(q => q.e.kw < 0).map(q => [q.y, -q.e.kw, LC.pri2])), tot = src.reduce((t, q) => t + q[1], 0), mid = tot ? src.reduce((t, q) => t + q[0] * q[1], 0) / tot : (CT + CB) / 2;
+  const plug = L.ports.filter(q => q[1] > 0).map(q => ({ y: q[0], k: q[1], c: q[2] })).concat(h.grid < 0 ? [{ y: CT + 8, k: -h.grid, c: LC.ok }] : []), pins = [CT + 8]; for (const y of plug.map(q => q.y).concat(src.map(q => q[0])).sort((a, b) => a - b)) if (y - pins[pins.length - 1] > 8 && CB - 8 - y > 8) pins.push(y); pins.push(CB - 8);
+  const rows = [pins[0]]; for (let i = 1; i < pins.length; i++) { const d = pins[i] - pins[i - 1], n = Math.max(1, Math.round(d / 10)); for (let k = 1; k <= n; k++) rows.push(pins[i - 1] + d * k / n); }
+  const heart = rows.map(y => { let hot = 0, own = LC.pri; for (const [p, n, c] of src) { const z = Math.abs(y - p) <= 5 + 2.2 * Math.sqrt(n) ? 1 : 0; if (z > hot) { hot = z; own = c; } } for (const q of plug) { const z = Math.abs(y - q.y) <= 1 + .9 * Math.sqrt(q.k) ? 1 : 0; if (z >= hot && z) { hot = z; own = q.c; } } return { y: px(y - 3), e: Math.abs(y - mid) / Math.max(1, CB - CT), hot, c: own }; });
+  function core(T){ for (const { y, e, hot, c } of heart) { const ph = ((T * .55 - e * 2.2) % 1 + 1) % 1, p = tot ? Math.max(0, 1 - ph * 3.2) : 0; x.fillStyle = hot ? flat(c, .95) : flat(LC.pri, .24 + .34 * p); x.fillRect(SX - hw, y, 2 * hw, 6); }
+    // the rails: the bright line of this picture, the only thing that glows
+    x.save(); x.shadowColor = LC.pri; x.shadowBlur = 9 * s * r; x.fillStyle = LC.pri; for (const d of [-1, 1]) { const X = px(SX + d * (hw + 5) - 1); let y0 = CT; for (const [y, g] of L.ins.filter(q => q[2] === d).map(q => [q[0], 9]).concat(L.ports.filter(q => q[3] === d).map(q => [q[0], 7])).sort((a, b) => a[0] - b[0])) { x.fillRect(X, y0, 2, Math.max(0, y - g - y0)); y0 = Math.max(y0, y + g); } x.fillRect(X, y0, 2, CB - y0); } x.restore(); }
+  function plates(T){ for (const { i, X: IX, Y, k } of L.inv) { const on = k > .02 || !!i.batt, hi = on ? Math.floor((T * 3 + Y) % 11) : -1; for (let j = 0; j < 7; j++) { const q = 22 - Math.abs(j - 3) * 1.6, X = px(IX - 27 + j * 8.2); x.fillStyle = j === hi ? '#f6e6bd' : flat(LC.sun, on ? .62 : .2); x.fillRect(X, px(Y - q), 4.4, Math.round(2 * q)); } } }
+  function cell(X, Y, n, soc, c, T, d){ const N = Math.round(n / 5.2), q = n / N, lit = (soc || 0) / 100 * N, z = d ? Math.floor(((d * T * 7) % (N + 6) + N + 6) % (N + 6)) : -9; for (let k = 0; k < N; k++) { const on = k < Math.round(lit) || (k === 0 && soc > 0); x.fillStyle = on ? (k === z ? mix(c, '#ffffff', .5) : flat(c, .74)) : k === z && d > 0 ? flat(c, .4) : flat(c, .13); x.fillRect(px(X + k * q + 1), Y - 14, Math.max(1.4, Math.floor(q - 2)), 28); } }
+  function draw(T){ x = live; x.clearRect(0, 0, W, H); wires(T); core(T); plates(T); for (const { b, X, y, n, d } of L.bat) cell(X, y, n, b.soc, LC.pri, T, d); for (const { e, y, cx, n } of L.ev) cell(cx, y, n, e.soc, LC.pri2, T, Math.sign(e.kw)); x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.drawImage(still, 0, 0); x.restore(); }
+  const still_ = () => { x = fixed; x.clearRect(0, 0, W, H); L.hits.length = 0; standing(); }; still_(); draw(REDUCE ? 0 : performance.now() / 1000);
+  if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => { if (cv.isConnected) { still_(); if (REDUCE) draw(0); } });
+  ov.innerHTML = L.hits.map((q, i) => '<button type="button" class="hit sq" data-n="' + i + '" aria-label="' + esc(q.n) + '" style="left:' + (q.X * s).toFixed(1) + 'px;top:' + (q.Y * s).toFixed(1) + 'px;width:' + (q.a * s).toFixed(1) + 'px;height:' + (q.b * s).toFixed(1) + 'px"></button>').join('');
+  ov.querySelectorAll('.hit').forEach(b => { const show = () => { const q = L.hits[+b.dataset.n]; if (!q) return; tip.innerHTML = '<b>' + esc(q.n) + '</b>' + tipRows(q.rows); placeTip(tip, box, Math.min(W - 40, q.X + Math.min(q.a, 150)) * s, (q.Y + q.b / 2) * s); }, hide = () => { tip.hidden = true; }; b.addEventListener('pointerenter', show); b.addEventListener('focus', show); b.addEventListener('click', show); b.addEventListener('pointerleave', hide); b.addEventListener('blur', hide); });
+  return { s, w, h: hh, frame: draw };
 }
+
 /* =================== POWER FLOW =================== */
+// The core in the middle: the grid comes down into its top, each inverter plugs into its side with its strings above and its batteries on the outer side,
+// circuits and cars leave the lower part, and the house stands at its foot. Inverters take the two sides in turn, circuits whichever side is shorter.
+function powerPlan(h, cw, room){
+  const phone = cw < 600, L = newLayout(h, phone); L.plain = true; const link = L.link, out = (i) => i.solar + Math.max(0, i.batt), flow = (l) => l.run && l.on && !l.known ? .4 : l.kw, chgc = (i) => h.grid > .05 && i.solar < -i.batt / 2 ? LC.hot : LC.sun, fromCore = h.grid > .05 ? LC.hot : LC.sun;
+  const GC = h.grid == null || !h.grid ? LC.dim : h.grid < 0 ? LC.ok : LC.hot, gl = h.grid == null ? 'NO METER' : h.grid < 0 ? 'SELLING' + (h.bonus && !phone ? ' · P2P ' + h.bonus : '') : h.grid > 0 ? 'BUYING' : 'IDLE', plan = isNaN(h.plan) ? '' : ' · plan ' + kwT(h.plan);
+  const strings = (i, X, by, pitch, lo, hi, Y) => { const n = i.s.length; let c = X; c = Math.max(lo + (n - 1) / 2 * pitch, Math.min(hi - (n - 1) / 2 * pitch, c));
+    i.s.forEach((z, k) => { const sx = c + (k - (n - 1) / 2) * pitch; link(swv(sx, X, by, Y - 37), O_, O_, z.kw, LC.sun, LC.sun); L.str.push({ z, X: sx, y: by, mode: 'top', lw: pitch - 10 }); }); };
+  if (phone) {
+    const W = L.W = Math.max(350, Math.min(520, cw)), SX = L.SX = 32; L.hw = 13; L.CT = 92; let y = 96; const IX = 150, BG = 44;
+    for (const i of h.inv) { const n = i.s.length, pitch = n ? Math.min(104, (W - 86) / n) : 0, by = y + 54, Y = n ? by + (n > 2 ? 112 : 98) : y + 62, net = Math.max(0, out(i) - Math.max(0, -i.batt)), short = i.batt < 0 && i.solar < -i.batt;
+      if (n) strings(i, IX, by, pitch, 78 + (pitch - 10) / 2, W - 6 - (pitch - 10) / 2, Y);
+      link(short ? ln(SX + 26, IX - 44, Y) : ln(IX - 44, SX + 26, Y), V_, V_, short ? -i.batt - i.solar : net, short ? LC.pri2 : i.batt > i.solar ? LC.pri : LC.sun, short ? fromCore : LC.pri2); L.ins.push([Y, short ? 0 : net, 1, short ? fromCore : i.batt > i.solar ? LC.pri : LC.sun]);
+      i.b.forEach((b, k) => { const yb = Y + 64 + k * BG, e = Math.abs(i.batt) / i.b.length, P = dn(IX - 24, IX - 6, Y + 34, yb); link(i.batt > 0 ? rev(P) : P, i.batt > 0 ? V_ : O_, i.batt > 0 ? O_ : V_, e, i.batt > 0 ? LC.pri : chgc(i), LC.pri); L.bat.push({ b: Object.assign({ kw: e }, b), X: IX + 2, y: yb, n: 76, d: -Math.sign(i.batt), side: 1, end: W - 6 }); });
+      L.inv.push({ i, X: IX, Y, k: out(i), name: 'right', nw: W - IX - 58 }); y = Y + (i.b.length ? 64 + i.b.length * BG - 12 : 46) + 12; }
+    y += 10; for (const l of h.loads) { const Y = y + 16, k = flow(l), c = l.run ? LC.ok : LC.vio; link(ln(SX + 34, 92, Y), V_, V_, k, LC.pri2, c); L.ports.push([Y, k, c, 1]); L.load.push({ l, X: 92, y: Y, side: 1, tx: 110, end: W - 10, list: true });
+      l.subs.forEach((u, q) => { const sy = Y + 30 + q * 28; link(dn(102, 122, Y + 7, sy), O_, V_, u.kw, LC.vio, LC.vio); L.load.push({ l: u, X: 122, y: sy, side: 1, tx: 140, end: W - 10, sub: true, list: true }); }); y = Y + 18 + l.subs.length * 28; }
+    for (const e of h.evs) { const Y = y + 26, P = ln(SX + 34, 92, Y); link(e.kw < 0 ? rev(P) : P, V_, V_, Math.abs(e.kw), LC.pri2, LC.pri2); L.ports.push([Y, Math.abs(e.kw), LC.pri2, 1]); L.ev.push({ e, X: 92, y: Y, cx: 114, n: 84, side: 1, end: W - 6 }); y = Y + 26; }
+    L.CB = y + 14; L.H = L.CB + 16;
+    L.figures = ({ txt, fig, hit }) => { if (h.grid != null) fig(Math.abs(h.grid), 62, 32, 22, GC); txt('GRID · ' + gl, 62, 49, FT(10.5, 600), GC); fig(h.house || 0, W - 10, 34, 30, '#ffffff', 'right'); txt('house' + plan, W - 10, 50, FT(10), LC.ink2, 'right');
+      if (h.buy) { txt('buy', 62, 76, FT(9.5), LC.dim); txt(h.buy, 88, 76, FT(10.5, 600), LC.hot); } if (h.sell) { txt('sell', 150, 76, FT(9.5), LC.dim); txt(h.sell, 182, 76, FT(10.5, 600), LC.ok); } if (h.bonus && h.grid < 0) { txt('P2P', 238, 76, FT(9.5), LC.dim); txt(h.bonus, 264, 76, FT(10.5, 600), LC.ok); }
+      hit('Grid', SX - 24, 4, 170, 84, [[GC, h.grid < 0 ? 'Selling' : h.grid > 0 ? 'Buying' : 'Idle', h.grid ? kwT(h.grid) : '']].concat(h.buy ? [[LC.hot, 'Buy', h.buy]] : []).concat(h.sell ? [[LC.ok, 'Sell', h.sell]] : [])); };
+  } else {
+    const W = L.W = 960, SX = L.SX = 480, EX = 118, BG = 46; L.hw = 21; L.maxScale = 1;
+    // the same drawing takes the height it is given: first a longer fall from the strings, then air between the parts, then roomier circuits
+    const lay = (A) => { for (const k of ['R', 'inv', 'bat', 'str', 'load', 'ev', 'ports', 'ins']) L[k].length = 0; L.CT = 168 + A.top; const IXs = [SX - 152, SX + 152], col = [0, 0], first = [true, true];
+      h.inv.forEach((i, q) => { const d = q % 2 ? 1 : -1, c = q % 2, X = IXs[c], n = i.s.length, top = col[c], by = top + (first[c] ? 146 + A.top : 84), Y = n ? by + 112 + A.run : top + (first[c] ? 250 + A.top : 64), net = Math.max(0, out(i) - Math.max(0, -i.batt)), short = i.batt < 0 && i.solar < -i.batt;
+        if (n) { const pitch = Math.min(88, 250 / n); strings(i, X, by, pitch, d < 0 ? 44 + pitch / 2 : SX + 44 + pitch / 2, d < 0 ? SX - 44 - pitch / 2 : W - 44 - pitch / 2, Y); }
+        const P = ln(X - d * 44, SX + d * 34, Y); link(short ? rev(P) : P, V_, V_, short ? -i.batt - i.solar : net, short ? LC.pri2 : i.batt > i.solar ? LC.pri : LC.sun, short ? fromCore : LC.pri2); L.ins.push([Y, short ? 0 : net, d, short ? fromCore : i.batt > i.solar ? LC.pri : LC.sun]);
+        const m = i.b.length, y0 = Y - Math.min((m - 1) / 2, .5) * BG; i.b.forEach((b, k) => { const yb = y0 + k * BG, e = Math.abs(i.batt) / m, bx = d < 0 ? X - 195 : X + 111, P = sw(X + d * 44, d < 0 ? bx + 84 + 9 : bx - 9, Y, yb); link(i.batt > 0 ? rev(P) : P, V_, V_, e, i.batt > 0 ? LC.pri : chgc(i), LC.pri); L.bat.push({ b: Object.assign({ kw: e }, b), X: bx, y: yb, n: 84, d: -Math.sign(i.batt), side: d, end: d < 0 ? 22 : W - 22 }); });
+        L.inv.push({ i, X, Y, k: out(i), name: 'below', nw: i.b.length > 2 ? 84 : 165 }); col[c] = Math.max(Y + 66, m ? y0 + (m - 1) * BG + 30 : 0); first[c] = false; });
+      // the circuits and the cars: each goes to the side that has less on it so far
+      const rowY = [0, 1].map(c => first[c] ? (h.inv.length ? L.inv[0].Y - 24 : 230) : col[c] + 30 + A.gap), y00 = Math.min(...rowY);
+      const put = (hh) => { const c = rowY[0] <= rowY[1] ? 0 : 1, y = rowY[c]; rowY[c] += hh; return [c ? 1 : -1, y]; };
+      for (const l of h.loads) { const live = flow(l) > .004 || l.gone, sg = 24 * Math.min(A.rk, 1.15), hh = (l.subs.length ? 34 : live ? 30 : 23) * A.rk + l.subs.length * sg, [d, y] = put(hh), Y = y + (l.subs.length ? 15 * A.rk : hh / 2), k = flow(l), c = l.run ? LC.ok : LC.vio, X = SX + d * EX;
+        link(ln(SX + d * 42, X, Y), V_, V_, k, LC.pri2, c); L.ports.push([Y, k, c, d]); L.load.push({ l, X, y: Y, side: d, tx: X + d * 24, end: d < 0 ? 22 : W - 22 });
+        l.subs.forEach((u, q) => { const sy = Y + 4 + (q + 1) * sg; link(dn(X + d * 10, X + d * 30, Y + 7, sy), O_, V_, u.kw, LC.vio, LC.vio); L.load.push({ l: u, X: X + d * 30, y: sy, side: d, tx: X + d * 50, end: d < 0 ? 22 : W - 22, sub: true }); }); }
+      for (const e of h.evs) { const [d, y] = put(52 * A.rk), Y = y + 26 * A.rk, X = SX + d * EX, P = ln(SX + d * 42, X, Y); link(e.kw < 0 ? rev(P) : P, V_, V_, Math.abs(e.kw), LC.pri2, LC.pri2); L.ports.push([Y, Math.abs(e.kw), LC.pri2, d]); L.ev.push({ e, X, y: Y, cx: d < 0 ? X - 26 - 84 : X + 26, n: 84, side: d, end: d < 0 ? 22 : W - 22 }); }
+      L.CB = Math.max(rowY[0], rowY[1], col[0], col[1]) + 16; L.H = L.CB + 104; return [Math.max(...rowY) - y00, Math.ceil(h.inv.length / 2)]; };
+    const A = { top: 0, run: 0, gap: 0, rk: 1 }, [rowsH, tiers] = lay(A), want = room ? room / Math.min(1, cw / W) : 0; let ex = want - L.H;
+    if (ex > 8) { A.top = Math.min(46, ex * .22); A.run = Math.min(64, ex * .3 / Math.max(1, tiers)); A.gap = Math.min(30, ex * .16); ex -= A.top + A.run * tiers + A.gap; A.rk = Math.min(1.34, 1 + Math.max(0, ex) * .8 / Math.max(60, rowsH)); ex -= (A.rk - 1) * rowsH; if (ex > 0) { const t = Math.min(30, ex * .3); A.top += t; A.run += Math.min(40, ex * .4 / Math.max(1, tiers)); } lay(A); }
+    L.figures = ({ txt, fig, hit }) => { if (h.grid != null) fig(Math.abs(h.grid), SX + 30, 46, 26, GC); txt('GRID · ' + gl, SX + 30, 65, FT(11, 600), GC);
+      if (h.buy) { txt('BUY NOW', 26, 30, FT(9.5, 600), LC.dim); txt(h.buy, 26, 58, SR(22), LC.hot); } if (h.sell) { txt('SELL NOW', W - 26, 30, FT(9.5, 600), LC.dim, 'right'); txt(h.sell, W - 26, 58, SR(22), LC.ok, 'right'); }
+      fig(h.house || 0, SX, L.CB + 60, 48, '#ffffff', 'center'); txt('HOUSE NOW' + plan, SX, L.CB + 83, FT(11, 600), LC.ink2, 'center');
+      hit('Grid', SX - 24, 4, 200, 84, [[GC, h.grid < 0 ? 'Selling' : h.grid > 0 ? 'Buying' : 'Idle', h.grid ? kwT(h.grid) : '']].concat(h.buy ? [[LC.hot, 'Buy', h.buy]] : []).concat(h.sell ? [[LC.ok, 'Sell', h.sell]] : [])); };
+  }
+  if (h.grid != null) { const P = vt(L.SX, L.CT - 4, -6); link(h.grid < 0 ? P : rev(P), O_, O_, Math.abs(h.grid), GC, GC); }
+  return L;
+}
 function powerFlow(){
   const root = $('power-flow'); dropStages('power-flow');
   if (!S['sensor.nimbus_solver_config']) { root.innerHTML = '<article class="p c12"><div class="pb">Nimbus is not set up yet.</div></article>'; return; }
-  const m = FL._model(), lay = pullCircuits(FL._layout(m), .66), W = lay.W; let { pos, H } = lay;
+  const TC = document.createElement('nimbus-topology-card'); TC.setConfig({}); TC.hass = hass; const home = topologyHome(TC), m = home.m;
   const ts = m.p0 ? new Date(m.p0.time) : new Date(NOW);
   const fcSolar = m.p0 ? parseFloat(m.p0.solar_kw) || 0 : 0, pct = fcSolar > 0.5 ? Math.round(m.solarTotal / fcSolar * 100) : null;
   const sb = m.site.switchboard, tiles = [['Solar made', sb.switchboard_solar_energy_daily_sensor, LC.sun], ['House used', sb.switchboard_house_load_energy_daily_sensor, LC.ink], ['Imported', sb.switchboard_import_energy_daily_sensor, LC.hot], ['Exported', sb.switchboard_export_energy_daily_sensor, LC.ok], ['Battery in', sb.switchboard_battery_charge_daily_sensor, LC.pri], ['Battery out', sb.switchboard_battery_discharge_daily_sensor, LC.pri]].filter(([, id]) => id && !isNaN(FL._num(id)));
   const tb = forecastTable(FL._plan() || [], true);
   root.innerHTML =
   '<article class="p c7 pfl"><div class="ph"><h2><span>01</span>Now ' + hm(ts) + '</h2><div class="chips">' + (pct != null ? '<span class="chip" style="--c:' + (pct < 80 ? 'var(--hot)' : 'var(--sun)') + '">' + (pct >= 95 && pct <= 110 ? 'solar on forecast (' + pct + '%)' : 'solar ' + pct + '% of forecast') + '</span>' : '') +
-    '<span class="chip" style="--c:' + (!m.p0 ? 'var(--dim)' : m.offPlan ? 'var(--hot)' : 'var(--ok)') + '">' + (!m.p0 ? 'waiting for the plan' : m.offPlan ? 'off plan' : 'on plan') + '</span></div></div>' +
-    '<div class="pb"><div class="pfw" id="pfStage" role="img" aria-label="Live power flow"><div class="ov" id="pfOv"></div><div class="ltip" id="pfTip" hidden></div></div>' +
-    '<div class="pfoot"><span>' + FL._nextChange(m.plan || []).replace(/<b>/g, '<b style="color:var(--ink);font-weight:500">') + '</span><span>' + (m.p0 && m.p0.import_price_source ? 'Prices: ' + (m.p0.import_price_source === 'primary' ? 'your price provider' : esc(m.p0.import_price_source)) : '') + '</span></div></div></article>' +
+    '<span class="chip"' + (m.p0 ? ' title="Battery: planned ' + f(parseFloat(m.p0.battery_kw) || 0) + ' kW, now ' + f(m.totalBatt) + ' kW (+ is giving)"' : '') + ' style="--c:' + (!m.p0 ? 'var(--dim)' : m.offPlan ? 'var(--hot)' : 'var(--ok)') + '">' + (!m.p0 ? 'waiting for the plan' : m.offPlan ? 'off plan · planned ' + ((v) => Math.abs(v) < .05 ? 'battery idle' : (v > 0 ? 'giving ' : 'charging ') + kwT(Math.abs(v)))(parseFloat(m.p0.battery_kw) || 0) : 'on plan') + '</span></div></div>' +
+    '<div class="pb"><div class="stagebox" id="pfStage" role="img" aria-label="Power now: the grid and the inverters into the switchboard, and out to the circuits and the cars"></div>' +
+    '<div class="pfoot"><ol class="nx" aria-label="What the plan does next">' + planSteps(m.plan, innerWidth < 700 ? 4 : 3).map((q, k) => '<li style="--c:' + q.c + '"' + (k ? '' : ' class="now"') + '><b>' + (k ? hm(q.at) : 'now') + '</b> ' + q.w + '</li>').join('') + '</ol><span>' + (m.p0 && m.p0.import_price_source ? 'Prices: ' + (m.p0.import_price_source === 'primary' ? 'your price provider' : esc(m.p0.import_price_source)) : '') + '</span></div></div></article>' +
   '<div class="c5 pfr"><article class="p grow"><div class="ph"><h2><span>02</span>Forecast intervals</h2><i>now until midnight · ' + tb.n + ' periods</i></div><div class="pb">' + tb.html +
     '<div class="solve"><button class="btn" data-solve>Solve now</button></div></div></article>' +
   (tiles.length ? '<article class="p"><div class="ph"><h2><span>03</span>Today</h2><i>switchboard daily totals</i></div><div class="pb"><div class="fields">' + tiles.map(([k, id, c]) => '<div><span>' + k + '</span><b style="color:' + c + '">' + FL._num(id).toFixed(1) + '<small>' + esc(A(id).unit_of_measurement || 'kWh') + '</small></b></div>').join('') + '</div></div></article>' : '') + '</div>';
@@ -664,148 +762,12 @@ function powerFlow(){
         const last = tbody.lastElementChild; if (last && last.classList.contains('x') && !last.classList.contains('tot') && false) last.remove(); }
       const rows = tbody.querySelectorAll('tr:not(.tot)').length; if (sub) sub.textContent = (extra().length ? 'now onward' : 'now until midnight') + ' · ' + rows + ' periods'; } };
   if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => requestAnimationFrame(fitTable));
-  const host = $('pfStage'), ov = $('pfOv'), tip = $('pfTip');
-  let w = host.clientWidth, s = w / W, h; const room = () => { ({ pos, H } = roomForNames(lay, m, s)); h = Math.round(H * s); host.style.height = h + 'px'; }; room();
-  { const L_ = root.querySelector('.pfl'); L_.style.alignSelf = 'start'; const over = innerWidth > 1000 ? L_.getBoundingClientRect().bottom + scrollY + (parseFloat(getComputedStyle(document.body).paddingBottom) || 0) + 2 - innerHeight : 0, k = (h - over) / h;
-    if (over > 0 && s * k >= .55) { w = Math.floor(w * k); s = w / W; room(); host.style.width = w + 'px'; host.style.margin = '0 auto'; } L_.style.alignSelf = ''; }
-  const nameOf = (id) => id === 'grid' ? 'Grid' : id === 'house' ? 'House' : /^inv/.test(id) ? (m.invs[+id.slice(3)] || {}).name : /^tow/.test(id) ? (m.site.towers[+id.slice(3)] || {}).title : /^str/.test(id) ? (m.site.strings[+id.slice(3)] || {}).label : /^ev/.test(id) ? (m.evs[+id.slice(2)] || {}).name : /^cir/.test(id) ? (m.circuits[+id.slice(3)] || {}).name : id;
-  // Control Panel colours: solar gold, battery cyan, import red, export green, house white
-  const flowCol = (fl) => fl.to === 'grid' ? LC.ok : ({ solar: LC.sun, battery: LC.pri, grid: LC.hot, ev: LC.pri2, house: LC.ink2 })[fl.colour] || LC.ink2;
-  const flowsOf = (id) => m.flows.filter(fl => fl.from === id || fl.to === id).map(fl => [flowCol(fl), fl.from === id ? '→ ' + nameOf(fl.to) : '← ' + nameOf(fl.from), kwT(fl.kw)]);
-  const N = [];
-  m.invs.forEach((inv, k) => { const p = pos['inv' + k]; if (!p) return; const ac = inv.solar + inv.batt, live = Math.abs(ac) > 0.05;
-    const tw = m.site.towers.filter(t => t.source === inv.id).length, sn = m.site.strings.filter(z => z.source === inv.id).length;
-    N.push({ id: 'inv' + k, ...p, col: m.offPlan ? LC.hot : (inv.batt > 0.05 && inv.batt >= inv.solar ? LC.pri : LC.sun), main: true, live, name: inv.name, sub: 'solar ' + f(inv.solar) + ' · battery ' + f(Math.abs(inv.batt)) + (inv.batt > 0.05 ? ' out' : inv.batt < -0.05 ? ' in' : ''),
-      val: live ? kwN(ac) : '0', unit: live ? kwU(ac) : 'kW',
-      tip: [[null, 'AC side', live ? kwT(ac) : '0'], [LC.sun, 'Solar', kwT(inv.solar)], [LC.pri, 'Battery', inv.batt > 0.05 ? kwT(inv.batt) + ' out' : inv.batt < -0.05 ? kwT(inv.batt) + ' in' : 'idle'], [null, 'Towers · strings', tw + ' · ' + sn]].concat(m.offPlan ? [[LC.hot, 'Plan', 'off plan']] : []) }); });
-  { const p = pos.grid, g = m.grid; N.push({ id: 'grid', ...p, col: g < -0.05 ? LC.ok : g > 0.05 ? LC.hot : LC.dim, main: true, live: Math.abs(g) > 0.05, name: 'Grid', sub: '', val: Math.abs(g) > 0.05 ? kwN(g) : '0', unit: Math.abs(g) > 0.05 ? kwU(g) : 'kW',
-    tip: [[null, g < -0.05 ? 'Exporting' : g > 0.05 ? 'Importing' : 'Grid', Math.abs(g) > 0.05 ? kwT(g) : 'idle']].concat(m.p0 ? [[LC.hot, 'Buy', f((parseFloat(m.p0.import_price) || 0) * 100) + CENT], [LC.sun, 'Sell', f((parseFloat(m.p0.export_price) || 0) * 100) + CENT]].concat((parseFloat(m.p0.bonus_price) || 0) > 0.01 ? [[LC.vio, 'P2P bonus', f(m.p0.bonus_price * 100) + CENT]] : []) : []) }); }
-  { const p = pos.house; N.push({ id: 'house', ...p, col: LC.ink, main: true, live: true, name: 'House', sub: '', val: m.house > 0.05 ? kwN(m.house) : '0', unit: m.house > 0.05 ? kwU(m.house) : 'kW',
-    tip: [[null, 'Using', kwT(m.house)]].concat(m.p0 ? [[null, 'Plan load this period', f(m.p0.load_kw) + ' kW']] : []).concat(m.circuits.length ? [[null, 'Circuits shown', String(m.circuits.length)]] : []) }); }
-  m.site.towers.forEach((t, j) => { const p = pos['tow' + j]; if (!p) return; const soc = FL._num(t.soc), soh = FL._num(t.soh), temp = FL._num(t.temp);
-    N.push({ id: 'tow' + j, ...p, col: LC.pri, gauge: isNaN(soc) ? null : soc, live: m.flows.some(z => z.from === 'tow' + j || z.to === 'tow' + j), name: t.title.replace(/^.*·\s*/, ''), sub: [isNaN(soh) ? null : 'health ' + Math.round(soh) + '%', isNaN(temp) ? null : Math.round(temp) + '°C'].filter(Boolean).join(' · '),
-      val: isNaN(soc) ? '—' : String(Math.round(soc)), unit: '%', tip: [[LC.pri, 'Charge', isNaN(soc) ? '—' : f(soc, 1) + '%'], [null, 'Health', isNaN(soh) ? '—' : Math.round(soh) + '%'], [null, 'Temperature', isNaN(temp) ? '—' : f(temp, 1) + '°C']] }); });
-  // every solar string, always (household, 29 Nov): dim at 0 kW, lit with its cloud while it makes power
-  m.site.strings.forEach((z, j) => { const p = pos['str' + j], kw0 = FL._kw(z.entity), kw = isNaN(kw0) ? 0 : Math.max(0, kw0); if (!p) return; const on = kw > 0.05;
-    const inv = m.invs.find(v => v.id === z.source);
-    N.push({ id: 'str' + j, ...p, col: LC.sun, live: on, name: z.label, below: true, sub: '', val: on ? kwN(kw) : '0', unit: on ? kwU(kw) : 'kW', tip: [[LC.sun, 'Making', on ? kwT(kw) : 'nothing now']].concat(inv ? [[null, 'Into', inv.name]] : []) }); });
-  m.evs.forEach((e, k) => { const p = pos['ev' + k]; if (!p) return;
-    N.push({ id: 'ev' + k, under: true, ...p, col: LC.pri2, gauge: isNaN(e.socPct) ? null : e.socPct, live: Math.abs(e.charge) > 0.05, name: e.name, sub: e.charge > 0.05 ? 'charging ' + kwT(e.charge) : e.charge < -0.05 ? 'supplying ' + kwT(e.charge) : 'idle',
-      val: isNaN(e.socPct) ? '—' : String(Math.round(e.socPct)), unit: '%', tip: [[LC.pri2, 'Charge', isNaN(e.socPct) ? '—' : Math.round(e.socPct) + '%'], [null, e.charge > 0.05 ? 'Charging' : e.charge < -0.05 ? 'Supplying' : 'Idle', Math.abs(e.charge) > 0.05 ? kwT(e.charge) : '']] }); });
-  m.circuits.forEach((c, i) => { const p = pos['cir' + i]; if (!p) return; const r = 12 + Math.sqrt(c.kw) * 9;
-    const lines = circuitLines(c);
-    N.push({ id: 'cir' + i, x: p.x, y: p.y, r, col: LC.dim, small: true, live: c.kw > 0.05, name: c.name, sub: lines.join('\n'), val: kwN(c.kw), unit: kwU(c.kw),
-      tip: [[LC.ink2, 'Using', kwT(c.kw)]].concat((c.subs || []).map(d => [null, d.name, kwT(d.kw)])).concat(c.subs ? [[null, 'other', kwT(c.other)]] : []) }); });
-  // flows: a thin line, and small lights moving along it at a pace set by the kW
-  const F = [];
-  const addFlow = (g, kw, col, circ) => { const A = [g.x1 * s, g.y1 * s], B = [g.x2 * s, g.y2 * s], L = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1;
-    F.push({ A, B, L, kw, col, circ, wd: circ ? 1 : Math.min(3.2, 1 + Math.sqrt(kw) * .55), n: Math.max(2, Math.round(L / (circ ? 46 : 30))), v: (circ ? 22 : 28 + 14 * Math.sqrt(kw)) * Math.max(.6, s) }); };
-  for (const fl of m.flows) if (pos[fl.from] && pos[fl.to]) addFlow(FL._seg(pos[fl.from], pos[fl.to]), fl.kw, flowCol(fl), false);
-  // the wiring that is idle right now: faint grey threads, so the whole layout reads even at night
-  const IDLE = [], has = (a, b) => m.flows.some(f => (f.from === a && f.to === b) || (f.from === b && f.to === a));
-  const wire = (a, b) => { if (pos[a] && pos[b] && !has(a, b)) { const g = FL._seg(pos[a], pos[b]); IDLE.push([[g.x1 * s, g.y1 * s], [g.x2 * s, g.y2 * s]]); } };
-  m.site.strings.forEach((z, j) => { const k = m.invs.findIndex(v => v.id === z.source); if (k >= 0) wire('str' + j, 'inv' + k); });
-  m.site.towers.forEach((t, j) => { const k = m.invs.findIndex(v => v.id === t.source); if (k >= 0) wire('tow' + j, 'inv' + k); });
-  m.invs.forEach((_, k) => { wire('inv' + k, 'house'); wire('inv' + k, 'grid'); });
-  wire('grid', 'house'); m.evs.forEach((_, k) => wire('house', 'ev' + k));
-  m.circuits.forEach((c, i) => { const p = pos['cir' + i]; if (p && c.kw > 0.01) addFlow(FL._seg(pos.house, { x: p.x, y: p.y, r: 12 + Math.sqrt(c.kw) * 9 }), c.kw, LC.ink2, true); });
-  // ---- drawn as the Workflow Matrix card's panel 05: thin rings with a glowing level arc, the number inside, name and state above in its colour;
-  //      thin curved flow lines with small lights moving along them; buy / sell dials in the top corners ----
-  const cv = document.createElement('canvas'); cv.className = 'pfc'; host.insertBefore(cv, host.firstChild);
-  const r_ = Math.min(devicePixelRatio || 1, 2); cv.width = Math.round(w * r_); cv.height = Math.round(h * r_);
-  const x = cv.getContext('2d'); x.setTransform(r_, 0, 0, r_, 0, 0);
-  const FT = (px, wt) => (wt || 400) + ' ' + px.toFixed(1) + 'px "JetBrains Mono", ui-monospace, monospace';
-  const dot = (X, Y, r, col, a) => { const g = x.createRadialGradient(X, Y, 0, X, Y, r); g.addColorStop(0, rgba(col, a)); g.addColorStop(.4, rgba(col, a * .45)); g.addColorStop(1, rgba(col, 0)); x.fillStyle = g; x.beginPath(); x.arc(X, Y, r, 0, 6.2832); x.fill(); };
-  const kwOf = (n) => Math.abs(parseFloat(n.val) || 0) * (n.unit === 'W' ? .001 : 1);
-  const BIG = Math.max(5, ...N.filter(n => n.main).map(kwOf)), CMAX = Math.max(.5, ...m.circuits.map(c => c.kw));
-  const frac = (n) => n.gauge != null ? n.gauge / 100 : n.small ? kwOf(n) / CMAX : kwOf(n) / BIG;
-  const tiny = s < .6, cxS = w / 2, cyS = h / 2;
-  const state = (n) => n.id === 'grid' ? (m.p0 ? '' : m.grid < -0.05 ? ' · SELLING' : m.grid > 0.05 ? ' · BUYING' : '') : /^inv/.test(n.id) ? (() => { const v = m.invs[+n.id.slice(3)] || {}; return v.batt > 0.05 && v.batt >= v.solar ? ' · BATTERY' : v.batt < -0.05 ? ' · CHARGING' : v.solar > 0.05 ? ' · SOLAR' : ''; })() : /^tow/.test(n.id) ? (n.tip && n.live ? ' · ' + (m.flows.some(z => z.from === n.id) ? 'OUT' : 'IN') : '') : '';
-  const label = (n) => (tiny ? n.name.replace(/^battery\s+/i, '').replace(/\s*\(.*\)$/, '') : n.name).toUpperCase() + (tiny ? '' : state(n));
-  // each link is a loose web of straight threads: they leave and arrive at different points, so they cross rather than pinch, with a few cross-threads
-  let wsd = 53; const wr = () => { wsd = (wsd * 16807) % 2147483647; return (wsd - 1) / 2147483646; };
-  for (const fl of F) { const dx = (fl.B[0] - fl.A[0]) / fl.L, dy = (fl.B[1] - fl.A[1]) / fl.L, nx = -dy, ny = dx;
-    const k = fl.circ ? 2 : Math.max(3, Math.min(9, Math.round(2 + Math.sqrt(fl.kw) * 2))), sp = (fl.circ ? 3 : 5 + Math.sqrt(fl.kw) * 3) * Math.max(.7, s);
-    fl.S = []; for (let j = 0; j < k; j++) { const oa = (wr() - .5) * 2 * sp, ob = (wr() - .5) * 2 * sp; fl.S.push([[fl.A[0] + nx * oa, fl.A[1] + ny * oa], [fl.B[0] + nx * ob, fl.B[1] + ny * ob]]); }
-    fl.X = []; if (!fl.circ) for (let j = 0; j < Math.round(k * .8); j++) { const p = fl.S[Math.floor(wr() * k)], q = fl.S[Math.floor(wr() * k)]; if (p === q) continue; const t1 = .2 + wr() * .6, t2 = Math.max(.1, Math.min(.9, t1 + (wr() - .5) * .25));
-      fl.X.push([[p[0][0] + (p[1][0] - p[0][0]) * t1, p[0][1] + (p[1][1] - p[0][1]) * t1], [q[0][0] + (q[1][0] - q[0][0]) * t2, q[0][1] + (q[1][1] - q[0][1]) * t2]]); } }
-
-  // floating particles around every active ring (household sketch, 29 Nov): a loose cloud just outside the ring, in its colour, more for more kW
-  let fsd = 31; const frnd = () => { fsd = (fsd * 16807) % 2147483647; return (fsd - 1) / 2147483646; };
-  const FLT = [];
-  for (const n of N) { if (!n.live) continue; const kw = kwOf(n), R = n.r * s, coarse = Math.round(n.small ? Math.min(16, 4 + kw * 12) : Math.min(90, 14 + kw * 7)), fine = Math.round(n.small ? Math.min(24, 5 + kw * 16) : Math.min(180, 24 + kw * 14)), cnt = coarse + fine, dir = frnd() < .5 ? 1 : -1;
-    for (let k = 0; k < cnt; k++) { const out = Math.pow(frnd(), 1.6), sm = k >= coarse;
-      FLT.push({ X: n.x * s, Y: n.y * s, col: n.col, a: frnd() * 6.2832, w: dir * (.08 + frnd() * .18), r: R + (3 + out * (n.small ? 5 : 10)) * Math.max(.7, s), bob: (1 + frnd() * 2.5) * Math.max(.7, s), f: .6 + frnd() * 1.4, ph: frnd() * 6.2832, sz: (sm ? .45 + frnd() * .6 : 1.2 + frnd() * 1.8) * Math.max(.8, s), al: (sm ? .55 : .45) + (1 - out) * .45 }); } }
-  function floaters(ts){ x.globalCompositeOperation = 'lighter';
-    for (const p of FLT) { const t = REDUCE ? 0 : ts, a = p.a + t * p.w, r = p.r + Math.sin(t * p.f + p.ph) * p.bob, tw = .7 + .3 * Math.sin(t * 2.3 + p.ph * 3);
-      dot(p.X + Math.cos(a) * r, p.Y + Math.sin(a) * r, p.sz * 2.2, p.col, p.al * tw); }
-    x.globalCompositeOperation = 'source-over'; }
-  const crowded = m.site.strings.some((z, j) => { const q = pos['str' + j]; return q && Math.abs(q.x * s - w / 2) < q.r * s + 40; });
-  const p0 = m.p0, PXMAX = Math.max(10, Math.ceil(Math.max(...(m.plan || []).map(r => Math.max(parseFloat(r.import_price) || 0, parseFloat(r.export_price) || 0))) * 100 / 10) * 10);
-  function dial(X, Y, r, v, lab, col){ const a0 = Math.PI, fr = Math.max(0, Math.min(1, v / PXMAX));
-    x.lineCap = 'round'; x.lineWidth = 4; x.strokeStyle = LC.line2; x.beginPath(); x.arc(X, Y, r, a0, a0 + Math.PI); x.stroke();
-    const g = x.createLinearGradient(X - r, 0, X + r, 0); g.addColorStop(0, LC.pri); g.addColorStop(.55, LC.sun); g.addColorStop(1, LC.hot);
-    x.save(); x.shadowColor = rgba(col, .9); x.shadowBlur = 10; x.strokeStyle = g; x.beginPath(); x.arc(X, Y, r, a0, a0 + Math.PI * fr); x.stroke(); x.restore();
-    x.globalCompositeOperation = 'lighter'; dot(X + Math.cos(a0 + Math.PI * fr) * r, Y + Math.sin(a0 + Math.PI * fr) * r, 7, col, 1); x.globalCompositeOperation = 'source-over'; x.lineCap = 'butt';
-    x.textAlign = 'center'; x.fillStyle = LC.ink; x.font = FT(11, 600); x.fillText(v.toFixed(1) + CENT, X, Y - 2); x.fillStyle = LC.dim; x.font = FT(8.5); x.fillText(lab, X, Y + 10); x.textAlign = 'left'; }
-  const halo = (t, X, Y, col) => { x.lineJoin = 'round'; x.lineWidth = 4; x.strokeStyle = 'rgba(2,5,7,.95)'; x.strokeText(t, X, Y); x.fillStyle = col; x.fillText(t, X, Y); };
-  function draw(ts){
-    x.clearRect(0, 0, w, h);
-    // flows
-    x.save(); x.lineWidth = 1; x.strokeStyle = rgba(LC.dim, .2); x.setLineDash([]); x.beginPath(); for (const [a, b] of IDLE) { const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, nx = -dy / L * 2.5, ny = dx / L * 2.5; x.moveTo(a[0] + nx, a[1] + ny); x.lineTo(b[0] - nx, b[1] - ny); x.moveTo(a[0] - nx, a[1] - ny); x.lineTo(b[0] + nx, b[1] + ny); } x.stroke(); x.restore();
-    for (const fl of F) { x.save(); x.lineCap = 'round'; x.shadowColor = rgba(fl.col, .8); x.shadowBlur = 6;
-      x.lineWidth = fl.circ ? .9 : 1; x.strokeStyle = rgba(fl.col, fl.circ ? .26 : .34); x.beginPath(); for (const [a, b] of fl.S) { x.moveTo(...a); x.lineTo(...b); } x.stroke();
-      if (fl.X.length) { x.lineWidth = .7; x.strokeStyle = rgba(fl.col, .2); x.beginPath(); for (const [a, b] of fl.X) { x.moveTo(...a); x.lineTo(...b); } x.stroke(); }
-      x.restore();
-      const n = Math.max(2, Math.min(14, Math.round(2 + fl.kw * .6))), sp = (fl.circ ? .00012 : .00022 + Math.min(.0009, fl.kw * .00003)) * 300 / Math.max(80, fl.L / Math.max(.6, s)); x.globalCompositeOperation = 'lighter';
-      for (let k = 0; k < n; k++) { const t = REDUCE ? k / n : ((ts * 1000 * sp * (1 + (k % 3) * .12) + k / n) % 1), st_ = fl.S[k % fl.S.length], X = st_[0][0] + (st_[1][0] - st_[0][0]) * t, Y = st_[0][1] + (st_[1][1] - st_[0][1]) * t;
-        dot(X, Y, (fl.circ ? 2 : 2.2 + Math.sqrt(fl.kw) * .5) * Math.max(.8, s), fl.col, (fl.circ ? .6 : .95) * Math.min(1, t * 8, (1 - t) * 8)); }
-      x.globalCompositeOperation = 'source-over'; }
-    for (const g of m.ghosts) if (pos[g.from] && pos[g.to]) { const p = FL._seg(pos[g.from], pos[g.to]); x.save(); x.setLineDash([3, 7]); x.strokeStyle = rgba(LC.dim, .6); x.lineWidth = 1.4; x.beginPath(); x.moveTo(p.x1 * s, p.y1 * s); x.lineTo(p.x2 * s, p.y2 * s); x.stroke(); x.restore(); }
-    floaters(ts);
-    const TXT = [];
-    // rings
-    for (const n of N) { const X = n.x * s, Y = n.y * s, R = n.r * s, col = n.col, on = n.live;
-      x.lineWidth = 1.5; x.strokeStyle = rgba(col, n.small ? .37 : .48); x.beginPath(); x.arc(X, Y, R, 0, 6.2832); x.stroke();
-      x.globalCompositeOperation = 'lighter'; dot(X, Y, R * 1.9, col, on ? (n.small ? .08 : .16) + .046 * Math.sin(ts * 2) : .046); x.globalCompositeOperation = 'source-over';
-      x.fillStyle = 'rgba(2,5,7,.96)'; x.beginPath(); x.arc(X, Y, R - 2, 0, 6.2832); x.fill();
-      const fr = Math.max(.02, Math.min(1, frac(n)));
-      if (on || n.gauge != null) { x.save(); x.lineCap = 'round'; x.lineWidth = n.small ? 2 : 2.5; x.shadowColor = rgba(col, .95); x.shadowBlur = 14; x.strokeStyle = col; x.beginPath(); x.arc(X, Y, R, -Math.PI / 2, -Math.PI / 2 + 6.2832 * fr); x.stroke(); x.restore(); }
-      x.textAlign = 'center';
-      const vs = Math.max(n.small ? 9 : 10.5, Math.min(n.main ? 20 : 15, R * .46));
-      if (!(n.small && R < 9)) { x.fillStyle = on ? '#ffffff' : LC.ink2; x.font = FT(vs, 700); x.fillText(n.val, X, Y + vs * .3);
-        if (R > 16) { x.font = FT(Math.max(8, 9 * Math.min(1, s + .1)), 500); x.fillStyle = LC.ink2; x.fillText(n.unit, X, Y + vs * .3 + Math.min(14, R * .42) + 1); } }
-      const lab = label(n), ls = Math.max(8.5, (n.small ? 9.5 : 10.5) * Math.min(1.1, Math.max(.85, s))), gap = Math.max(.75, s);
-      TXT.push(() => { x.textAlign = 'center'; x.font = FT(ls, 600); const tw = x.measureText(lab).width / 2 + 3, LX = Math.max(tw, Math.min(w - tw, X));
-        if (n.below) { halo(lab, LX, Y - R - 9 * gap, LC.sun); }
-        else if (n.small) { halo(lab, LX, Y + R + 18 * gap + ls * .7, LC.ink); if (n.sub && !tiny) { x.font = FT(9); n.sub.split('\n').forEach((t, k) => halo(t, X, Y + R + 18 * gap + ls * .7 + 13 + k * 12, LC.ink2)); } }
-        else if (n.under) { halo(lab, LX, Y + R + 22 * gap, n.lc || col); if (n.sub && !tiny) { x.font = FT(9.5); halo(n.sub, X, Y + R + 22 * gap + ls * .7 + 9, LC.ink2); } }
-        else { halo(lab, LX, Y - R - 26 * gap, n.lc || col); if (n.sub && !tiny) { x.font = FT(9.5); const sw = x.measureText(n.sub).width / 2 + 3; halo(n.sub, Math.max(sw, Math.min(w - sw, X)), Y + R + 25 * gap, LC.ink2); } }
-        x.textAlign = 'left'; }); }
-    for (const f of TXT) f();
-    // prices now, as the Matrix card's dials
-    if (p0) { const fld = (X, al, lab, v, col) => { x.textAlign = al; x.font = FT(tiny ? 8 : 9, 500); x.fillStyle = LC.dim; x.fillText(lab, X, 18); x.font = '300 ' + (tiny ? 15 : 19) + 'px Sora, sans-serif'; x.fillStyle = col; x.fillText(v.toFixed(1) + CENT, X, tiny ? 36 : 41); x.textAlign = 'left'; };
-      fld(12, 'left', 'BUY NOW', (parseFloat(p0.import_price) || 0) * 100, LC.hot); fld(w - 12, 'right', 'SELL NOW', (parseFloat(p0.export_price) || 0) * 100, LC.pri);
-      // what the grid is actually paying or charging right now, between the two prices
-      const bonus = (parseFloat(p0.bonus_price) || 0) * 100, sell = (parseFloat(p0.export_price) || 0) * 100;
-      // between the solar rings where there is room, else under Grid's own ring
-      if (crowded && Math.abs(m.grid) > 0.05) { const g = pos.grid, out = m.grid < 0; x.textAlign = 'center'; x.font = FT(tiny ? 8.5 : 10, 600);
-        halo((out ? (bonus > 1 ? 'selling · P2P ' : 'selling ') + (bonus > 1 ? sell + bonus : sell).toFixed(1) : 'buying ' + ((parseFloat(p0.import_price) || 0) * 100).toFixed(1)) + CENT, g.x * s, (g.y + g.r) * s + 16, out ? (bonus > 1 ? LC.sun : LC.ok) : LC.hot); x.textAlign = 'left'; }
-      else if (m.grid < -0.05) fld(w / 2, 'center', bonus > 1 ? 'SELLING · P2P' : 'SELLING', bonus > 1 ? sell + bonus : sell, bonus > 1 ? LC.sun : LC.ok);
-      else if (m.grid > 0.05) fld(w / 2, 'center', 'BUYING', (parseFloat(p0.import_price) || 0) * 100, LC.hot); }
-  }
+  const L_ = root.querySelector('.pfl'), R_ = root.querySelector('.pfr'); L_.style.alignSelf = 'start';   // measured from its own top, not from the middle of a stretched panel
+  const box = $('pfStage'), h = powerHome(home), wide = innerWidth > 1000, pad = getComputedStyle(box.parentElement), cw = box.parentElement.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight); let room = wide ? Math.max(420, innerHeight - (box.getBoundingClientRect().top + scrollY) - 74) : 0, stage;
+  for (let k = 0; k < 2; k++) { stage = coreStage(box, powerPlan(h, cw, room), room, cw); const over = Math.ceil(L_.getBoundingClientRect().bottom + scrollY + (parseFloat(getComputedStyle(document.body).paddingBottom) || 0)) - innerHeight; if (!wide || over <= 0 || over > 200) break; room -= over + 2; }
+  L_.style.alignSelf = '';
   if (!document.fonts || document.fonts.status === 'loaded') fitTable();   // before the screen paints: no twitch at a refresh
-  STAGES['power-flow'].push({ frame: draw });
-  draw(0);
-  let html = '';
-  for (const n of N) { const X = n.x * s, Y = n.y * s, R = n.r * s;
-    html += '<button type="button" class="hit" data-n="' + n.id + '" aria-label="' + esc(n.name) + '" style="left:' + (X - R).toFixed(1) + 'px;top:' + (Y - R).toFixed(1) + 'px;width:' + (2 * R).toFixed(1) + 'px;height:' + (2 * R).toFixed(1) + 'px"></button>'; }
-  ov.innerHTML = html;
-  const show = (b) => { const n = N.find(z => z.id === b.dataset.n); if (!n) return; const fo = flowsOf(n.id);
-    tip.innerHTML = '<b>' + esc(n.name) + '</b>' + tipRows(n.tip.concat(fo.length ? ['-'].concat(fo) : []));
-    placeTip(tip, host, (n.x + n.r) * s, n.y * s); };
-  ov.querySelectorAll('.hit').forEach(b => { b.addEventListener('pointerenter', () => show(b)); b.addEventListener('focus', () => show(b)); b.addEventListener('click', () => show(b));
-    b.addEventListener('pointerleave', () => { tip.hidden = true; }); b.addEventListener('blur', () => { tip.hidden = true; }); });
+  STAGES['power-flow'].push(stage);
 }
 
 /* =================== FORECASTER =================== */
@@ -1564,7 +1526,6 @@ function solarLab(){
 // modules that stand out, and the links between them are fine threads with a gleam sliding along. Everything is found, nothing is placed by hand:
 // any number of inverters, strings, batteries, cars and circuits, whatever they are called. A link into or out of the core is straight; everything
 // that branches has the same bend. A phone gets a drawing of its own, with the core down the left side.
-const wireW = (kw) => kw > 0 ? 2.5 + 3.6 * Math.sqrt(kw) : 0;   // more power is a little wider, never fat
 function topologyHome(TC){
   const m = FL._model(), site = m.site, attrs = A('sensor.nimbus_topology_config'), num = (id) => { const v = id ? FL._num(id) : NaN; return isNaN(v) ? null : v; }, kw = (id) => { const v = id ? FL._kw(id) : NaN; return isNaN(v) ? null : v; };
   const gone = (id) => !S[id] || ['unavailable', 'unknown'].includes(S[id].state), volt = new Map((attrs.battery_towers || []).map(t => [t.battery_tower_soc_sensor, t.battery_tower_voltage_sensor]));
@@ -1574,142 +1535,85 @@ function topologyHome(TC){
   // a home that named its battery level but no single battery still has one
   if (inv.length && !inv.some(i => i.b.length) && num(site.socSensor) != null) { const at = inv.reduce((p, q) => Math.abs(q.batt) > Math.abs(p.batt) ? q : p, inv[0]); at.b.push({ n: 'Battery', soc: num(site.socSensor), soh: null, temp: null, volt: null }); }
   const failed = new Set(A('sensor.nimbus_solver_battery_forecast').failed_load_entities || []), loads = [];
-  for (const l of TC._discoverLoads()) { const g = gone(l.live), one = { n: l.name, kw: g ? 0 : Math.max(0, kw(l.live) || 0), gone: g, fc: kw(l.forecast), late: failed.has(l.forecast), subs: [] }; if (l.sub && loads.length) loads[loads.length - 1].subs.push(one); else loads.push(one); }
+  for (const l of TC._discoverLoads()) { const g = gone(l.live), one = { id: l.live, n: l.name, kw: g ? 0 : Math.max(0, kw(l.live) || 0), gone: g, fc: kw(l.forecast), late: failed.has(l.forecast), subs: [] }; if (l.sub && loads.length) loads[loads.length - 1].subs.push(one); else loads.push(one); }
   for (const c of TC._discoverControllableLoads(attrs)) { const cmd = c.commanded_state && !gone(c.commanded_state) ? S[c.commanded_state].state : null, p = c.power_sensor ? kw(c.power_sensor) : null, d = num(c.delivered_today), t = num(c.target_today);
-    loads.push({ n: c.name, run: true, on: cmd === 'on', cmd, kw: p != null ? Math.max(0, p) : 0, known: p != null, gone: cmd == null, today: d == null ? '' : t == null ? f(d, 1) + ' kWh today' : f(d, 1) + ' of ' + f(t, 1) + ' kWh today', subs: [] }); }
+    loads.push({ id: c.power_sensor, n: c.name, run: true, on: cmd === 'on', cmd, kw: p != null ? Math.max(0, p) : 0, known: p != null, gone: cmd == null, today: d == null ? '' : t == null ? f(d, 1) + ' kWh today' : f(d, 1) + ' of ' + f(t, 1) + ' kWh today', subs: [] }); }
   const sb = site.switchboard, today = [['solar', sb.switchboard_solar_energy_daily_sensor, LC.sun], ['house', sb.switchboard_house_load_energy_daily_sensor, LC.ink], ['bought', sb.switchboard_import_energy_daily_sensor, LC.hot], ['sold', sb.switchboard_export_energy_daily_sensor, LC.ok], ['battery in', sb.switchboard_battery_charge_daily_sensor, LC.pri], ['battery out', sb.switchboard_battery_discharge_daily_sensor, LC.pri]].map(([n, id, c]) => [n, num(id), c]).filter(q => q[1] != null);
   const p0 = m.p0, price = (k) => p0 && !isNaN(parseFloat(p0[k])) ? (parseFloat(p0[k]) * 100).toFixed(1) + CENT : null;
-  return { inv, loads, today, evs: m.evs.map(e => ({ n: e.name, kw: Math.abs(e.charge) > .05 ? e.charge : 0, soc: isNaN(e.socPct) ? null : e.socPct })), grid: site.gridSensor && !gone(site.gridSensor) ? (Math.abs(m.grid) > .02 ? m.grid : 0) : null, house: m.house, plan: p0 ? parseFloat(p0.load_kw) : NaN, buy: price('import_price'), sell: price('export_price') };
+  const bonus = p0 && (parseFloat(p0.bonus_price) || 0) > .01 ? ((parseFloat(p0.export_price) || 0) * 100 + parseFloat(p0.bonus_price) * 100).toFixed(1) + CENT : null;
+  return { m, bonus, inv, loads, today, evs: m.evs.map(e => ({ n: e.name, kw: Math.abs(e.charge) > .05 ? e.charge : 0, soc: isNaN(e.socPct) ? null : e.socPct })), grid: site.gridSensor && !gone(site.gridSensor) ? (Math.abs(m.grid) > .02 ? m.grid : 0) : null, house: m.house, plan: p0 ? parseFloat(p0.load_kw) : NaN, buy: price('import_price'), sell: price('export_price') };
+}
+// What Power Flow shows of it: the circuits drawing now, the biggest first, under the names the Power Flow card gives them; a home with ten or fewer shows
+// its idle ones too. A car's own charger is the car, and a device Nimbus runs isn't shown a second time as the circuit it is measured on.
+function powerHome(h){
+  const cars = new Set(h.m.site.evs.map(e => e.power)), run = new Set(h.loads.filter(l => l.run && l.id).map(l => l.id)), named = new Map(); for (const c of h.m.circuits) for (const z of [c].concat(c.subs || [])) named.set(z.src, z.name);
+  const tidy = (l) => Object.assign({}, l, { n: named.get(l.id) || l.n.replace(/\s*\b(active import)\s*$/i, '').replace(/\s*\bpower\s*$/i, '').replace(/^CB-(PW|LT)\s*/i, (m, g) => g.toUpperCase() === 'LT' ? 'Lights ' : '').trim() || l.n, subs: (l.subs || []).filter(u => u.kw > .004 || u.gone).map(tidy) });
+  const all = h.loads.filter(l => !(l.id && cars.has(l.id)) && (l.run || !run.has(l.id))), on = (l) => l.kw > .004 || l.gone || (l.run && l.on), live = all.filter(on).sort((a, b) => b.kw - a.kw);
+  return Object.assign({}, h, { loads: (all.length <= 10 ? live.concat(all.filter(l => !on(l))) : live.slice(0, 14)).map(tidy) });
+}
+// What the plan does next: each change of the battery's work that lasts a quarter of an hour or more.
+function planSteps(rows, most){
+  const steps = [], word = (r) => { const b = parseFloat(r.battery_kw) || 0, ex = parseFloat(r.grid_export_kw) || 0, im = parseFloat(r.grid_import_kw) || 0, pv = parseFloat(r.solar_kw) || 0; return b > .5 && ex > .5 ? ['sell', 'selling ' + ex.toFixed(1) + ' kW', LC.ok] : b > .5 ? ['cover', 'battery runs the house', LC.pri] : b < -.5 ? (im > .5 ? ['mix', pv > .5 ? 'charging from sun and grid' : 'charging from the grid', LC.jarvis] : ['sun', 'charging from the sun', LC.sun]) : ['idle', 'battery idle', LC.dim]; };
+  for (const r of rows || []) { const [k, w, c] = word(r), t = steps[steps.length - 1], hrs = parseFloat(r.hours) || 0; if (t && t.k === k) t.h += hrs; else steps.push({ k, w, c, at: r.time, h: hrs }); }
+  const out = steps.slice(0, 1); for (const q of steps.slice(1)) if (q.h >= .24 && q.k !== out[out.length - 1].k) out.push(q); return out.slice(0, most);
 }
 function topologyPlan(h, cw, room, k_){
-  const phone = cw < 820, R = [], hits = [], V = [0, 1], O = [1, 0], out = (i) => i.solar + Math.max(0, i.batt), sum = (a) => a.reduce((t, z) => t + z.h, 0);
-  const ln = (a, b, y) => [[a, y], [a + (b - a) / 3, y], [a + (b - a) * 2 / 3, y], [b, y]], sw = (a, b, ya, yb) => [[a, ya], [a + (b - a) * .55, ya], [b - (b - a) * .55, yb], [b, yb]], dn = (X, b, ya, yb) => [[X, ya], [X, yb], [X, yb], [b, yb]];
-  const link = (p, o0, o1, kw, c0, c1) => R.push({ p, o0, o1, kw, w: wireW(kw), c0, c1 }), rev = (p) => [...p].reverse();
-  const L = { phone, R, hits, inv: [], bat: [], str: [], load: [], ev: [], ports: [], ins: [], h };
-  const flow = (l) => l.run && l.on && !l.known ? .4 : l.kw, chgc = (i) => h.grid > .05 && i.solar < .05 ? LC.hot : LC.sun;
+  const phone = cw < 820, L = newLayout(h, phone), link = L.link, out = (i) => i.solar + Math.max(0, i.batt), sum = (a) => a.reduce((t, z) => t + z.h, 0);
+  const flow = (l) => l.run && l.on && !l.known ? .4 : l.kw, chgc = (i) => h.grid > .05 && i.solar < -i.batt / 2 ? LC.hot : LC.sun, fromCore = h.grid > .05 ? LC.hot : LC.sun, inc = (i, short) => short ? fromCore : i.batt > i.solar ? LC.pri : LC.sun;
+  const GC = h.grid == null || !h.grid ? LC.dim : h.grid < 0 ? LC.ok : LC.hot, gl = h.grid == null ? 'GRID · NO METER' : h.grid < 0 ? 'SELLING' + (h.sell ? ' AT ' + h.sell : '') : h.grid > 0 ? 'BUYING' + (h.buy ? ' AT ' + h.buy : '') : 'GRID IDLE', prices = h.buy && h.sell ? 'buy ' + h.buy + ' · sell ' + h.sell : '', plan = isNaN(h.plan) ? '' : ' · plan ' + kwT(h.plan);
+  const today = h.today;
   if (phone) {
-    const W = L.W = Math.max(350, Math.min(520, cw)), SX = L.SX = 32; L.hw = 13; L.CT = 92; let y = 128; const IX = L.IX = 136, SG = 38, BG = 44;
-    for (const i of h.inv) { const n = i.s.length, sh = n * SG, up = Math.max(50, sh / 2 + 6), Y = y + up, net = Math.max(0, out(i) - Math.max(0, -i.batt)), sx = W - 112;
-      i.s.forEach((z, k) => { const sy = Y + (k - (n - 1) / 2) * SG; link(sw(sx, IX + 46, sy, Y + (k - (n - 1) / 2) * 9), V, V, z.kw, LC.sun, LC.sun); L.str.push([z, sx, sy]); });
-      const short = i.batt < 0 && i.solar < -i.batt; link(short ? ln(SX + 26, IX - 44, Y) : ln(IX - 44, SX + 26, Y), V, V, short ? -i.batt - i.solar : net, short ? LC.pri2 : i.batt > i.solar ? LC.pri : LC.sun, short ? chgc(i) : LC.pri2); L.ins.push([Y, short ? 0 : net, 1]);
-      i.b.forEach((b, k) => { const by = Y + 64 + k * BG, e = Math.abs(i.batt) / i.b.length, P = dn(IX - 24, IX - 6, Y + 34, by); link(i.batt > 0 ? rev(P) : P, i.batt > 0 ? V : O, i.batt > 0 ? O : V, e, i.batt > 0 ? LC.pri : chgc(i), LC.pri); L.bat.push([b, IX + 2, by, 88, -Math.sign(i.batt)]); });
-      L.inv.push([i, Y, out(i)]); y = Y + Math.max(sh / 2 + 12, i.b.length ? 64 + i.b.length * BG - 12 : 46) + 14; }
-    y += 10; for (const l of h.loads) { const Y = y + 16, k = flow(l); link(ln(SX + 34, 92, Y), V, V, k, LC.pri2, l.run ? LC.ok : LC.vio); L.ports.push([Y, k, l.run ? LC.ok : LC.vio]); L.load.push([l, 92, Y, 110, W - 10]);
-      l.subs.forEach((u, q) => { const sy = Y + 30 + q * 28; link(dn(102, 122, Y + 7, sy), O, V, u.kw, LC.vio, LC.vio); L.load.push([u, 122, sy, 140, W - 10, true]); }); y = Y + 18 + l.subs.length * 28; }
-    for (const e of h.evs) { const Y = y + 26, P = ln(SX + 34, 92, Y); link(e.kw < 0 ? rev(P) : P, V, V, Math.abs(e.kw), LC.pri2, LC.pri2); L.ports.push([Y, Math.abs(e.kw), LC.pri2]); L.ev.push([e, 92, Y, 114, 84]); y = Y + 26; }
+    const W = L.W = Math.max(350, Math.min(520, cw)), SX = L.SX = 32; L.hw = 13; L.CT = 92; let y = 128; const IX = 136, SG = 38, BG = 44;
+    for (const i of h.inv) { const n = i.s.length, sh = n * SG, up = Math.max(50, sh / 2 + 6), Y = y + up, net = Math.max(0, out(i) - Math.max(0, -i.batt)), sx = W - 112, short = i.batt < 0 && i.solar < -i.batt;
+      i.s.forEach((z, k) => { const sy = Y + (k - (n - 1) / 2) * SG; link(sw(sx, IX + 46, sy, Y), V_, V_, z.kw, LC.sun, LC.sun); L.str.push({ z, X: sx, y: sy, mode: 'right', lw: 96 }); });
+      link(short ? ln(SX + 26, IX - 44, Y) : ln(IX - 44, SX + 26, Y), V_, V_, short ? -i.batt - i.solar : net, short ? LC.pri2 : i.batt > i.solar ? LC.pri : LC.sun, short ? fromCore : LC.pri2); L.ins.push([Y, short ? 0 : net, 1, inc(i, short)]);
+      const b0 = Math.max(64, sh / 2 + 40); i.b.forEach((b, k) => { const by = Y + b0 + k * BG, e = Math.abs(i.batt) / i.b.length, P = dn(IX - 24, IX - 6, Y + 34, by); link(i.batt > 0 ? rev(P) : P, i.batt > 0 ? V_ : O_, i.batt > 0 ? O_ : V_, e, i.batt > 0 ? LC.pri : chgc(i), LC.pri); L.bat.push({ b: Object.assign({ kw: e }, b), X: IX + 2, y: by, n: 88, d: -Math.sign(i.batt), side: 1, end: W - 6 }); });
+      L.inv.push({ i, X: IX, Y, k: out(i), nw: W - 8 - (IX - 39) - 78 }); y = Y + Math.max(sh / 2 + 12, i.b.length ? b0 + i.b.length * BG - 12 : 46) + 14; }
+    y += 10; for (const l of h.loads) { const Y = y + 16, k = flow(l), c = l.run ? LC.ok : LC.vio; link(ln(SX + 34, 92, Y), V_, V_, k, LC.pri2, c); L.ports.push([Y, k, c, 1]); L.load.push({ l, X: 92, y: Y, side: 1, tx: 110, end: W - 10, list: true });
+      l.subs.forEach((u, q) => { const sy = Y + 30 + q * 28; link(dn(102, 122, Y + 7, sy), O_, V_, u.kw, LC.vio, LC.vio); L.load.push({ l: u, X: 122, y: sy, side: 1, tx: 140, end: W - 10, sub: true, list: true }); }); y = Y + 18 + l.subs.length * 28; }
+    for (const e of h.evs) { const Y = y + 26, P = ln(SX + 34, 92, Y); link(e.kw < 0 ? rev(P) : P, V_, V_, Math.abs(e.kw), LC.pri2, LC.pri2); L.ports.push([Y, Math.abs(e.kw), LC.pri2, 1]); L.ev.push({ e, X: 92, y: Y, cx: 114, n: 84, side: 1, end: W - 6 }); y = Y + 26; }
     L.CB = y + 14; L.H = L.CB + 16;
+    L.figures = ({ txt, fig, hit }) => { if (h.grid != null) fig(Math.abs(h.grid), 62, 32, 22, GC); txt(gl, 62, 49, FT(10.5, 600), GC); fig(h.house || 0, W - 10, 34, 30, '#ffffff', 'right'); txt('house' + plan, W - 10, 50, FT(10), LC.ink2, 'right');
+      const T = today.map(([q, v, c]) => [q.replace('battery ', 'batt '), v, c]), st_ = (W - 70) / Math.max(1, T.length); T.forEach(([q, v, c], k) => { txt(f(v, 1), 62 + k * st_, 80, SR(14), c); txt(q, 62 + k * st_, 93, FT(8.5), LC.dim); });
+      hit('Grid', SX - 24, 4, 170, 60, [[GC, h.grid < 0 ? 'Selling' : h.grid > 0 ? 'Buying' : 'Idle', h.grid ? kwT(h.grid) : '']].concat(h.buy ? [[LC.hot, 'Buy', h.buy]] : []).concat(h.sell ? [[LC.ok, 'Sell', h.sell]] : [])); };
   } else {
-    const W = L.W = Math.max(1240, Math.min(1480, cw)) * (k_ || 1), SX = L.SX = Math.round(W * .515), IX = L.IX = Math.round(W * .258), BX = IX + 84, EX = L.EX = Math.round(W * .701), UX = EX + Math.round(W * .145); L.hw = 21; L.CT = 92; const T0 = 146, foot = 118;
-    const want = Math.max(620, room / (cw / W)), has = want - T0 - foot; let UG = 25, BG = 46, SG = 42, need = 0, A_, B_;
-    // a tall side closes up: first the circuits that are idle, then the rest
+    const W = L.W = Math.max(1240, Math.min(1480, cw)) * (k_ || 1), SX = L.SX = Math.round(W * .515), IX = Math.round(W * .258), BX = IX + 84, EX = Math.round(W * .701), UX = EX + Math.round(W * .145); L.hw = 21; L.CT = 92; const T0 = 146, foot = 118;
+    const want = Math.max(620, room / (cw / W)), has = want - T0 - foot; let UG = 25, BG = 46, SG = 42, A_, B_;
     for (let q = 1; q >= 0; q -= .1) { UG = 20 + 5 * q; B_ = h.loads.map(l => ({ l, h: l.subs.length ? l.subs.length * UG + 34 + 2 * q : flow(l) > .004 || l.gone ? 27 + 5 * q : 17 + 15 * q })).concat(h.evs.map(e => ({ e, h: 48 }))); if (sum(B_) + B_.length * 3 <= has) break; }
     for (let q = 1; q >= 0; q -= .25) { SG = 36 + 6 * q; BG = 43 + 3 * q; A_ = h.inv.map(i => { const sh = Math.max(2, i.s.length) * SG; const up = Math.max(sh / 2, 58); return { i, up, h: up + Math.max(sh / 2, i.b.length ? 42 + i.b.length * BG : 34) }; }); if (sum(A_) + A_.length * 18 <= has) break; }
-    need = T0 + foot + Math.max(sum(A_) + A_.length * 18, sum(B_) + B_.length * 3);
-    L.H = Math.max(want, need); L.CB = L.H - foot; const area = L.CB - 12 - T0, ga = (area - sum(A_)) / Math.max(1, A_.length), gb = Math.min(46, (area - sum(B_)) / Math.max(1, B_.length));
-    let y = T0 + ga / 2; for (const { i, up, h: hh } of A_) { const Y = y + up, n = i.s.length, net = Math.max(0, out(i) - Math.max(0, -i.batt)), short = i.batt < 0 && i.solar < -i.batt;
-      i.s.forEach((z, k) => { const sy = Y + (k - (n - 1) / 2) * SG; link(sw(150, IX - 44, sy, Y + (k - (n - 1) / 2) * 9), V, V, z.kw, LC.sun, LC.sun); L.str.push([z, 150, sy]); });
-      link(short ? ln(SX - 34, IX + 44, Y) : ln(IX + 44, SX - 34, Y), V, V, short ? -i.batt - i.solar : net, short ? LC.pri2 : i.batt > i.solar ? LC.pri : LC.sun, short ? chgc(i) : LC.pri2); L.ins.push([Y, short ? 0 : net, -1]);
-      i.b.forEach((b, k) => { const by = Y + 66 + k * BG, e = Math.abs(i.batt) / i.b.length, P = sw(IX + 44, BX - 9, Y + 12, by); link(i.batt > 0 ? rev(P) : P, V, V, e, i.batt > 0 ? LC.pri : chgc(i), LC.pri); L.bat.push([b, BX, by, 104, -Math.sign(i.batt)]); });
-      L.inv.push([i, Y, out(i)]); y += hh + ga; }
-    y = T0 + (area - sum(B_) - gb * (B_.length - 1)) / 2; for (const z of B_) { if (z.l) { const l = z.l, Y = y + (l.subs.length ? 27 : z.h / 2), k = flow(l), c = l.run ? LC.ok : LC.vio; link(ln(SX + 42, EX, Y), V, V, k, LC.pri2, c); L.ports.push([Y, k, c]); L.load.push([l, EX, Y, EX + 24, W - 40]);
-        l.subs.forEach((u, q) => { const sy = Y + 18 + q * UG; link(sw(EX + 13, UX, Y, sy), V, V, u.kw, LC.vio, LC.vio); L.load.push([u, UX, sy, UX + 20, W - 40, true]); }); }
-      else { const e = z.e, Y = y + z.h / 2, P = ln(SX + 42, EX, Y); link(e.kw < 0 ? rev(P) : P, V, V, Math.abs(e.kw), LC.pri2, LC.pri2); L.ports.push([Y, Math.abs(e.kw), LC.pri2]); L.ev.push([e, EX, Y, EX + 26, 92]); }
+    const need = T0 + foot + Math.max(sum(A_) + A_.length * 18, sum(B_) + B_.length * 3);
+    L.H = Math.max(want, need); L.CB = L.H - foot; const area = L.CB - 12 - T0, ga = Math.min(70, (area - sum(A_)) / Math.max(1, A_.length)), gb = Math.min(46, (area - sum(B_)) / Math.max(1, B_.length));
+    let y = T0 + (area - sum(A_) - ga * (A_.length - 1)) / 2; for (const { i, up, h: hh } of A_) { const Y = y + up, n = i.s.length, net = Math.max(0, out(i) - Math.max(0, -i.batt)), short = i.batt < 0 && i.solar < -i.batt;
+      i.s.forEach((z, k) => { const sy = Y + (k - (n - 1) / 2) * SG; link(sw(150, IX - 44, sy, Y), V_, V_, z.kw, LC.sun, LC.sun); L.str.push({ z, X: 150, y: sy, mode: 'left', lw: 110 }); });
+      link(short ? ln(SX - 34, IX + 44, Y) : ln(IX + 44, SX - 34, Y), V_, V_, short ? -i.batt - i.solar : net, short ? LC.pri2 : i.batt > i.solar ? LC.pri : LC.sun, short ? fromCore : LC.pri2); L.ins.push([Y, short ? 0 : net, -1, inc(i, short)]);
+      i.b.forEach((b, k) => { const by = Y + 66 + k * BG, e = Math.abs(i.batt) / i.b.length, P = dn(IX + 14, BX - 9, Y + 37, by); link(i.batt > 0 ? rev(P) : P, V_, V_, e, i.batt > 0 ? LC.pri : chgc(i), LC.pri); L.bat.push({ b: Object.assign({ kw: e }, b), X: BX, y: by, n: 104, d: -Math.sign(i.batt), side: 1, end: SX - 38 }); });
+      L.inv.push({ i, X: IX, Y, k: out(i), nw: SX - 45 - (IX - 39) - 78 }); y += hh + ga; }
+    y = T0 + (area - sum(B_) - gb * (B_.length - 1)) / 2; for (const z of B_) { if (z.l) { const l = z.l, Y = y + (l.subs.length ? 27 : z.h / 2), k = flow(l), c = l.run ? LC.ok : LC.vio; link(ln(SX + 42, EX, Y), V_, V_, k, LC.pri2, c); L.ports.push([Y, k, c, 1]); L.load.push({ l, X: EX, y: Y, side: 1, tx: EX + 24, end: W - 40, fc: !l.subs.length, head: !!l.subs.length });
+        l.subs.forEach((u, q) => { const sy = Y + 18 + q * UG; link(sw(EX + 13, UX, Y, sy), V_, V_, u.kw, LC.vio, LC.vio); L.load.push({ l: u, X: UX, y: sy, side: 1, tx: UX + 20, end: W - 40, sub: true, list: true, fs: 10.5 }); }); }
+      else { const e = z.e, Y = y + z.h / 2, P = ln(SX + 42, EX, Y); link(e.kw < 0 ? rev(P) : P, V_, V_, Math.abs(e.kw), LC.pri2, LC.pri2); L.ports.push([Y, Math.abs(e.kw), LC.pri2, 1]); L.ev.push({ e, X: EX, y: Y, cx: EX + 26, n: 92, side: 1, end: W - 30 }); }
       y += z.h + gb; }
+    L.figures = ({ txt, fig, hit }) => { if (h.grid != null) fig(Math.abs(h.grid), SX + 56, 50, 26, GC); txt(h.grid ? 'GRID · ' + gl : gl, SX + 56, 69, FT(11, 600), GC); if (prices) txt(prices, SX + 56, 84, FT(9.5), LC.dim);
+      fig(h.house || 0, SX, L.CB + 60, 48, '#ffffff', 'center'); txt('HOUSE NOW' + plan, SX, L.CB + 83, FT(11, 600), LC.ink2, 'center');
+      if (today.length) { txt('TODAY, kWh', 28, 30, FT(9.5, 600), LC.dim); const st_ = Math.min(104, (SX - 90) / today.length); today.forEach(([q, v, c], k) => { txt(f(v, 1), 28 + k * st_, 57, SR(21), c); txt(q, 28 + k * st_, 73, FT(9.5), LC.dim); }); }
+      hit('Grid', SX - 24, 4, 250, 84, [[GC, h.grid < 0 ? 'Selling' : h.grid > 0 ? 'Buying' : 'Idle', h.grid ? kwT(h.grid) : '']].concat(h.buy ? [[LC.hot, 'Buy', h.buy]] : []).concat(h.sell ? [[LC.ok, 'Sell', h.sell]] : [])); };
   }
-  if (h.grid != null) { const P = [[L.SX, L.CT - 4], [L.SX, 60], [L.SX, 30], [L.SX, -6]], c = h.grid < 0 ? LC.ok : LC.hot; link(h.grid < 0 ? P : rev(P), O, O, Math.abs(h.grid), c, c); }
+  if (h.grid != null) { const P = vt(L.SX, L.CT - 4, -6); link(h.grid < 0 ? P : rev(P), O_, O_, Math.abs(h.grid), GC, GC); }
   return L;
 }
+
 function topology(){
   const root = $('topology'); dropStages('topology');
   root.innerHTML = '<article class="p c12"><div class="ph"><h2><span>01</span>Topology</h2><i>everything Nimbus found on this install, live</i></div><div class="pb">' +
-    '<p class="sbody" id="topoEmpty" hidden></p><div class="topoin" id="topoIn" role="img" aria-label="Energy through the home: solar strings, inverters and batteries into the switchboard, and out to the circuits, the cars and the grid"><canvas id="topoFx"></canvas><div class="ov" id="topoOv"></div><div class="ltip" id="topoTip" hidden></div></div>' +
+    '<p class="sbody" id="topoEmpty" hidden></p><div class="stagebox" id="topoIn" role="img" aria-label="Energy through the home: solar strings, inverters and batteries into the switchboard, and out to the circuits, the cars and the grid"></div>' +
     '<div class="leg" style="margin-top:10px"><span><em style="background:' + LC.vio + '"></em>using power</span><span><em style="background:' + LC.ok + '"></em>run by Nimbus</span><span><em style="background:' + LC.sun + '"></em>forecast failing</span><span><em style="background:' + LC.hot + '"></em>not answering</span><span>grey: idle</span></div></div></article>';
   const say = (t) => { $('topoEmpty').hidden = false; $('topoEmpty').textContent = t; };
   if (!customElements.get('nimbus-topology-card')) return say('The topology card did not load.');
   const TC = document.createElement('nimbus-topology-card'); let h;
   try { TC.setConfig({}); TC.hass = hass; h = topologyHome(TC); } catch (e) { return say('The topology could not be drawn: ' + e.message); }
   const empty = TC.shadowRoot.getElementById('empty-state'); if (empty && empty.classList.contains('show')) say(empty.textContent.replace(/\s+/g, ' ').trim());
-  const box = $('topoIn'), cv = $('topoFx'), ov = $('topoOv'), tip = $('topoTip'), cw = box.clientWidth, below = 70, room = innerWidth > 1000 ? innerHeight - (box.getBoundingClientRect().top + scrollY) - below : 0;
+  const box = $('topoIn'), cw = box.clientWidth, room = innerWidth > 1000 ? innerHeight - (box.getBoundingClientRect().top + scrollY) - 72 : 0;
   let L = topologyPlan(h, cw, room); const over = room > 200 && !L.phone ? L.H * Math.min(1.25, cw / L.W) / room : 1; if (over > 1.01) L = topologyPlan(h, cw, room, Math.min(1.24, over));   // too tall for the window: drawn a little smaller, over the full width
-  const { W, H, phone, SX, hw, CT, CB } = L; let s = Math.min(1.25, cw / W); if (!phone && room > 200 && H * s > room) s = Math.max(s * .9, room / H);
-  const w = Math.round(W * s), hh = Math.round(H * s), r = Math.min(devicePixelRatio || 1, 2); box.style.width = w + 'px'; box.style.height = hh + 'px'; box.style.margin = '0 auto';
-  const mk = (c) => { c.width = w * r; c.height = hh * r; const q = c.getContext('2d'); q.setTransform(r * s, 0, 0, r * s, 0, 0); return q; }, live = mk(cv), still = document.createElement('canvas'), fixed = mk(still); let x = fixed;
-  const FT = (p, k) => (k || 500) + ' ' + p + 'px "JetBrains Mono", ui-monospace, monospace', SR = (p, k) => (k || 300) + ' ' + p + 'px Sora, sans-serif', mix = (a, b, t) => { const p = rgbOf(a), q = rgbOf(b); return p.map((v, i) => Math.round(v + (q[i] - v) * t)).join(','); };
-  const wide = (t, font) => { x.font = font; return x.measureText(t).width; }, cut = (t, font, max) => { if (wide(t, font) <= max) return t; while (t.length > 1 && wide(t + '…', font) > max) t = t.slice(0, -1); return t.trim() + '…'; };
-  const txt = (t, X, Y, font, c, al) => { x.font = font; x.textAlign = al || 'left'; x.lineJoin = 'round'; x.lineWidth = 5; x.strokeStyle = 'rgba(3,8,10,.82)'; x.strokeText(t, X, Y); x.fillStyle = c; x.fillText(t, X, Y); x.textAlign = 'left'; };
-  const fig = (v, X, Y, p, c, al) => { const a = kwN(v), u = kwU(v), n = wide(a, SR(p)), k = wide(u, FT(p * .42)) + 4, X0 = al === 'right' ? X - n - k : al === 'center' ? X - (n + k) / 2 : X; txt(a, X0, Y, SR(p), c); txt(u, X0 + n + 4, Y, FT(p * .42), LC.dim); return n + k; };
-  const glow = (c, b, fn) => { x.save(); x.shadowColor = c; x.shadowBlur = b * s * r; fn(); x.restore(); };
-  // a module: a fine outline all the way round, its corners brighter
-  const corners = (a, t, b, q, k, c, lw) => { x.save(); x.globalAlpha = .42; x.strokeStyle = c; x.lineWidth = 1; x.strokeRect(a, t, b - a, q - t); x.globalAlpha = .05; x.fillStyle = c; x.fillRect(a, t, b - a, q - t); x.restore(); x.strokeStyle = c; x.lineWidth = lw; x.beginPath(); x.moveTo(a + k, t); x.lineTo(a, t); x.lineTo(a, t + k); x.moveTo(b - k, t); x.lineTo(b, t); x.lineTo(b, t + k); x.moveTo(a + k, q); x.lineTo(a, q); x.lineTo(a, q - k); x.moveTo(b - k, q); x.lineTo(b, q); x.lineTo(b, q - k); x.stroke(); };
-  const tab = (X, Y, k, c, on) => { const t = Math.max(12, wireW(k) + 8); glow(c, on ? 10 : 0, () => { x.fillStyle = on ? c : rgba(LC.dim, .3); x.beginPath(); x.roundRect(X + 3, Y - t / 2, on ? 9 : 6, t, [0, Math.min(9, t / 2), Math.min(9, t / 2), 0]); x.fill(); }); };
-  const hit = (n, X, Y, a, b, rows) => L.hits.push({ n, X, Y, a, b, rows }), pc = (v) => v == null ? '—' : f(v, 0) + '%', GC = h.grid == null || !h.grid ? LC.dim : h.grid < 0 ? LC.ok : LC.hot;
-
-  // ---- what stands still: frames, ports, words. Drawn once, laid over the moving part.
-  function standing(){
-    for (const [z, X, y] of L.str) { const t = wireW(z.kw) + 12, d = phone ? -1 : 1, c = z.gone ? LC.hot : z.kw > .02 ? LC.sun : rgba(LC.sun, .4); glow(LC.sun, z.kw > .02 ? 9 : 0, () => { x.strokeStyle = c; x.lineWidth = 2; x.beginPath(); x.moveTo(X + d * 5, y - t / 2); x.lineTo(X, y - t / 2); x.lineTo(X, y + t / 2); x.lineTo(X + d * 5, y + t / 2); x.stroke(); });
-      const tx = phone ? X + 18 : 112, al = phone ? 'left' : 'right', col = z.kw > .02 ? LC.ink : LC.dim; txt(cut(z.n, FT(11, 600), phone ? W - tx - 4 : 106), tx, y - 3, FT(11, 600), z.gone ? LC.hot : z.kw > .02 ? LC.sun : LC.dim, al); if (z.gone) txt('no answer', tx, y + 13, FT(9.5), LC.hot, al); else fig(z.kw, tx, y + 15, 16, col, al);
-      hit(z.n, phone ? X - 6 : 20, y - 18, phone ? W - X : 136, 36, [[LC.sun, 'Making', z.gone ? 'no answer' : kwT(z.kw)]]); }
-    for (const [i, Y, k] of L.inv) { const X = L.IX, on = k > .02 || i.batt; glow(LC.sun, on ? 24 : 0, () => { const g = x.createLinearGradient(0, Y - 27, 0, Y + 27); g.addColorStop(0, rgba(LC.sun, .05)); g.addColorStop(.5, rgba(LC.sun, on ? .24 : .06)); g.addColorStop(1, rgba(LC.sun, .05)); x.fillStyle = g; x.fillRect(X - 34, Y - 27, 68, 54); });
-      glow(LC.sun, on ? 12 : 0, () => corners(X - 39, Y - 32, X + 39, Y + 32, 13, on ? '#ffe9b8' : rgba(LC.sun, .45), 2.2)); const max = (phone ? (i.s.length > 2 ? W - 122 : W - 8) : SX - 45) - (X - 39) - 78, n = cut(i.n, FT(12.5, 600), max), o = wide(n, FT(12.5, 600)); txt(n, X - 39, Y - 42, FT(12.5, 600), LC.sun); fig(k, X - 27 + o, Y - 41, 20, on ? LC.ink : LC.dim);
-      hit(i.n, X - 40, Y - 34, 80, 68, [[LC.sun, 'Solar', kwT(i.solar)], [LC.pri, 'Battery', i.batt > 0 ? kwT(i.batt) + ' out' : i.batt < 0 ? kwT(i.batt) + ' in' : 'idle'], [null, 'Strings · batteries', i.s.length + ' · ' + i.b.length]]); }
-    for (const [b, X, y, n, d] of L.bat) { glow(LC.pri, d ? 8 : 0, () => corners(X - 5, y - 19, X + n + 5, y + 19, 8, rgba(LC.pri, d ? 1 : .55), 1.5)); const tx = X + n + 16, end = phone ? W - 6 : SX - 38, o = wide(pc(b.soc), SR(21, 400)); txt(pc(b.soc), tx, y + 2, SR(21, 400), LC.ink); if (d) txt(d > 0 ? 'charging' : 'giving', tx + o + 8, y - 7, FT(9), LC.ink2); if (b.temp != null) txt(f(b.temp, 0) + '°C', tx + o + 8, y + 4, FT(9), LC.dim);
-      txt(cut(b.n, FT(10.5, 600), end - tx), tx, y + 17, FT(10.5, 600), LC.pri);
-      hit(b.n, X - 6, y - 20, n + 110, 40, [[LC.pri, 'Charge', b.soc == null ? '—' : f(b.soc, 1) + '%'], [null, d > 0 ? 'Charging' : d < 0 ? 'Giving' : 'Idle', ''], [null, 'Health', pc(b.soh)], [null, 'Temperature', b.temp == null ? '—' : f(b.temp, 1) + '°C'], [null, 'Voltage', b.volt == null ? '—' : f(b.volt, 0) + ' V']]); }
-    for (const [l, X, y, tx, end, sub] of L.load) { const k = l.run && l.on && !l.known ? .4 : l.kw, on = l.kw > .004 || (l.run && l.on), c = l.gone ? LC.hot : l.late ? LC.sun : l.run ? LC.ok : LC.vio; tab(X, y, k, c, on || l.gone); const nc = l.gone ? LC.hot : on ? (sub ? LC.ink2 : LC.ink) : rgba(LC.dim, .8), v = l.gone ? 'no answer' : l.run && !l.known ? (l.on ? 'on' : 'off') : on ? null : 'idle';
-      const big = !sub && l.kw >= 1, F_ = FT(phone ? 13 : sub ? 10.5 : 11.5, 600), fc = !phone && !sub && !l.subs.length ? (l.run ? l.today : l.fc != null ? 'forecast ' + kwT(l.fc) : '') : '';
-      if (phone || sub) { const vw = v ? wide(v, FT(10.5)) : 58; txt(cut(l.n, F_, end - tx - vw - 10), tx, y + 4, F_, nc); if (v) txt(v, end, y + 4, FT(10.5), l.gone ? LC.hot : l.on ? LC.ok : rgba(LC.dim, .8), 'right'); else fig(l.kw, end, y + 5, sub ? 14 : 19, LC.ink2, 'right'); }
-      else if (l.subs.length) { const o = wide(l.n, F_); txt(l.n, tx - 14, y - wireW(k) / 2 - 11, F_, nc); if (v) txt(v, tx - 4 + o, y - wireW(k) / 2 - 11, FT(10), nc); else fig(l.kw, tx - 4 + o, y - wireW(k) / 2 - 10, 17, LC.ink); }
-      else { const fw = fc ? wide(fc, FT(9.5)) + 14 : 0; if (v) txt(v, tx, y + 4, FT(10.5), l.gone ? LC.hot : l.on ? LC.ok : rgba(LC.dim, .8)); else fig(l.kw, tx, y + (big ? 8 : 5), big ? 24 : 16, LC.ink); txt(cut(l.n, F_, end - tx - 82 - fw), tx + 82, y + 4, F_, nc); if (fc) txt(fc, end, y + 4, FT(9.5), rgba(LC.dim, .9), 'right'); }
-      hit(l.n, X, y - 13, end - X, 26, [[c, 'Using', l.gone ? 'no answer' : v || kwT(l.kw)]].concat(l.fc != null ? [[null, 'Forecast now', kwT(l.fc)]] : []).concat(l.late ? [[LC.sun, 'Its forecast failed', 'last plan']] : []).concat(l.run ? [[LC.ok, 'Run by Nimbus', l.cmd || '—'], [null, 'Today', l.today || '—']] : [])); }
-    for (const [e, X, y, cx, n] of L.ev) { tab(X, y, Math.abs(e.kw), LC.pri2, !!e.kw); glow(LC.pri2, e.kw ? 8 : 0, () => corners(cx - 5, y - 19, cx + n + 5, y + 19, 8, rgba(LC.pri2, e.kw ? 1 : .5), 1.5)); const tx = cx + n + 16, o = wide(pc(e.soc), SR(19, 400)) + 10, end = phone ? W - 6 : W - 30; txt(pc(e.soc), tx, y + (phone ? -1 : 2), SR(19, 400), LC.ink);
-      const line = e.kw > 0 ? 'charging ' + kwT(e.kw) : e.kw < 0 ? 'giving ' + kwT(e.kw) : 'idle'; txt(cut(e.n, FT(11.5, 600), end - tx - o), tx + o, y - 2, FT(11.5, 600), LC.pri2); txt(line, phone ? tx : tx + o, y + 15, FT(10), LC.dim);
-      hit(e.n, cx - 6, y - 20, n + 120, 40, [[LC.pri2, 'Charge', pc(e.soc)], [null, e.kw > 0 ? 'Charging' : e.kw < 0 ? 'Supplying' : 'Idle', e.kw ? kwT(e.kw) : '']]); }
-    // the core's housing: a rail each side, open where an inverter feeds it, and a port for every circuit
-    glow(LC.pri, 10, () => { x.fillStyle = '#dffcff'; for (const d of [-1, 1]) { const X = d > 0 ? SX + hw + 6 : SX - hw - 8.4; let y0 = CT; for (const [y, k] of L.ins.filter(q => q[2] === d).sort((a, b) => a[0] - b[0])) { const g = Math.max(8, wireW(k) / 2 + 9); x.fillRect(X, y0, 2.4, Math.max(0, y - g - y0)); y0 = y + g; x.strokeStyle = '#dffcff'; x.lineWidth = 2.2; for (const q of [-1, 1]) { x.beginPath(); x.moveTo(X + 1.2, y + q * g); x.lineTo(X + 1.2 + d * 9, y + q * (g + 9)); x.stroke(); } } x.fillRect(X, y0, 2.4, CB - y0); } });
-    if (!phone) { x.fillStyle = rgba(LC.ink2, .35); for (let y = CT + 14, k = 0; y < CB - 6; y += 20, k++) if (!L.ins.some(q => Math.abs(q[0] - y) < 28)) x.fillRect(SX - hw - 17, y, k % 5 ? 4 : 8, 1.4); }
-    for (const [y, c] of [[CT, GC], [CB, LC.vio]]) glow(c, 16, () => { x.fillStyle = c; x.beginPath(); x.roundRect(SX - hw - 15, y - 3, 2 * hw + 30, 6, 3); x.fill(); });
-    for (const [y, k, c] of L.ports) { const t = Math.max(10, wireW(k) + 7), a = SX + hw + 8, e = Math.min(6, t / 3); glow(c, k > 0 ? 13 : 0, () => { x.fillStyle = k > 0 ? 'rgb(' + mix(c, '#ffffff', .72) + ')' : rgba(LC.dim, .4); x.beginPath(); x.moveTo(a, y - t / 2); x.lineTo(a + 7, y - t / 2); x.lineTo(a + 13, y - t / 2 + e); x.lineTo(a + 13, y + t / 2 - e); x.lineTo(a + 7, y + t / 2); x.lineTo(a, y + t / 2); x.fill(); }); }
-    // the figures round it
-    const gl = h.grid == null ? 'GRID · NO METER' : h.grid < 0 ? 'SELLING' + (h.sell ? ' AT ' + h.sell : '') : h.grid > 0 ? 'BUYING' + (h.buy ? ' AT ' + h.buy : '') : 'GRID IDLE', prices = h.buy && h.sell ? 'buy ' + h.buy + ' · sell ' + h.sell : '', plan = isNaN(h.plan) ? '' : ' · plan ' + kwT(h.plan);
-    if (phone) { fig(Math.abs(h.grid || 0), 62, 32, 22, GC); txt(gl, 62, 49, FT(10.5, 600), GC); fig(h.house || 0, W - 10, 34, 30, '#ffffff', 'right'); txt('house' + plan, W - 10, 50, FT(10), LC.ink2, 'right'); const n = Math.max(1, h.today.length), st_ = (W - 70) / n; h.today.forEach(([q, v, c], k) => { txt(f(v, 1), 62 + k * st_, 80, SR(14), c); txt(q.replace('battery ', 'batt '), 62 + k * st_, 93, FT(8.5), LC.dim); }); }
-    else { fig(Math.abs(h.grid || 0), SX + 56, 50, 26, GC); txt(h.grid ? 'GRID · ' + gl : gl, SX + 56, 69, FT(11, 600), GC); if (prices) txt(prices, SX + 56, 84, FT(9.5), LC.dim);
-      fig(h.house || 0, SX, CB + 60, 48, '#ffffff', 'center'); txt('HOUSE NOW' + plan, SX, CB + 83, FT(11, 600), LC.ink2, 'center'); if (h.today.length) { txt('TODAY, kWh', 28, 30, FT(9.5, 600), LC.dim); const st_ = Math.min(104, (SX - 90) / h.today.length); h.today.forEach(([q, v, c], k) => { txt(f(v, 1), 28 + k * st_, 57, SR(21), c); txt(q, 28 + k * st_, 73, FT(9.5), LC.dim); }); }
-      const seg = (X, end, A_) => { const t = A_.reduce((p, q) => p + q[0], 0), k = (end - X - 4 * (A_.length - 1)) / t; for (const [n, c] of A_) { x.fillStyle = c; x.fillRect(X, 94, n * k, 4); X += n * k + 4; } }; x.fillStyle = rgba(LC.sun, .75); x.beginPath(); x.moveTo(28, 118); x.lineTo(28, 108); x.arcTo(28, 94, 42, 94, 14); x.lineTo(90, 94); x.lineTo(90, 98); x.lineTo(45, 98); x.arcTo(33, 98, 33, 110, 12); x.lineTo(33, 118); x.fill();
-      seg(94, SX - 76, [[15, rgba(LC.pri, .5)], [3, rgba(LC.vio, .75)], [9, rgba(LC.pri, .25)], [17, rgba(LC.sun, .32)], [4, rgba(GC, .65)]]); seg(SX + 76, W - 40, [[4, rgba(GC, .65)], [12, rgba(LC.pri, .25)], [3, rgba(LC.sun, .55)], [22, rgba(LC.vio, .4)], [14, rgba(LC.pri, .45)]]); }
-    hit('Grid', SX - 24, 4, phone ? 150 : 250, 84, [[GC, h.grid < 0 ? 'Selling' : h.grid > 0 ? 'Buying' : 'Idle', h.grid ? kwT(h.grid) : '']].concat(h.buy ? [[LC.hot, 'Buy', h.buy]] : []).concat(h.sell ? [[LC.ok, 'Sell', h.sell]] : []));
-  }
-
-  // ---- what moves
-  let sd = 7; const rnd = () => (sd = sd * 16807 % 2147483647) / 2147483647, bz = (p, t) => { const m = 1 - t, a = m * m * m, b = 3 * m * m * t, c = 3 * m * t * t, d = t * t * t; return [a * p[0][0] + b * p[1][0] + c * p[2][0] + d * p[3][0], a * p[0][1] + b * p[1][1] + c * p[2][1] + d * p[3][1]]; };
-  for (const [i, q] of L.R.entries()) { sd = 7 + i * 97; const n = q.kw > 0 ? Math.round(3 + q.w * .5) : 0, len = q.len = Math.hypot(q.p[3][0] - q.p[0][0], q.p[3][1] - q.p[0][1]) || 1; q.th = Array.from({ length: n }, (_, j) => ({ u: n > 1 ? j / (n - 1) - .5 : 0, p: j * 2.4 + rnd() * 2, f: .32 + rnd() * .25 }));
-    // the pace goes in steps, so a small change in power doesn't make every gleam jump
-    const v = (46 + 11 * Math.round(2 * Math.sqrt(q.kw))) / len, m = q.kw > 0 ? Math.max(1, Math.round(len / 210 * (.7 + Math.sqrt(q.kw) * .35))) : 0; q.dots = Array.from({ length: m }, (_, j) => ({ t: (j + rnd() * .5) / m, u: (rnd() - .5) * .8, v }));
-    const g = (k) => { const [a, , , d] = q.p, z = live.createLinearGradient(a[0], a[1], d[0], d[1]); z.addColorStop(0, rgba(q.c0, k)); z.addColorStop(1, rgba(q.c1, k)); return z; }; q.g = [g(.035), g(.07), g(.5)]; }
-  const path = (p) => { x.beginPath(); x.moveTo(...p[0]); x.bezierCurveTo(...p[1], ...p[2], ...p[3]); x.stroke(); };
-  function thread(q, T){ if (!q.kw) { x.strokeStyle = rgba(LC.dim, .3); x.lineWidth = .8; path(q.p); return; } const [a, b, c, d] = q.p, o0 = q.o0, o1 = q.o1;
-    x.lineWidth = q.w * 2.2 + 8; x.strokeStyle = q.g[0]; path(q.p); x.lineWidth = q.w + 3; x.strokeStyle = q.g[1]; path(q.p); x.strokeStyle = q.g[2]; x.lineWidth = .85;
-    for (const t of q.th) { const o = t.u * q.w, e = o + Math.sin(T * t.f + t.p) * q.w * .22, g = o + Math.cos(T * t.f * .9 + t.p) * q.w * .22; path([[a[0] + o0[0] * o, a[1] + o0[1] * o], [b[0] + o0[0] * e, b[1] + o0[1] * e], [c[0] + o1[0] * g, c[1] + o1[1] * g], [d[0] + o1[0] * o, d[1] + o1[1] * o]]); }
-    for (const z of q.dots) { const t = (z.t + T * z.v) % 1, t0 = Math.max(0, t - Math.min(.45, 92 / q.len)), al = Math.min(1, t * 6, (1 - t) * 6), o = z.u * q.w, at = (n) => { const P = bz(q.p, n); return [P[0] + (o0[0] * (1 - n) + o1[0] * n) * o, P[1] + (o0[1] * (1 - n) + o1[1] * n) * o]; }, S_ = Array.from({ length: 11 }, (_, i) => at(t0 + (t - t0) * i / 10));
-      for (const [lw, c, k] of [[3.6, t < .5 ? q.c0 : q.c1, .5], [1.3, '#ffffff', .95]]) { const g = x.createLinearGradient(...S_[0], ...S_[10]); g.addColorStop(0, rgba(c, 0)); g.addColorStop(.55, rgba(c, .3 * k * al)); g.addColorStop(1, rgba(c, k * al)); x.strokeStyle = g; x.lineWidth = lw; x.beginPath(); S_.forEach((P, i) => i ? x.lineTo(...P) : x.moveTo(...P)); x.stroke(); } } }
-  const src = L.ins.filter(q => q[1] > 0).map(q => [q[0], q[1]]).concat(h.grid > 0 ? [[CT, h.grid]] : []).concat(h.evs.some(e => e.kw < 0) ? L.ev.filter(q => q[0].kw < 0).map(q => [q[2], -q[0].kw]) : []), tot = src.reduce((t, q) => t + q[1], 0), mid = tot ? src.reduce((t, q) => t + q[0] * q[1], 0) / tot : (CT + CB) / 2;
-  // the bricks are set so that one sits exactly where each live link plugs in; between them they are spread evenly
-  const plug = L.ports.filter(q => q[1] > 0).map(q => ({ y: q[0], k: q[1], c: q[2] })), pins = [CT + 8]; for (const y of plug.map(q => q.y).concat(src.map(q => q[0])).sort((a, b) => a - b)) if (y - pins[pins.length - 1] > 8 && CB - 8 - y > 8) pins.push(y); pins.push(CB - 8);
-  const rows = [pins[0]]; for (let i = 1; i < pins.length; i++) { const d = pins[i] - pins[i - 1], n = Math.max(1, Math.round(d / 10)); for (let k = 1; k <= n; k++) rows.push(pins[i - 1] + d * k / n); }
-  const heart = rows.map(y => { const d = (y - mid) / (y < mid ? Math.max(1, mid - CT) : Math.max(1, CB - mid)), e = Math.abs(d), c = d < 0 ? mix(LC.pri, GC === LC.dim ? LC.pri : GC, Math.max(0, (e - .35) / .65)) : mix(LC.pri, LC.vio, Math.max(0, (e - .3) / .7));
-    let hot = Math.max(0, ...src.map(([p, n]) => Math.exp(-Math.pow((y - p) / (18 + wireW(n) * 1.3), 2)) * (.55 + .45 * n / tot))), own = c; for (const q of plug) { const z = Math.exp(-Math.pow((y - q.y) / (2 + wireW(q.k) * .9), 2)) * Math.min(1, .72 + .12 * Math.sqrt(q.k)); if (z > hot) { hot = z; own = mix(LC.pri, q.c, .75 * z); } } return { y, e, hot, c: own }; });
-  const halo = src.map(([y, n]) => { const q = (90 + Math.sqrt(n) * 42) * (phone ? .6 : 1), g = live.createRadialGradient(SX, y, 0, SX, y, q); g.addColorStop(0, 'rgba(140,245,255,' + (.2 + .28 * n / tot) + ')'); g.addColorStop(.4, 'rgba(63,200,240,.08)'); g.addColorStop(1, 'rgba(63,227,240,0)'); return [y, q, g]; });
-  function core(T){ for (const [y, q, g] of halo) { x.fillStyle = g; x.fillRect(SX - q, y - q, 2 * q, 2 * q); }
-    for (const { y, e, hot, c } of heart) { const ph = ((T * .9 - e * 1.6) % 1 + 1) % 1, p = tot ? Math.pow(Math.max(0, 1 - ph * 1.7), 2) : 0, m = Math.max(p * .8, hot), a = Math.min(1, .24 + .76 * m), z = hw * .6;
-      if (m > .15) { x.fillStyle = 'rgba(' + c + ',' + .16 * m + ')'; x.fillRect(SX - hw - 5, y - 7, 2 * hw + 10, 14); } x.fillStyle = 'rgba(' + c + ',' + a * .62 + ')'; x.fillRect(SX - hw, y - 3.3, 2 * hw, 6.6); if (m > .2) { x.fillStyle = 'rgba(238,255,255,' + a * .5 + ')'; x.fillRect(SX - z, y - 3.3, 2 * z, 6.6); x.fillRect(SX - z * .5, y - 3.3, z, 6.6); } } }
-  function rays(T){ for (const [z, X, y] of L.str) { if (z.kw <= .02) continue; const t = wireW(z.kw) + 12, d = phone ? 1 : -1; for (let k = 0; k < 9; k++) { const u = k / 8 - .5, q = (4 + Math.min(16, z.kw * 3.2)) * (1 - Math.abs(u) * 1.1) * (.7 + .3 * Math.sin(T * 1.7 + k * 1.9)) * (phone ? .5 : 1); x.strokeStyle = rgba(LC.sun, .75 - Math.abs(u) * .8); x.lineWidth = 1; x.beginPath(); x.moveTo(X + d * 5, y + u * t); x.lineTo(X + d * (5 + q), y + u * t * 1.3); x.stroke(); } } }
-  function plates(T){ for (const [i, Y, k] of L.inv) { const on = k > .02 || i.batt; for (let j = 0; j < 7; j++) { const p = on ? Math.max(0, 1 - Math.abs((T * 4 + Y) % 9 - j) / 1.8) : 0, q = 22 - Math.abs(j - 3) * 1.6, X = L.IX - 27 + j * 8.2; if (p > .1) { x.fillStyle = rgba(LC.sun, .22 * p); x.fillRect(X - 3, Y - q - 3, 10.4, 2 * q + 6); } x.fillStyle = p > .35 ? 'rgba(255,246,222,' + (.6 + .4 * p) + ')' : rgba(LC.sun, on ? .6 : .2); x.fillRect(X, Y - q, 4.4, 2 * q); } } }
-  function cell(X, Y, n, soc, c, T, d){ const N = Math.round(n / 5.2), q = n / N, lit = (soc || 0) / 100 * N; for (let k = 0; k < N; k++) { const on = k < Math.floor(lit), nx = k === Math.floor(lit) && d > 0, z = ((d * T * 9) % (N + 7) + N + 7) % (N + 7), run = d ? Math.max(0, 1 - Math.abs(z - k) / 2.4) : 0; x.fillStyle = on ? rgba(c, .55 + .45 * run) : nx ? rgba(c, .2 + .45 * (.5 + .5 * Math.sin(T * 4))) : rgba(c, .1); x.fillRect(X + k * q + 1, Y - 14, Math.max(1.4, q - 2), 28); } }
-  function draw(T){ x = live; x.clearRect(0, 0, W, H); x.globalCompositeOperation = 'lighter'; for (const q of L.R) thread(q, T); rays(T); core(T); x.globalCompositeOperation = 'source-over'; plates(T); for (const [b, X, y, n, d] of L.bat) cell(X, y, n, b.soc, LC.pri, T, d); for (const [e, , y, X, n] of L.ev) cell(X, y, n, e.soc, LC.pri2, T, Math.sign(e.kw)); x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.drawImage(still, 0, 0); x.restore(); }
-  const stand = () => { x = fixed; x.clearRect(0, 0, W, H); L.hits.length = 0; standing(); };
-  stand(); STAGES.topology.push({ frame: draw }); draw(REDUCE ? 0 : performance.now() / 1000);
-  if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => { if (cv.isConnected) { stand(); if (REDUCE) draw(0); } });
-  ov.innerHTML = L.hits.map((q, i) => '<button type="button" class="hit sq" data-n="' + i + '" aria-label="' + esc(q.n) + '" style="left:' + (q.X * s).toFixed(1) + 'px;top:' + (q.Y * s).toFixed(1) + 'px;width:' + (q.a * s).toFixed(1) + 'px;height:' + (q.b * s).toFixed(1) + 'px"></button>').join('');
-  ov.querySelectorAll('.hit').forEach(b => { const show = () => { const q = L.hits[+b.dataset.n]; if (!q) return; tip.innerHTML = '<b>' + esc(q.n) + '</b>' + tipRows(q.rows); placeTip(tip, box, Math.min(W - 40, q.X + Math.min(q.a, 150)) * s, (q.Y + q.b / 2) * s); }, hide = () => { tip.hidden = true; }; b.addEventListener('pointerenter', show); b.addEventListener('focus', show); b.addEventListener('click', show); b.addEventListener('pointerleave', hide); b.addEventListener('blur', hide); });
+  STAGES.topology.push(coreStage(box, L, L.phone ? 0 : room, cw));
 }
 
 /* =================== SCORECARD =================== */
