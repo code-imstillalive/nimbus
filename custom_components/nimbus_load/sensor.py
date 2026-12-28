@@ -3156,6 +3156,14 @@ class NimbusTopologyConfigSensor(SensorEntity):
                         **{k: subentry.data.get(k) for k in _BATTERY_TOWER_KEYS},
                     }
                 )
+        # By name, 2 before 10, not in the order they were added: a home that added
+        # its towers as 2, 4, 1, 3 saw them drawn that way (household, 28 Dec 2026).
+        battery_towers.sort(
+            key=lambda t: [
+                int(part) if i % 2 else part.casefold()
+                for i, part in enumerate(re.split(r"(\d+)", str(t["title"] or "")))
+            ]
+        )
         return power_sources, pv_strings, battery_towers
 
     def _topology_lists(self) -> tuple[list[dict], list[dict], list[dict]]:

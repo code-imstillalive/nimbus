@@ -29,6 +29,15 @@ function nimbusDispatchNoP2p(hass, plan) {
     && !rows.some((p) => parseFloat(p.p2p_rate) > 0 || parseFloat(p.bonus_price) > 0);
 }
 
+// The price columns of the forecast table that say nothing in this plan: no fee
+// (0.05 c or more) and no consolidated price in any of its periods.
+function nimbusDispatchUnusedColumns(plan) {
+  const rows = Array.isArray(plan) ? plan : [], num = (v) => parseFloat(v) || 0;
+  const moved = (p) => p.import_price_source === "consolidated" && p.consolidated_import_price != null && !isNaN(parseFloat(p.consolidated_import_price));
+  const fee = (p) => num(p.import_price) - num(moved(p) ? p.consolidated_import_price : p.import_price_raw);
+  return [rows.some((p) => Math.abs(fee(p)) >= 0.0005) ? "" : "Fees", rows.some(moved) ? "" : "Cons"].filter(Boolean);
+}
+
 class NimbusDispatchCardV4 extends HTMLElement {
   // nimbus issue #551 (Mark Purcell): this card's own setConfig() below
   // already tolerates a missing/empty config -- every field degrades
@@ -918,7 +927,7 @@ class NimbusDispatchCardV4 extends HTMLElement {
             // auto layout shares spare width by each column's longest
             // content. The heading already says "now until midnight".
             '<td colspan="2" style="font-weight:700;">Total</td>' +
-            '<td class="num"></td><td class="num"></td><td class="num"></td>' +
+            '<td class="num"></td><td class="num col-fees"></td><td class="num col-cons"></td><td class="num"></td>' +
             '<td class="num col-p2p-total"><span class="p2p-pill">+' + money.amount + ftDayP2p.toFixed(2) + '</span></td>' +
             '<td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td>' +
             '<td class="num ' + totalNetClass + '" style="font-weight:700;">' + money.amount + ftDayNet.toFixed(2) + '</td>' +
@@ -1046,6 +1055,14 @@ class NimbusDispatchCardV4 extends HTMLElement {
       );
     }
     const forecastRows = ftRows.join('');
+    // Fees and Cons only where they say something (Mark Purcell, 28 Dec 2026).
+    // Looked for in the whole plan, not only in the rows shown, so a column is
+    // back with the first plan after a fee is entered or consolidation is on.
+    // The link beside the legend shows them anyway.
+    const ftUnused = nimbusDispatchUnusedColumns(fc);
+    let ftAll = false;
+    try { ftAll = window.localStorage.getItem('nimbus_all_columns') === '1'; } catch (e) { /* per-viewer only */ }
+    const ftHide = (c) => !ftAll && ftUnused.includes(c);
     const FT_ROWS = ftPeriodCount;
 
     if (!this._built) { this.attachShadow({mode: 'open'}); this._built = true; }
@@ -1299,7 +1316,8 @@ class NimbusDispatchCardV4 extends HTMLElement {
         'table.ftable tr.now-row td:first-child { border-left: 2px solid #ff4d8d; }' +
         'table.ftable tr.total-row td { background: rgba(255,213,79,0.06); border-top: 1px solid rgba(255,213,79,0.25); border-bottom: 1px solid rgba(255,213,79,0.25); }' +
         '.now-tag { font-size: 0.78em; text-transform: uppercase; letter-spacing: 0.06em; color: #ff4d8d; opacity: 0.85; margin-left: 4px; }' +
-        'table.no-p2p .col-p2p, table.no-p2p .col-p2p-total { display: none; }' +
+        'table.no-p2p .col-p2p, table.no-p2p .col-p2p-total, table.no-fees .col-fees, table.no-cons .col-cons { display: none; }' +
+        '.ft-columns { background: none; border: 0; padding: 0; font: inherit; color: #4fa3ff; cursor: pointer; text-decoration: underline; }' +
         '.p2p-pill { display: inline-block; background: rgba(255,213,79,0.16); color: #ffd54f; border: 1px solid rgba(255,213,79,0.35);' +
           ' border-radius: 10px; padding: 1px 9px; font-weight: 700; font-size: 0.92em; }' +
         // nimbus issue #456: 56px gave the SOURCE indicator noticeably
@@ -1573,12 +1591,15 @@ class NimbusDispatchCardV4 extends HTMLElement {
         '<div class="section-label" style="margin-top:0;">Forecast Intervals -- now until midnight (' + FT_ROWS + ' periods shown)</div>' +
         '<div class="ftable-note">' +
           '<span class="source-bar" style="display:inline-flex; vertical-align:middle; width:28px;"><span class="seg seg-a" style="width:60%"></span><span class="seg seg-b" style="width:40%"></span></span> Source = Solar (orange) / Grid (blue) share &middot; ' +
-          ('Buy&cent; = raw commodity price &middot; Fees&cent; = network TOU/certificates on top &middot; Cons&cent; = how far price consolidation moved Buy&cent; (violet, blank when it did not)' +
+          ('Buy&cent; = raw commodity price' +
+            (ftHide('Fees') ? '' : ' &middot; Fees&cent; = network TOU/certificates on top') +
+            (ftHide('Cons') ? '' : ' &middot; Cons&cent; = how far price consolidation moved Buy&cent; (violet, blank when it did not)') +
             (this._noP2p ? '' : ' &middot; P2P&cent; = real total P2P rate (Sell&cent; + bonus, gold when active, 0 otherwise) &middot; &#9889; = period counts toward tonight\'s matched P2P volume')
           ).replace(/&cent;/g, money.centSign === '\u00a2' ? '&cent;' : ' ' + money.centSign) +
+          (ftUnused.length ? ' &middot; Not used here: ' + ftUnused.join(', ') + ' <button type="button" class="ft-columns" id="ft-columns">' + (ftAll ? 'hide' : 'show') + '</button>' : '') +
         '</div>' +
         this._batteryChips(fcEnt) +
-        '<div class="ftable-wrap"><table class="ftable' + (this._noP2p ? ' no-p2p' : '') + '">' +
+        '<div class="ftable-wrap"><table class="ftable' + (this._noP2p ? ' no-p2p' : '') + (ftHide('Fees') ? ' no-fees' : '') + (ftHide('Cons') ? ' no-cons' : '') + '">' +
           '<thead><tr>' +
             // nimbus #459: each header cell carries a .hdr-name and .hdr-unit
             // span. Wide format shows both inline ("Buy\u00a2" reads as one
@@ -1687,6 +1708,12 @@ class NimbusDispatchCardV4 extends HTMLElement {
     if (fresh(killSwitch)) killSwitch.addEventListener('click', () => this._toggleArmed());
     const solveNowBtn = this.shadowRoot.getElementById('solve-now-btn');
     if (fresh(solveNowBtn)) solveNowBtn.addEventListener('click', () => this._solveNow());
+    const columnsBtn = this.shadowRoot.getElementById('ft-columns');
+    if (fresh(columnsBtn)) columnsBtn.addEventListener('click', () => {
+      try { window.localStorage.setItem('nimbus_all_columns', window.localStorage.getItem('nimbus_all_columns') === '1' ? '0' : '1'); } catch (e) { /* per-viewer only */ }
+      this._clearRenderThrottle();
+      this._render();
+    });
     this.shadowRoot.querySelectorAll('.risk-slider').forEach(el => {
       if (!fresh(el)) return;
       const valueLabel = () => this.shadowRoot.querySelector('[data-risk-value="' + el.dataset.entity + '"]');

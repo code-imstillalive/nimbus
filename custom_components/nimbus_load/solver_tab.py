@@ -1844,7 +1844,7 @@ def _night_card() -> dict[str, Any]:
         "{% set p, r = a.plan, a.real %}"
         "{% macro n(v) %}{{ '%.1f' | format(v) if v is number else '—' }}{% endmacro %}"
         "{{ a.summary }}\n\n"
-        "| kWh | House | Exported | Bought | Solar | Battery at the end |\n"
+        "| kWh | House | Exported | Bought | Solar | Battery at end |\n"
         "|:---|---:|---:|---:|---:|---:|\n"
         "| Planned | {{ n(p.house) }} | {{ n(p.grid_out) }} | {{ n(p.grid_in) }} "
         "| {{ n(p.solar) }} | {{ n(p.level_end) }} % |\n"
@@ -1934,7 +1934,6 @@ def _nights_chart(
         yaxis=[{"decimals": 1}],
         apex_config=_zero_line(),
     )
-    card["grid_options"] = {"rows": 6}
     card["header"]["show_states"] = False
     card["visibility"] = [
         {
@@ -1953,6 +1952,19 @@ _NIGHT_CAUSES = (
     ("Battery, losses", "battery_and_losses", "#3ddc84"),
     ("Starting level", "starting_level", "#ff7043"),
 )
+
+
+def _night_and_battery(
+    card: dict[str, Any], card_rows: int, chart: dict[str, Any], chart_rows: int
+) -> dict[str, Any]:
+    """A card and the chart of the same nights under it, each at its own height."""
+    return _section(
+        [
+            {**card, "grid_options": {"rows": card_rows}},
+            {**chart, "grid_options": {"rows": chart_rows}},
+        ],
+        2,
+    )
 
 
 def _night_chart() -> dict[str, Any]:
@@ -2054,6 +2066,21 @@ _FILL_SCROLL = "ha-card { height: 100%; box-sizing: border-box; overflow-y: auto
 _QUALITY_STYLE: Any = {
     ".": _FILL_NO_SCROLL,
     "ha-markdown$": "th, td { padding-top: 2px; padding-bottom: 2px; }",
+}
+# The night card's two tables stand side by side while they fit, with the small
+# print under the first; on a phone they wrap. HA puts each table in a block of
+# its own inside ha-markdown's shadow root, so it is that block that floats.
+_TABLES_BESIDE: Any = {
+    ".": _FILL_SCROLL,
+    "ha-markdown$": (
+        "ha-markdown-element { display: flow-root; } "
+        "p { margin-top: 0; margin-bottom: 6px; } "
+        "div:has(> table) { float: right; max-width: 100%; margin-bottom: 8px; } "
+        "div:has(> table):not(div:has(> table) ~ div) { float: left; } "
+        "div:has(> table) ~ p { clear: left; } "
+        "table { font-size: 0.85em; line-height: 1.3; margin: 0; } "
+        "th, td { padding: 2px 5px; } th { width: 0; } td { white-space: nowrap; }"
+    ),
 }
 
 
@@ -2281,8 +2308,15 @@ def template() -> list[dict[str, Any]]:
         _section([_styled(_energy_pie(), _FILL)], 2, half),
         banners["Performance"],
         _section([_cost_chart()], 4, {"rows": 6}),
-        _section([_night_card(), _night_chart()], 2),
-        _section([_battery_card(), _battery_chart()], 2),
+        # Household, 28 Dec 2026: "tight no gaps". The longer card pushed its column
+        # down and left a hole beside the shorter one. 7 + 6 rows = 5 + 8 rows, so
+        # both columns end on one line.
+        _night_and_battery(
+            _styled(_night_card(), _TABLES_BESIDE), 7, _night_chart(), 6
+        ),
+        _night_and_battery(
+            _styled(_battery_card(), _FILL_SCROLL), 5, _battery_chart(), 8
+        ),
         _section([_styled(_HOUSEHOLD_QUALITY, _QUALITY_STYLE)], 1, row),
         _section([_styled(_glance_chart(), _CHART_FIGURES_BELOW)], 1, row),
         _section([_styled(_score_chart(), _CHART_FIGURES_BELOW)], 1, row),

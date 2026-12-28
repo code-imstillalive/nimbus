@@ -323,16 +323,16 @@ def test_the_sliders_are_sliders():
     )
     for c in (night, battery):
         assert c["visibility"][0]["state_not"] == ["unknown", "unavailable"]
-    paired = [
-        [c["type"] for c in s["cards"]]
-        for s in solver_tab.template()
-        if s["cards"][0] | {"grid_options": 0}
-        in (
-            solver_tab._night_card() | {"grid_options": 0},
-            solver_tab._battery_card() | {"grid_options": 0},
-        )
-    ]
-    assert paired == [["markdown", "custom:nimbus-chart-card"]] * 2
+    texts = [solver_tab._night_card()["content"], solver_tab._battery_card()["content"]]
+    paired = [s for s in solver_tab.template() if s["cards"][0].get("content") in texts]
+    assert [[c["type"] for c in s["cards"]] for s in paired] == [
+        ["markdown", "custom:nimbus-chart-card"]
+    ] * 2
+    # test_both_columns_end_on_one_line (household, 28 Dec 2026: "tight no
+    # gaps"): the longer night card pushed its chart down, with a hole beside it.
+    assert [s["column_span"] for s in paired] == [2, 2]
+    heights = [sum(c["grid_options"]["rows"] for c in s["cards"]) for s in paired]
+    assert heights[0] == heights[1]
     chart_js = (
         pathlib.Path(solver_tab.__file__).parent / "frontend" / "nimbus-chart-card.js"
     ).read_text(encoding="utf-8")
