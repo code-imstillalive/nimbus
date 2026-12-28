@@ -168,6 +168,47 @@ def test_renamed_and_pathless_tabs_are_the_households_own():
     assert auto["told"] == [True, False]
     assert auto["listed"][0]["strategyType"] == "dashboard"
 
+    # test_lightstream_finds_the_self_updating_tabs_once_the_old_ones_are_gone
+    harness = """
+    globalThis.HTMLElement = class {}; const defs = {}, went = [];
+    globalThis.window = globalThis; window.addEventListener = () => {}; window.dispatchEvent = () => {};
+    globalThis.CustomEvent = class {}; globalThis.history = { pushState: (a, b, url) => went.push(url) };
+    globalThis.customElements = { get: (n) => defs[n], define: (n, k) => { defs[n] = k; } };
+    const frame = { style: {} };
+    globalThis.document = { createElement: () => frame };
+    require("vm").runInThisContext(require("fs").readFileSync(process.argv[1], "utf8"));
+    const own = { strategy: { type: "custom:nimbus" } }, old = { views: [{ path: "solver-new" }] };
+    const press = async (boards) => {
+      const card = Object.create(defs["nimbus-lightstream-card"].prototype);
+      const hass = { callWS: async (m) => {
+        if (m.type === "lovelace/dashboards/list") return Object.keys(boards).map((url_path) => ({ url_path }));
+        if (!boards[m.url_path]) throw new Error("no such dashboard");
+        return boards[m.url_path];
+      } };
+      Object.assign(card, { shadowRoot: { append() {} }, _hass: hass, _config: { standard: "/old" } });
+      card._open(); frame.nimbusHost.openStandard("solver");
+      await new Promise((r) => setTimeout(r, 10));
+    };
+    (async () => {
+      await press({ old, other: own }); await press({ map: {}, other: own }); await press({ old: own }); await press({});
+      console.log(JSON.stringify(went)); process.exit(0);
+    })();
+    """
+    run = subprocess.run(
+        ["node", "-e", harness, str(CARD.parent / "nimbus-lightstream-card.js")],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+        timeout=30,
+    )
+    assert json.loads(run.stdout) == [
+        "/old/solver-new",  # theirs is there: theirs opens
+        "/other/solver",  # theirs is gone: the self-updating one
+        "/old/solver",
+        "/old",
+    ]
+
     # test_the_control_panel_hides_p2p_abroad_unless_used (nimbus #2872)
     text = (CARD.parent / "nimbus-dispatch-card-v4.js").read_text(encoding="utf-8")
     assert "(this._noP2p ? '' : '<span><span class=\"dot\"" in text  # the legend

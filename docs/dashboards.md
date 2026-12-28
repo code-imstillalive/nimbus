@@ -68,7 +68,9 @@ Standard*, and opens it. Adding a dashboard needs an admin.)
   layout of your own, use the paste-in dashboard below. You can have both.
 - Home Assistant's **Take control** (the pencil, then **⋮** in the window that
   opens) turns it into an ordinary dashboard you can edit. From then on it no longer updates itself.
-- A dashboard you already have is not changed.
+- A dashboard you already have is not changed. You can keep both, or delete the
+  old one once you're happy; first check it for cards of your own. Lightstream's
+  *Standard* button then opens this one.
 - If it opens while Home Assistant is starting, it says the tabs could not be
   read, and shows them by itself once Nimbus is running.
 
