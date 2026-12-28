@@ -332,9 +332,23 @@
       },
       "device_setup_review": {
         "title": "Review what Nimbus finds",
-        "description": "What Nimbus finds now that differs from your device setup. New sources, renames and new devices are ticked; an alternative to a source you confirmed never is. Untick anything you don't want.{batteries}",
+        "description": "What Nimbus finds now that differs from your device setup. New sources, renames and new devices are ticked; an alternative to a source you confirmed never is. Untick anything you don't want. Solar or a battery that may be one you already have is asked about on the next page.{batteries}",
         "data": {
           "choices": "Changes to save",
+          "linked": "Already answered: part of a device you have (untick one to be asked again)",
+          "capacity_kwh_1": "Battery 1's usable capacity",
+          "capacity_kwh_2": "Battery 2's usable capacity",
+          "capacity_kwh_3": "Battery 3's usable capacity",
+          "capacity_kwh_4": "Battery 4's usable capacity"
+        }
+      },
+      "device_setup_match": {
+        "title": "Is this the {what} you already have?",
+        "description": "Your device setup already has: **{yours}**. Home Assistant also lists the {what} below, under other sensors. Often these are parts or second counters of the same equipment.\n\nTick each one where it belongs. Nothing is ticked for you, and one you leave out is asked about again next time. Saying it is part of what you have replaces none of your sensors.{batteries}",
+        "data": {
+          "same": "Part of what I already have",
+          "stored_device": "Part of which one?",
+          "separate": "A device of its own, not in the setup yet",
           "capacity_kwh_1": "Battery 1's usable capacity",
           "capacity_kwh_2": "Battery 2's usable capacity",
           "capacity_kwh_3": "Battery 3's usable capacity",
@@ -423,6 +437,9 @@
       "binding_refused": "One of the ticked sources can't be read with its unit. Untick it and try again.",
       "revision_conflict": "The device setup changed while you were reviewing. Open the review again.",
       "nothing_to_confirm": "Nothing to save.",
+      "match_both": "One is ticked in both lists. Tick it in one of them only.",
+      "match_which": "Choose which of your devices the ticked ones are part of.",
+      "match_capacity": "A battery of its own needs its usable capacity.",
       "confirm_refused": "The changes could not be saved.",
       "unknown_device": "That device is no longer in the device setup. Open Edit a source again.",
       "choose_shadow_first": "Move the device setup to shadow first (Device setup, Dry run).",

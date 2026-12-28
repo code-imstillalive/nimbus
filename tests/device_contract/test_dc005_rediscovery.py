@@ -230,3 +230,134 @@ def test_dc_r02_f06_confirming_a_rename_or_a_new_device_applies_only_what_was_of
     assert battery["bindings"]
     assert all(b["provenance"]["confirmed"] for b in battery["bindings"].values())
     assert sorted(changed) == sorted(("battery", role) for role in battery["bindings"])
+
+    # test_solar_or_a_battery_under_other_sensors_may_be_the_one_already_there
+    # nimbus-issues 53: a home whose device setup has one solar and one
+    # battery, and an Energy Dashboard that lists the same equipment as strings
+    # and counters. None shares a sensor, so each was offered as new, ticked.
+    def solar(name):
+        return {
+            "type": "solar",
+            "name": name,
+            "stat_energy_from": f"sensor.{name}_kwh",
+            "stat_rate": f"sensor.{name}_w",
+        }
+
+    def pack(name):
+        return {
+            "type": "battery",
+            "name": name,
+            "stat_energy_from": f"sensor.{name}_out",
+            "stat_energy_to": f"sensor.{name}_in",
+            "stat_rate": f"sensor.{name}_w",
+        }
+
+    def home(*sources):
+        return _propose({"energy_sources": list(sources)}, {})
+
+    def new(result):
+        return [d for d in result.differences if d["kind"] == "new_device"]
+
+    def same(ident, target):
+        return {"kind": "same_device", "device": ident, "stored_device": target}
+
+    def held(document, ident):
+        return next(d for d in document["devices"] if d["id"] == ident)
+
+    east_west_pack = home(solar("east"), solar("west"), pack("pack"))
+    r = dd.rediscover(stored, east_west_pack)
+    assert [[m["id"] for m in d["may_be"]] for d in new(r)] == [
+        ["solar"],
+        ["solar"],
+        ["battery"],
+    ]
+    ids = [d["device"]["id"] for d in new(r)]
+    linked, refusals, changed = dd.apply_confirmation(
+        stored,
+        r,
+        [same(ids[0], "solar"), same(ids[1], "solar"), same(ids[2], "battery")],
+    )
+    # Said to be the same: nothing the devices are bound to moved, and it is
+    # never asked, nor offered as an alternative, again.
+    assert (refusals, changed) == ([], [])
+    for ident in ("solar", "battery"):
+        assert held(linked, ident)["bindings"] == held(stored, ident)["bindings"]
+    assert not [p for p in dc.validate(linked) if p not in dc.validate(stored)]
+    again = dd.rediscover(linked, east_west_pack)
+    assert (again.differences, len(again.linked)) == ([], 3)
+    # Taken back, one is asked about again and the others stay answered.
+    undone, refusals, _ = dd.apply_confirmation(
+        linked, again, [{"kind": "unlink", "device": ids[1]}]
+    )
+    assert refusals == []
+    asked = dd.rediscover(undone, east_west_pack)
+    assert ([d["device"]["name"] for d in new(asked)], len(asked.linked)) == (
+        ["west"],
+        2,
+    )
+
+    # test_the_only_candidate_fills_empty_roles_and_undo_empties_them
+    bare = copy.deepcopy(stored)
+    for role in ("charge_energy", "discharge_energy"):
+        held(bare, "battery")["bindings"].pop(role)
+    r = dd.rediscover(bare, home(pack("pack")))
+    filled, _, changed = dd.apply_confirmation(bare, r, [same("battery", "battery")])
+    assert sorted(changed) == [
+        ("battery", "charge_energy"),
+        ("battery", "discharge_energy"),
+    ]
+    again = dd.rediscover(filled, home(pack("pack")))
+    assert again.differences == []
+    undone, _, _ = dd.apply_confirmation(
+        filled, again, [{"kind": "unlink", "device": "battery"}]
+    )
+    assert undone == bare
+    # One of two may be a part of the total, so neither fills anything.
+    r = dd.rediscover(bare, home(pack("a"), pack("b")))
+    _, _, changed = dd.apply_confirmation(bare, r, [same("battery", "battery")])
+    assert changed == []
+
+    # test_a_second_battery_is_still_a_second_battery
+    r = dd.rediscover(stored, home(pack("garage")))
+    choice = {"kind": "new_device", "device": "battery", "capacity": capacity}
+    two, refusals, _ = dd.apply_confirmation(stored, r, [choice])
+    assert refusals == []
+    assert [d["id"] for d in two["devices"] if d["kind"] == "battery"] == [
+        "battery",
+        "battery_2",
+    ]
+    assert dd.rediscover(two, home(pack("garage"))).differences == []
+    # With two stored, both are named; an answer for neither, or two answers
+    # for one, changes nothing.
+    r = dd.rediscover(two, home(pack("shed")))
+    assert [m["id"] for m in new(r)[0]["may_be"]] == ["battery", "battery_2"]
+    for bad in (
+        [same("battery", "solar")],
+        [same("battery", "battery_2"), choice],
+        [{"kind": "unlink", "device": "battery"}],
+    ):
+        document, refusals, _ = dd.apply_confirmation(two, r, bad)
+        assert refusals and document == two
+
+    # test_a_summed_solar_knows_each_of_its_strings
+    summed = copy.deepcopy(stored)
+    held(summed, "solar")["bindings"] = {
+        "power": {
+            "sources": [
+                {"kind": "entity_state", "entity_id": "sensor.east_w"},
+                {"kind": "entity_state", "entity_id": "sensor.west_w"},
+            ],
+            "combine": "sum",
+        }
+    }
+    assert dd.rediscover(summed, home(solar("east"), solar("west"))).differences == []
+    # A string is not the whole: its energy is not offered as the system's.
+    assert dd.rediscover(summed, home(solar("east"))).differences == []
+
+    # test_a_home_with_none_yet_is_offered_new_ones_as_before
+    empty = copy.deepcopy(stored)
+    empty["devices"] = [
+        d for d in empty["devices"] if d["kind"] not in ("solar", "battery")
+    ]
+    r = dd.rediscover(empty, east_west_pack)
+    assert len(new(r)) == 3 and not any("may_be" in d for d in new(r))

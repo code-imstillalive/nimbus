@@ -8,6 +8,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **Device setup no longer offers the solar or battery you already have as a new one.** Home Assistant's Energy Dashboard often lists one solar system as its strings, or one battery under a second set of counters. Nimbus saw other sensors, called each a new device and ticked it, so saving put the same equipment in twice. It now asks, on a page of its own and with nothing ticked: *part of what I already have*, or *a device of its own*. The answer is remembered, and can be taken back on the same screen. Reported by Mark Purcell.
+
 ## [0.155.0] - 2026-12-28
 
 **Lightstream's Solver tab opens in every home, the forecast table drops columns that say nothing, and the Solver tab has no hole beside last night.**
