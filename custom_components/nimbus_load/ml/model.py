@@ -1550,10 +1550,9 @@ def train_model(
         # directly (same pattern already used for grid_idx_val above)
         # and casting each element explicitly avoids that ambiguity.
         for idx_raw, y_true_raw in zip(grid_idx_tr, y_tr, strict=True):
-            idx = int(idx_raw)
             y_true = float(y_true_raw)
-            week_ago_idx = idx - week_steps
-            week_val = load_vals[week_ago_idx] if week_ago_idx >= 0 else None
+            week_ago = int(idx_raw) - week_steps
+            week_val = load_vals[week_ago] if week_ago >= 0 else None
             if week_val is not None:
                 mase_diffs.append(abs(y_true - week_val))
         # Recorded regardless of whether the threshold below is met --

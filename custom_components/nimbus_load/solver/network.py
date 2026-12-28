@@ -4836,8 +4836,10 @@ def _build_plan_once(
                 intercept = powers[seg_i] - slope * socs[seg_i]
                 for t in range(n):
                     if t == 0:
-                        rhs = intercept + slope * b.initial_soc_kwh
-                        p.add_ub_constraint({var_list[t]: 1.0}, rhs)
+                        p.add_ub_constraint(
+                            {var_list[t]: 1.0},
+                            intercept + slope * b.initial_soc_kwh,
+                        )
                     else:
                         p.add_ub_constraint(
                             {var_list[t]: 1.0, soc_vars[b.name][t - 1]: -slope},

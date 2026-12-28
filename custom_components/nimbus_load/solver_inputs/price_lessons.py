@@ -161,7 +161,10 @@ class PriceLessons:
             if usual is None:
                 return
             said = np.array(
-                [[np.nan if p is None else p for p in self.said[k][side]] for k in at]
+                [
+                    [np.nan if p is None else p for p in self.said[k][side]]
+                    for k in issued
+                ]
             )
             past = self.real(side, int(at[0]), first)
             index = slot - at[0]
