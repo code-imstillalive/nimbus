@@ -847,7 +847,11 @@ there is nothing to copy into `www/` and no resource to register by hand.
 
 ### The fastest way in
 
-Start with a sensor-only **Entities** card.
+**Settings → Dashboards → + Add Dashboard → Nimbus** gives you every standard
+tab, filled in for your home and
+[kept up to date by itself](dashboards.md#self-updating-tabs).
+
+For a single card of your own, start with a sensor-only **Entities** card.
 It needs no mode selector, armed helper or household-specific sensor placeholders.
 
 1. Open **Settings → Dashboards → + Add Dashboard**.

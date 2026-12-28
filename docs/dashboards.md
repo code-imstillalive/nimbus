@@ -53,7 +53,37 @@ standard: /your-nimbus-dashboard   # what its Standard button opens
   update, then refresh the page. There is no tab to add again.
 - To remove it, delete the *NIMBUS Lightstream* dashboard.
 
+<a id="self-updating-tabs"></a>
+## The standard tabs, kept up to date by themselves
+
+**Settings → Dashboards → + Add Dashboard**, pick **Nimbus**, and save. That is
+the whole setup. (On a dashboard that already has Nimbus's **Help** tab, press
+**Self-updating tabs** there: it adds the same dashboard, named *Nimbus
+Standard*, and opens it. Adding a dashboard needs an admin.)
+
+- It holds the standard tabs listed below, filled in for your home. They come
+  from the installed Nimbus release each time the dashboard opens, so after an
+  update you only refresh the page.
+- **You can't move or edit cards on it**, because Nimbus lays it out. For a
+  layout of your own, use the paste-in dashboard below. You can have both.
+- Home Assistant's **Take control** (the pencil, then **⋮** in the window that
+  opens) turns it into an ordinary dashboard you can edit. From then on it no longer updates itself.
+- A dashboard you already have is not changed. You can keep both, or delete the
+  old one once you're happy; first check it for cards of your own. Lightstream's
+  *Standard* button then opens this one.
+- If it opens while Home Assistant is starting, it says the tabs could not be
+  read, and shows them by itself once Nimbus is running.
+
+As YAML, the whole dashboard is:
+
+```yaml
+strategy:
+  type: custom:nimbus
+```
+
 ## The standard Nimbus dashboard: one action, then paste
+
+This is the one to use when you want to arrange the tabs yourself.
 
 Nimbus does **not** create, update or rewrite any dashboard. Your dashboards
 are yours: Nimbus only ever **returns** the standard one when you ask for it
@@ -93,6 +123,8 @@ is.
 <a id="full-three-view-nimbus-dashboard-copy-paste"></a>
 
 ### Keeping the tabs up to date: the Nimbus Tabs card
+
+(The [self-updating dashboard](#self-updating-tabs) needs none of this.)
 
 A release can change a standard tab (for example a new setting on the Solver
 tab). The **Nimbus Tabs** card (`custom:nimbus-tabs-card`, first on the Help
