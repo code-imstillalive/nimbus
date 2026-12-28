@@ -416,10 +416,14 @@ def _resolve_battery_participant_history(
     for subentry in entries[0].subentries.values():
         if subentry.subentry_type != SUBENTRY_TYPE_BATTERY_PARTICIPANT:
             continue
+        live_states = solver_shared.SubentryStates(
+            solver_shared.NATIVE.hass,
+            participant_live.entity_ids(
+                subentry.subentry_id, getattr(subentry, "title", None)
+            ),
+        )
         data = participant_live.resolve(
-            subentry.data,
-            getattr(subentry, "title", None),
-            solver_shared.NATIVE.hass.states if solver_shared.NATIVE.hass else None,
+            subentry.data, getattr(subentry, "title", None), live_states
         )
         name = data.get(CONF_BATTERY_PARTICIPANT_NAME) or subentry.subentry_id
         capacity_kwh = float(data.get(CONF_BATTERY_PARTICIPANT_CAPACITY_KWH) or 0.0)

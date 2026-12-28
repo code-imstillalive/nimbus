@@ -18,6 +18,7 @@ from ..const import (
     SUBENTRY_TYPE_LOAD,
     SUBENTRY_TYPE_SIGNAL,
 )
+from ..money_text import placeholders as money_placeholders
 
 # Both Load and Power Signal subentries feed their own CONF_LOAD_SENSOR
 # straight into sensor.py's object_id_from_source(), which derives the
@@ -126,6 +127,7 @@ def form_action_placeholders(flow: Any) -> dict[str, str]:
         # nimbus #2293: the Energy Dashboard's suggestion for "Part of
         # another circuit", or nothing.
         "part_of_hint": getattr(flow, "_part_of_hint", ""),
+        **money_placeholders(flow.hass),
     }
 
 

@@ -507,8 +507,9 @@ def build_price_arrays(
             if forecast_entity and actuals_entity:
                 entries = sw.ha_get(forecast_entity)["attributes"].get("forecast")
                 window_start = now - timedelta(minutes=30)
-                samples = sw.fetch_entity_history_range(
-                    actuals_entity, window_start, now
+                samples = price_intervals.history_in_dollars(
+                    actuals_entity,
+                    sw.fetch_entity_history_range(actuals_entity, window_start, now),
                 )
                 aemo_fc_check = sw.aemo_crosscheck.compare_forecast_to_actuals(
                     entries,
@@ -646,7 +647,9 @@ def build_price_arrays(
             spot_import_raw, import_real_mask = _import_fc
         else:
             spot_import_raw = [
-                price_blend.price_now(cfg["solver_import_price_sensor"])
+                price_blend.needed_price(
+                    cfg["solver_import_price_sensor"], "the buy price"
+                )
             ] * n_periods
             import_real_mask = [True] * n_periods
         _export_fc = _contract_price_forecast(
@@ -658,7 +661,9 @@ def build_price_arrays(
             spot_export, export_real_mask = _export_fc
         else:
             spot_export = [
-                price_blend.price_now(cfg["solver_export_price_sensor"])
+                price_blend.needed_price(
+                    cfg["solver_export_price_sensor"], "the sell price"
+                )
             ] * n_periods
             export_real_mask = [True] * n_periods
         # nimbus #1537 item 4: past the source's own last real point the

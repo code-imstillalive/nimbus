@@ -81,6 +81,7 @@ from datetime import datetime
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
+from . import report_helper, solver_shared
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -218,6 +219,26 @@ _not_configured_since: float | None = None
 #: Whether the current episode has already been warned about -- once per
 #: episode, not once per cycle forever on an install that stays unconfigured.
 _not_configured_warned = False
+#: What a plan was last missing (solver_shared.MissingInput), said once.
+_missing_input: str | None = None
+
+
+def _log_missing_input(what: str | None) -> None:
+    """Say once that a needed reading is missing, and once that it is back."""
+    global _missing_input
+    if what is not None and _missing_input is None:
+        _LOGGER.warning(
+            "Nimbus Solver: no plan for now, %s. A missing reading is never "
+            "taken as zero. An automation that follows the plan goes to its "
+            "fallback once the last plan is too old; planning starts again by "
+            "itself when it reads.",
+            what,
+        )
+    elif what is None and _missing_input is not None:
+        _LOGGER.info("Nimbus Solver: planning again (%s before)", _missing_input)
+    _missing_input = what
+
+
 # nimbus issue #945: cumulative count of SINGLE-tick overlaps (the kind
 # that self-heal on the next tick and are therefore logged at DEBUG).
 # Deliberately not reset on a successful acquire, unlike
@@ -440,6 +461,9 @@ def reset_module_state() -> None:
     from .battery_learner import reset_battery_learner
 
     reset_battery_learner()
+    from .solver_inputs import price_learning
+
+    price_learning.reset()
 
 
 def set_default_env_vars(hass: HomeAssistant) -> None:
@@ -574,6 +598,11 @@ def set_default_env_vars(hass: HomeAssistant) -> None:
         "NIMBUS_SOLVER_PRICE_ERROR_HISTORY_PATH",
         hass.config.path("nimbus_solver_price_error_history.json"),
     )
+    # What this home's price forecasts taught, and its proof, survive restarts.
+    os.environ.setdefault(
+        "NIMBUS_SOLVER_PRICE_LEARNING_PATH",
+        hass.config.path("nimbus_solver_price_learning.json"),
+    )
 
 
 def _ensure_ready(hass: HomeAssistant):
@@ -593,6 +622,12 @@ def _ensure_ready(hass: HomeAssistant):
     from . import solver_plan as _sp
 
     _sp.STOCHASTIC_SHADOW_IN_BACKGROUND = True
+    # nimbus #2891: so do the daily reports, their maths in a helper process.
+    _sw.DAILY_REPORTS_IN_BACKGROUND = True
+    report_helper.ENABLED = True
+    from .solver_inputs import price_learning
+
+    price_learning.ENABLED = True
     _solver_writer = _sw
     return _solver_writer
 
@@ -940,7 +975,14 @@ def _run_one_cycle(hass: HomeAssistant) -> bool:
         _consecutive_not_configured = 0
         _not_configured_since = None
         _not_configured_warned = False
+        _log_missing_input(None)
         return True
+    except solver_shared.MissingInput as e:
+        # No plan rather than one built on a zero (solver_shared.needed_num).
+        # Said once until it reads again; the setup check raises the Repair
+        # if it lasts.
+        _log_missing_input(str(e))
+        return False
     except RuntimeError as e:
         # fetch_solver_config()'s own "Solver settings not configured
         # yet" message -- expected on a fresh install before the
@@ -1183,7 +1225,55 @@ async def async_run_solve(hass: HomeAssistant) -> bool:
             from .battery_learner import schedule as schedule_battery_learner
 
             schedule_battery_learner(hass, entry)
+            await _async_price_learning(hass)
     return ok
+
+
+_LEARNED_PRICES_NEWS = {
+    "started": (
+        "Nimbus: your plan now uses the learned prices",
+        (
+            "They have proved themselves on your own days. Nothing else changes: your "
+            "P2P blocks, limits and settings are as they were. If they stop earning, "
+            "Nimbus leaves them by itself. The Scorecard tab shows what they earn."
+        ),
+    ),
+    "stopped": (
+        "Nimbus: your plan no longer uses the learned prices",
+        (
+            "They have stopped earning, so your plan is back on the price forecast as "
+            "it is. There is nothing for you to do: Nimbus keeps testing them, and uses "
+            "them again once they are proved again. The Scorecard tab shows how it goes."
+        ),
+    ),
+}
+
+
+async def _async_price_learning(hass: HomeAssistant) -> None:
+    """Show what the learned prices are worth, and say when the plan starts or
+    stops using them. Never raises."""
+    from .solver_inputs import price_learning
+
+    try:
+        from homeassistant.helpers.dispatcher import async_dispatcher_send
+
+        shown = price_learning.view()
+        if shown is not _PRICE_LEARNING_SHOWN.get("view"):
+            _PRICE_LEARNING_SHOWN["view"] = shown
+            async_dispatcher_send(hass, price_learning.SIGNAL_UPDATED)
+        news = _LEARNED_PRICES_NEWS.get(price_learning.take_news() or "")
+        if news is None:
+            return
+        from homeassistant.components import persistent_notification
+
+        persistent_notification.async_create(
+            hass, news[1], title=news[0], notification_id="nimbus_learned_prices"
+        )
+    except Exception:
+        _LOGGER.debug("Nimbus: price learning not shown", exc_info=True)
+
+
+_PRICE_LEARNING_SHOWN: dict = {}
 
 
 def _entry_id_for_snapshot(hass: HomeAssistant) -> str | None:

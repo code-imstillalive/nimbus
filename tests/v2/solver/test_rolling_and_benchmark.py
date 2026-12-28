@@ -107,6 +107,44 @@ def test_each_tick_dispatches_its_plans_first_period_and_the_next_starts_from_th
     # Every scenario behaves on price alone, with S2/S3 as the golden rules state
     # the event (Mark Purcell, #2657, 29 Nov): no extra rule needed.
     assert outcome == {k: [] for k in outcome}, outcome
+    # From half the minimum (Mark Purcell, 27 Dec 2026): it gets back to the
+    # minimum, never goes lower meanwhile, and stays over it afterwards. S2, S3
+    # and S4 used to refill and then plan back down under it.
+    outcome = run_scenarios(start_kwh=0.75)
+    assert outcome == {k: [] for k in outcome}, outcome
+
+    # The reserve's hourly cost (Mark Purcell, 27 Dec 2026), from above a 3 kWh
+    # reserve, inside it and under the 1.5 kWh minimum: every scenario still
+    # behaves, and none is under the reserve for more than 3 hours (14 without).
+    from solver.scenarios import solve
+
+    held = {"reserve_kwh": 3.0, "reserve_hourly_cost": 0.05}
+    for start in (7.5, 2.25, 0.75):
+        outcome = run_scenarios(start_kwh=start, **held)
+        assert outcome == {k: [] for k in outcome}, (start, outcome)
+        for scenario in SCENARIOS:
+            level = solve(scenario, None, start, **held)[0].battery_soc_kwh
+            assert (level < 3.0 - 1e-6).sum() <= 3, (start, scenario.key)
+    # A $15 spike in the first hour is still sold in full: 28c dearer than the
+    # release price alone, and back at the reserve 7 hours sooner.
+    now = dataclasses.replace(SCENARIOS[4], start=0, end=1)
+    bills, hours_under = [], []
+    for settings in (
+        {"min_soc_kwh": 3.0},
+        {"min_soc_kwh": 0.75, "reserve_kwh": 3.0, "reserve_release_price": 0.30},
+        {"min_soc_kwh": 0.75, **held},
+    ):
+        plan, given = solve(now, **settings)
+        prices = given["grid"]
+        bills.append(
+            float(
+                np.sum(plan.grid_import_kw * prices.import_price)
+                - np.sum(plan.grid_export_kw * prices.export_price)
+            )
+        )
+        hours_under.append(int((plan.battery_soc_kwh < 3.0 - 1e-6).sum()))
+    assert bills == pytest.approx([-66.86, -98.80, -98.52], abs=0.006)
+    assert hours_under == [0, 9, 2]
 
     # test_an_infeasible_tick_repeats_the_last_dispatch_and_the_loop_goes_on
     _solver_lp._lex_calibration_failed_until = 0.0

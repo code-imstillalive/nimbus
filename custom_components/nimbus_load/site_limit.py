@@ -18,6 +18,8 @@ HA-import-free, like power_units.py, so it is tested directly.
 
 from __future__ import annotations
 
+import math
+
 
 def limit_state(limit_kw: float | None, allowed_kw: float | None) -> str:
     """What the allowed-charge sensor says about itself (Mark Purcell,
@@ -59,6 +61,10 @@ PAIR_SETTLED_S = 2.0
 #: ... and with no house meter, a figure is published anyway once the readings
 #: have gone this long without a settled pair (Mark Purcell, #41).
 UNSETTLED_PUBLISH_S = 30.0
+#: How long the last figure stands when a reading goes missing, in seconds: a
+#: meter's own reload or a lost poll is over in less. After it there is no
+#: number, as Forgejo #26 decided.
+MISSING_HOLD_S = 120.0
 
 
 def allowance_kw(
@@ -126,21 +132,27 @@ def allowance_kw(
 # dispatch woke on each change. A rise is published once it reaches this much
 # (the dispatch acts only on a 0.5 kW move anyway); a fall is published at once,
 # so the value never shows more headroom under the site limit than is real.
-ALLOWED_CHARGE_STEP_KW = 0.1
+#
+# 27 Dec 2026 (a tester: 2 million rows of this sensor in the database): the
+# figure is rounded down to 0.1 kW and rises by 0.2 kW or more. It is still never
+# above the real room. On one real day: 1,440 values instead of 3,380, at most
+# 0.2 kW under it.
+ALLOWED_CHARGE_STEP_KW = 0.2
 
 
 def stepped_allowed_kw(
     previous: float | None, new: float | None, step: float = ALLOWED_CHARGE_STEP_KW
 ) -> float | None:
-    """The allowance to publish (kW, 0.01 kW): any fall at once; a rise only
-    once it reaches `step` above the last published figure. No reading
+    """The allowance to publish (kW, rounded down to 0.1): any fall at once; a
+    rise only once it reaches `step` above the last published figure. No reading
     publishes none, and a first reading is taken at once."""
     if new is None:
         return None
-    value = round(new, 2)
+    # 1e-6: 12.3 * 10 is 122.99999999999999.
+    value = math.floor(round(new, 2) * 10 + 1e-6) / 10
     if previous is None or value < previous:
         return value
-    # 1e-9: 12.1 - 12.0 is 0.0999... in floating point, still a full step.
+    # 1e-9: 12.2 - 12.0 is 0.1999... in floating point, still a full step.
     if value - previous < step - 1e-9:
         return previous
     return value

@@ -52,8 +52,10 @@ from collections.abc import Callable
 from typing import Any
 
 try:
+    from .money_text import localise
     from .power_units import POWER_TO_KW, power_scale_to_kw
 except ImportError:  # loaded standalone (tests)
+    from money_text import localise  # type: ignore[no-redef]
     from power_units import POWER_TO_KW, power_scale_to_kw  # type: ignore[no-redef]
 
 # A card is (title, rows, note). A row is (key, name), or
@@ -245,8 +247,13 @@ _COSTS: _Card = (
         ("solver_period0_hysteresis", "Mode change minimum gain"),
         ("solver_charge_start_firm_guard_enabled", "Charge start: firm price guard"),
         ("solver_charge_start_wait_firm_enabled", "Charge start: wait for firm price"),
-        ("solver_aemo_p5min_disagreement_threshold_dollars", "AEMO disagreement"),
-        ("solver_p5min_false_spike_threshold_mwh", "P5MIN false spike"),
+        (
+            "only",
+            "aemo",
+            "solver_aemo_p5min_disagreement_threshold_dollars",
+            "AEMO disagreement",
+        ),
+        ("only", "aemo", "solver_p5min_false_spike_threshold_mwh", "P5MIN false spike"),
         (
             "section",
             "Mode change minimum gain: what entering Hold, Import or Export must earn; 0 = off.",
@@ -340,6 +347,7 @@ _RESERVE: _Card = (
     [
         ("solver_battery_reserve_percent", "Reserve"),
         ("solver_battery_reserve_release_price", "Release margin"),
+        ("solver_battery_reserve_hourly_cost", "Cost per hour under it"),
         ("solver_battery_reserve_start_hour", "Hold from"),
         ("solver_battery_reserve_end_hour", "Release at"),
         ("solver_export_floor_price", "Don't sell below"),
@@ -400,6 +408,7 @@ _RISK_TEXT = (
 # hold or live, grey not running.
 _SAFETY_GUARD = {
     "type": "markdown",
+    "nimbus_hide": "aemo",
     "content": (
         "{% set g = state_attr('${@p5min_forecast}', 'false_spike_guard') %}"
         "<ha-alert alert-type=\"{% if g is mapping and g.get('active') %}error{% elif g is mapping %}success{% else %}info{% endif %}\" title=\"False-spike guard\">{% if g is mapping and g.get('active') %}Holding a spike out{% elif g is mapping %}Watching{% else %}Not running{% endif %}</ha-alert>\n\n"
@@ -631,8 +640,9 @@ _STOCHASTIC_NOW = {
         "| Solar day | Grid, 2 days | Battery at end |\n|:---|---:|---:|\n"
         "{% for k, label in [('p10', 'Low'), ('p50', 'Middle'), ('p90', 'High')] %}"
         "{% set v = c.get(k) %}"
-        "| {{ label }} | <font color=\"{{ '#ff5a5a' if v == hi else"
-        " ('#3ddc84' if v == lo else '#e8eaf0') }}\">{{ net(v) }}</font>"
+        "| {{ label }} | {% if v == hi or v == lo %}<font color=\"{{ '#ff5a5a' if"
+        " v == hi else '#3ddc84' }}\">{{ net(v) }}</font>{% else %}{{ net(v) }}"
+        "{% endif %}"
         " | {% if end.get(k) is not none %}{{ '%.0f' | format(end[k]) }} kWh"
         "{% else %}—{% endif %} |\n"
         "{% endfor %}"
@@ -837,7 +847,6 @@ _DIAGNOSTICS: _Card = (
 
 _MONEY_ROW = (_SCORED, _MONEY, _BREAKDOWN, _BATTERY_NOW)
 _MORE_ROW = (_HOUSEHOLD, _TAPER, _SOLAR_LOW, _DIAGNOSTICS)
-_BASIC_ROW = (_BATTERY, _GRID, _P2P, _P2P_HOURS)
 # Household, 26 Dec 2026: scrollbars in Basic, Advanced and the EPR card.
 # Measured in their Chrome, cards 457 px wide: P2P 974 px (15 rows are 952),
 # Features 1,373 and Costs and stability 1,369 (21 rows are 1,336), EPR 524
@@ -871,6 +880,10 @@ def _rows(rows: list[tuple[str, ...]]) -> list[dict[str, Any]]:
         if row[0] == "section":
             # A divider with a line of explanation, inside the card.
             out.append({"type": "section", "label": row[1]})
+            continue
+        if row[0] == "only":
+            # ("only", what, key, name): not on an install that can't use it.
+            out.append({**_row(row[2], row[3]), "nimbus_hide": row[1]})
             continue
         if row[0] == "soc_rows":
             # Household, 23 Oct 2026: with an EV the fleet figure (every
@@ -915,15 +928,22 @@ def _rows(rows: list[tuple[str, ...]]) -> list[dict[str, Any]]:
 
 
 def _section(
-    cards: list[dict[str, Any]], span: int, size: dict[str, Any] | None = None
+    cards: list[dict[str, Any]],
+    span: int,
+    size: dict[str, Any] | None = None,
+    wide: tuple[str, int] | None = None,
 ) -> dict[str, Any]:
     """One column of the layout. `size` locks the cards' height, so charts
-    side by side end on the same line."""
+    side by side end on the same line. `wide` is (what, columns): the width on
+    an install where that is left out, so no column stays empty."""
     grid = {"columns": "full", **(size or {})}
     return {
         "type": "grid",
         "column_span": span,
-        "cards": [{**c, "grid_options": grid} for c in cards],
+        "cards": [
+            {**c, "grid_options": {**grid, **c.get("grid_options", {})}} for c in cards
+        ],
+        **({"nimbus_wide": wide} if wide else {}),
     }
 
 
@@ -1071,6 +1091,7 @@ def _glance_chart() -> dict[str, Any]:
             {
                 "entity": "@nimbus_solver_p2p_match_fraction",
                 "name": "P2P matched",
+                "nimbus_hide": "p2p",
                 "color": "#ff4d8d",
                 "transform": "return x * 100;",
                 **ring,
@@ -1379,7 +1400,7 @@ def _chart() -> dict[str, Any]:
     ahead = {"extend_to": False, "show": {"in_header": False}}
     return _apex(
         "Battery: plan against measured",
-        "kW, up = discharging. White: measured. Teal: what each plan said "
+        "kW, up = discharging. White (dark on a light theme): measured. Teal: what each plan said "
         "to do at that moment (its first minute only); dashed: the plan "
         "ahead. Orange: the charge each plan held for later, before the next "
         "P2P block (% of battery); high and never worked off means the plan "
@@ -1823,7 +1844,7 @@ def _night_card() -> dict[str, Any]:
         "{% set p, r = a.plan, a.real %}"
         "{% macro n(v) %}{{ '%.1f' | format(v) if v is number else '—' }}{% endmacro %}"
         "{{ a.summary }}\n\n"
-        "| kWh | House | Exported | Bought | Solar | Battery at the end |\n"
+        "| kWh | House | Exported | Bought | Solar | Battery at end |\n"
         "|:---|---:|---:|---:|---:|---:|\n"
         "| Planned | {{ n(p.house) }} | {{ n(p.grid_out) }} | {{ n(p.grid_in) }} "
         "| {{ n(p.solar) }} | {{ n(p.level_end) }} % |\n"
@@ -1888,6 +1909,116 @@ def _battery_card() -> dict[str, Any]:
     return {"type": "markdown", "content": content}
 
 
+def _nights(expression: str, attribute: str) -> str:
+    """A data_generator: one point per recorded night, at its noon."""
+    return (
+        f"return (entity.attributes.{attribute} || []).map(n => "
+        f"[new Date(n.night + 'T12:00:00').getTime(), {expression}]);"
+    )
+
+
+def _nights_chart(
+    title: str, note: str, sensor: str, series: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """One group of bars per night, under the card with the same nights in
+    words (household, 27 Dec 2026). Left out until there is a night to draw."""
+    card = _apex(
+        title,
+        note,
+        [
+            {"entity": sensor, "type": "column", "show": {"in_header": False}, **s}
+            for s in series
+        ],
+        graph_span="14d",
+        span={"end": "day"},
+        yaxis=[{"decimals": 1}],
+        apex_config=_zero_line(),
+    )
+    card["header"]["show_states"] = False
+    card["visibility"] = [
+        {
+            "condition": "state",
+            "entity": sensor,
+            "state_not": ["unknown", "unavailable"],
+        }
+    ]
+    return card
+
+
+_NIGHT_CAUSES = (
+    ("House", "house", "#4fa3ff"),
+    ("Export", "export", "#9575cd"),
+    ("Solar", "solar", "#ffb340"),
+    ("Battery, losses", "battery_and_losses", "#3ddc84"),
+    ("Starting level", "starting_level", "#ff7043"),
+)
+
+
+def _night_and_battery(
+    card: dict[str, Any], card_rows: int, chart: dict[str, Any], chart_rows: int
+) -> dict[str, Any]:
+    """A card and the chart of the same nights under it, each at its own height."""
+    return _section(
+        [
+            {**card, "grid_options": {"rows": card_rows}},
+            {**chart, "grid_options": {"rows": chart_rows}},
+        ],
+        2,
+    )
+
+
+def _night_chart() -> dict[str, Any]:
+    """What made each night end better or worse than planned."""
+    return _nights_chart(
+        "What made each night better or worse",
+        "kWh against the plan. Above zero helped, below zero hurt; the flat mark "
+        "is all of it together.",
+        "@night_record",
+        [
+            {
+                "name": name,
+                "color": color,
+                "unit": "kWh",
+                "stack": "night",
+                "data_generator": _nights(f"n.{key} || 0", "nights"),
+            }
+            for name, key, color in _NIGHT_CAUSES
+        ]
+        + [
+            {
+                "name": "Altogether",
+                "type": "line",
+                "marker": True,
+                "extend_to": False,
+                "color": "#e8eaf0",
+                "unit": "kWh",
+                "data_generator": _nights("n.miss_kwh", "nights"),
+            }
+        ],
+    )
+
+
+def _battery_chart() -> dict[str, Any]:
+    """How far off the learned figure and the settings were, night by night."""
+    return _nights_chart(
+        "How far off each night",
+        "Points of battery level, on average through the night. Shorter is better.",
+        "@battery_learned",
+        [
+            {
+                "name": name,
+                "color": color,
+                "unit": "points",
+                "data_generator": _nights(f"n.{key}", "last_nights"),
+            }
+            for name, key, color in (
+                ("Learned", "learned_error", "#4FC3C7"),
+                ("Your settings", "settings_error", "#8A8F98"),
+            )
+        ],
+    )
+
+
 # The household's own cards, copied from their Forecaster tab as they are
 # (household, 12 Oct 2026: "move things as they are"), entity ids resolved
 # per install. Edits: the EPR card's `{% if %}` no longer leaves a
@@ -1935,6 +2066,21 @@ _FILL_SCROLL = "ha-card { height: 100%; box-sizing: border-box; overflow-y: auto
 _QUALITY_STYLE: Any = {
     ".": _FILL_NO_SCROLL,
     "ha-markdown$": "th, td { padding-top: 2px; padding-bottom: 2px; }",
+}
+# The night card's two tables stand side by side while they fit, with the small
+# print under the first; on a phone they wrap. HA puts each table in a block of
+# its own inside ha-markdown's shadow root, so it is that block that floats.
+_TABLES_BESIDE: Any = {
+    ".": _FILL_SCROLL,
+    "ha-markdown$": (
+        "ha-markdown-element { display: flow-root; } "
+        "p { margin-top: 0; margin-bottom: 5px; } "
+        "div:has(> table) { float: right; max-width: 100%; margin-bottom: 8px; } "
+        "div:has(> table):not(div:has(> table) ~ div) { float: left; } "
+        "div:has(> table) ~ p { clear: left; } "
+        "table { font-size: 0.85em; line-height: 1.3; margin: 0; } "
+        "th, td { padding: 2px 5px; } th { width: 0; } td { white-space: nowrap; }"
+    ),
 }
 
 
@@ -2131,7 +2277,9 @@ def template() -> list[dict[str, Any]]:
         # consolidation fit next to it". Four one-column sections, so later
         # sections keep their columns; Device setup and Price sources take
         # the height their text needs (no fixed rows), so nothing is clipped.
-        _section([_styled(_DEVICE_SETUP, _FILL_NO_SCROLL)], 2, {"rows": 3}),
+        _section(
+            [_styled(_DEVICE_SETUP, _FILL_NO_SCROLL)], 2, {"rows": 3}, ("aemo", 3)
+        ),
         _section([_DEVICE_SETUP_MODE], 1, {"rows": 3}),
         # Household, 19 Oct 2026 ("the gaps are horrible"; the status was
         # said twice): the controls row stays level, and the sources get a
@@ -2160,7 +2308,15 @@ def template() -> list[dict[str, Any]]:
         _section([_styled(_energy_pie(), _FILL)], 2, half),
         banners["Performance"],
         _section([_cost_chart()], 4, {"rows": 6}),
-        _section([_night_card(), _battery_card()], 4),
+        # Household, 28 Dec 2026: "tight no gaps". The longer card pushed its column
+        # down and left a hole beside the shorter one. 7 + 6 rows = 5 + 8 rows, so
+        # both columns end on one line.
+        _night_and_battery(
+            _styled(_night_card(), _TABLES_BESIDE), 7, _night_chart(), 6
+        ),
+        _night_and_battery(
+            _styled(_battery_card(), _FILL_SCROLL), 5, _battery_chart(), 8
+        ),
         _section([_styled(_HOUSEHOLD_QUALITY, _QUALITY_STYLE)], 1, row),
         _section([_styled(_glance_chart(), _CHART_FIGURES_BELOW)], 1, row),
         _section([_styled(_score_chart(), _CHART_FIGURES_BELOW)], 1, row),
@@ -2171,8 +2327,16 @@ def template() -> list[dict[str, Any]]:
         # fees (935 px, measured on the test box) with 17 px to spare; a card
         # with more rows than that (fee blocks in use) scrolls inside.
         *(
-            _section([_styled(_card(c), _FILL_SCROLL)], 1, _BASIC_ROW_SIZE)
-            for c in _BASIC_ROW
+            _section([_styled(_card(c), _FILL_SCROLL)], 1, _BASIC_ROW_SIZE, ("p2p", 2))
+            for c in (_BATTERY, _GRID)
+        ),
+        *(
+            _section(
+                [{**_styled(_card(c), _FILL_SCROLL), "nimbus_hide": "p2p"}],
+                1,
+                _BASIC_ROW_SIZE,
+            )
+            for c in (_P2P, _P2P_HOURS)
         ),
         banners["Advanced settings"],
         *(
@@ -2198,10 +2362,59 @@ def template() -> list[dict[str, Any]]:
     ]
 
 
+def _between(text: str, start: str, end: str) -> str:
+    """The part of `text` from `start` up to `end`."""
+    i = text.index(start)
+    return text[i : text.index(end, i)]
+
+
+_PLAN_TABLE: str = _HOUSEHOLD_UNTIL_MIDNIGHT["content"]
+_DAY_TABLE: str = _HOUSEHOLD_DAILY["content"]
+_QUALITY_TABLE: str = _HOUSEHOLD_QUALITY["content"]
+
+#: Text left out (or said differently) where `nimbus_hide` leaves the cards out.
+_WITHOUT: dict[str, tuple[tuple[str, str], ...]] = {
+    "p2p": (
+        # The plan table's P2P column: heading, rule, each row, both totals.
+        ("| Sell¢ | P2P¢ | Load |", "| Sell¢ | Load |"),
+        ("|---" * 12 + "|", "|---" * 11 + "|"),
+        (_between(_PLAN_TABLE, "| {% set r = p.p2p_rate if", "| {{ p.load_kw |"), ""),
+        (
+            "| <font color='gold'>**+${{ day_ns.p2p | round(2) }}**</font> ",
+            "",
+        ),
+        (_between(_DAY_TABLE, "| P2P Bonus Earnings |", "| Total Export"), ""),
+        (_between(_QUALITY_TABLE, "| Real P2P settled |", "| Tracking fidelity"), ""),
+        ("minus exports and P2P earned", "minus exports earned"),
+        ("Your battery, grid, fees and P2P.", "Your battery, grid and fees."),
+    ),
+    "aemo": (
+        ("Stale, using AEMO", "Stale"),
+        (
+            "*A frozen forecast is replaced by AEMO plus your markup.*",
+            "*Says when your provider's forecast has stopped updating.*",
+        ),
+        (" AEMO: warn past gap. P5MIN: AUD/MWh.", ""),
+    ),
+}
+
+
 _TEXT_REF = re.compile(r"\$\{@([a-z0-9_:]+)\}")
 
+#: Part of a text only for a home that can use it: see `only_for()`.
+_ONLY_FOR = re.compile("⟦(p2p|aemo)⟧(.*?)⟦/\\1⟧", re.DOTALL)
 
-def resolve(value: Any, lookup: Callable[[str], str | None]) -> Any:
+
+def only_for(what: str | None, text: str) -> str:
+    """`text`, left out by `resolve()` where `nimbus_hide: what` leaves cards out."""
+    return f"⟦{what}⟧{text}⟦/{what}⟧" if what else text
+
+
+def resolve(
+    value: Any,
+    lookup: Callable[[str], str | None],
+    currency: str | None = None,
+) -> Any:
     """`value` with every `@key` replaced by this install's entity_id.
 
     `lookup("nimbus_solver_lp_status")` returns the entity_id or None;
@@ -2209,8 +2422,11 @@ def resolve(value: Any, lookup: Callable[[str], str | None]) -> Any:
     `lookup("option:battery_sensor")` the hub option. Anything unresolved is
     dropped: a card whose `entity` is missing, or one entry of an
     `entities` list. An `entities` card left empty is dropped with it.
+    `currency` is Home Assistant's: the signs in the texts follow it.
     """
     value = copy.deepcopy(value)
+    hidden = [what for what in _WITHOUT if lookup(f"hide:{what}") == "yes"]
+    replaced = [pair for what in hidden for pair in _WITHOUT[what]]
 
     def one(ref: Any) -> Any:
         if isinstance(ref, str) and ref.startswith("@"):
@@ -2230,9 +2446,21 @@ def resolve(value: Any, lookup: Callable[[str], str | None]) -> Any:
             return out
         if isinstance(node, str):
             # `${@key}` inside text (a markdown card's live values).
-            return _TEXT_REF.sub(lambda m: lookup(m.group(1)) or "", node)
+            for old, new in replaced:
+                node = node.replace(old, new)
+            node = _ONLY_FOR.sub(lambda m: "" if m[1] in hidden else m[2], node)
+            node = _TEXT_REF.sub(lambda m: lookup(m.group(1)) or "", node)
+            return localise(node, currency)
         if not isinstance(node, dict):
             return node
+        # `nimbus_hide: "p2p"`: not for an install that can't use it (nimbus
+        # #2872); `nimbus_wide: ("p2p", 2)`: this column's width there.
+        node = dict(node)
+        if node.pop("nimbus_hide", None) in hidden:
+            return None
+        wide = node.pop("nimbus_wide", None)
+        if wide and wide[0] in hidden:
+            node["column_span"] = wide[1]
         refs = _TEXT_REF.findall(str(node.get("content", "")))
         if refs and not any(lookup(r) for r in refs):
             return None  # text about entities this install does not have

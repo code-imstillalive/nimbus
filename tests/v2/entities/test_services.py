@@ -520,6 +520,14 @@ def test_decision_inputs_export_needs_exactly_one_hub(monkeypatch):
 
     # test_the_service_accepts_the_wizards_fields_and_its_own_extras
     schema = svc.SERVICE_SET_CONTROLLABLE_LOAD_SCHEMA
+    # None clears any field, but never the kind.
+    for key in schema.schema:
+        field = str(getattr(key, "schema", key))
+        if field != "subentry_id":
+            assert schema({field: None}) == {field: None}
+    hass = _hass([_hub(s1=_load("s1", "Pump", **{KIND: "sheddable", "extra": 1}))])
+    out = _set(hass, **{NAME: "Pump", KIND: None, "extra": None})
+    assert out["data"] == {NAME: "Pump", KIND: "sheddable"}
     assert (
         schema(
             {

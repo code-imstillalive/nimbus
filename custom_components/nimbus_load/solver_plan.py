@@ -101,6 +101,7 @@ try:
     from . import solver_shared
     from .solver import elements, lp, network, pin_blockers, stochastic_dispatch
     from .solver_inputs import extra_batteries as extra_batteries_inputs
+    from .solver_inputs import price_learning
     from .solver_inputs.battery_soc import SocEnvelope, resolve_overnight_need
     from .solver_inputs.controllable_loads import build_controllable_loads
     from .solver_shared import (
@@ -121,6 +122,7 @@ except ImportError:  # pragma: no cover - standalone/cron path
     from solver_inputs import (  # type: ignore[no-redef]
         extra_batteries as extra_batteries_inputs,
     )
+    from solver_inputs import price_learning  # type: ignore[no-redef]
     from solver_inputs.battery_soc import (  # type: ignore[no-redef]
         SocEnvelope,
         resolve_overnight_need,
@@ -243,8 +245,8 @@ def block_need_caps_kwh(
     commitment, so the cap must not leave the battery short of it on an
     evening the house uses more than forecast (6 Dec 2026, review).
     Evening solar is not counted, which overstates the need slightly: the
-    safe side. A block always ends by midnight, since a block whose end is
-    not after its start is not configured (`_configured_p2p_blocks`).
+    safe side. A block that ends the next morning counts to its own end
+    (its end is past 1440, `_configured_p2p_blocks`).
     """
     blocks = solver_shared._configured_p2p_blocks(cfg)
     if not blocks:
@@ -2228,7 +2230,7 @@ def spike_night_block_floor(
         local = _local(grid_times[t])
         minute = local.hour * 60 + local.minute
         for b, (_rate, start, end) in enumerate(blocks):
-            if start <= minute < end:
+            if solver_shared.in_block(minute, start, end):
                 return b
         return None
 
@@ -2398,6 +2400,7 @@ def assemble_and_solve_plan(
         reserve_release_price=_cfg_num(
             cfg, "solver_battery_reserve_release_price", 0.0
         ),
+        reserve_hourly_cost=_cfg_num(cfg, "solver_battery_reserve_hourly_cost", 0.0),
         reserve_period_indices=reserve_window_indices(
             grid_times,
             _cfg_num(cfg, "solver_battery_reserve_start_hour", 0.0),
@@ -2845,6 +2848,14 @@ def assemble_and_solve_plan(
             compute_signals=False,
         ),
         deterministic_seconds=deterministic_seconds,
+    )
+    # Household, 27 Dec 2026: once an hour, off the dispatch path, what learned
+    # prices would have earned (price_learning.py).
+    price_learning.after_solve(
+        _local(now),
+        plan,
+        _build_kwargs(all_batteries, compute_offer_curve=False, compute_signals=False),
+        deterministic_seconds,
     )
     solver_shared._LOGGER.debug(
         "Nimbus #757 diag: plan.batteries immediately after build_plan() returns = %s (status=%r)",

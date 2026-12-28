@@ -32,13 +32,20 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from statistics import median
 from typing import Any
 
 HOUR = timedelta(hours=1)
 #: Shorter runs than this are not a night (a cloudy hour, a price spike).
 MIN_NIGHT_HOURS = 4
+#: A longer run than this has a day in it: in a dark winter the sun may not
+#: cover the house for days (nimbus #2895, noosso).
+MAX_NIGHT_HOURS = 18
+#: What such a night keeps of the light on either side of the dark.
+LIGHT_KEPT_HOURS = 2
+#: Less sun than this in an hour is dark, kWh.
+DARK_KWH = 0.05
 #: How far ahead the night is looked for.
 LOOK_AHEAD_HOURS = 30
 #: A run starting later than this is the night after.
@@ -155,6 +162,24 @@ def hourly_plan(
     return out
 
 
+def _dark_part(
+    plan: Sequence[Mapping[str, float]], run: tuple[int, int]
+) -> tuple[int, int]:
+    """The night in a run with a day in it: its longest dark stretch and up to
+    LIGHT_KEPT_HOURS of light at each end. The run itself when it is all dark
+    (snow on the panels) or never dark."""
+    a, b = run
+    best, start = (a, a), a
+    for i in range(a, b + 1):
+        if i == b or plan[i]["solar"] > DARK_KWH:
+            if i - start > best[1] - best[0]:
+                best = (start, i)
+            start = i + 1
+    if best in ((a, a), run):
+        return run
+    return max(a, best[0] - LIGHT_KEPT_HOURS), min(b, best[1] + LIGHT_KEPT_HOURS)
+
+
 def find_night(plan: Sequence[Mapping[str, float]]) -> tuple[int, int] | None:
     """(first hour, one past the last) of the night in an hourly plan."""
     best: tuple[int, int] | None = None
@@ -174,6 +199,8 @@ def find_night(plan: Sequence[Mapping[str, float]]) -> tuple[int, int] | None:
             start = None
     if best is None or best[1] - best[0] < MIN_NIGHT_HOURS:
         return None
+    if best[1] - best[0] > MAX_NIGHT_HOURS:
+        best = _dark_part(plan, best)
     # A run the plan's horizon cuts off has no known end.
     return None if best[1] == len(plan) else best
 
@@ -188,6 +215,12 @@ def capture(
 
     `batteries` is the plan's own list of each battery's forecast, home first."""
     rows = home_rows(rows, batteries)
+    # In UTC: hours counted in a time zone skip or repeat one on the night the
+    # clocks change, and the night before summer time was never recorded.
+    zone = now.tzinfo
+    now = now.astimezone(UTC)
+    # Clock hours where the zone is a whole number of hours from UTC; a half-hour
+    # zone's night starts on its half hour, as Home Assistant's statistics do.
     first = now.replace(minute=0, second=0, microsecond=0) + HOUR
     plan = hourly_plan(rows, first, LOOK_AHEAD_HOURS)
     night = find_night(plan)
@@ -207,9 +240,9 @@ def capture(
     if level is None:
         return None
     return {
-        "start": (first + a * HOUR).isoformat(),
-        "end": (first + b * HOUR).isoformat(),
-        "captured_at": now.isoformat(),
+        "start": (first + a * HOUR).astimezone(zone).isoformat(),
+        "end": (first + b * HOUR).astimezone(zone).isoformat(),
+        "captured_at": now.astimezone(zone).isoformat(),
         "level_start": round(level, 2),
         "level_end": round(plan[b - 1]["level"], 2),
         **{

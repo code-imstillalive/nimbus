@@ -42,7 +42,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_integration
 
-from . import known_sources
+from . import household_members, known_sources, member_switch, sensor_flattened
 from .const import (
     CONF_BATTERY_LEARNING_ENABLED,
     CONF_LOAD_WEATHER_ENABLED,
@@ -58,6 +58,8 @@ from .const import (
     CONF_SOLVER_OFFER_CURVE_ENABLED,
     CONF_SOLVER_PRICE_CONSOLIDATION_LIVE,
     CONF_SOLVER_PRICE_EVENT_ENABLED,
+    CONF_SOLVER_PRICE_LEARNING_ENABLED,
+    CONF_SOLVER_PRICE_LEARNING_LIVE,
     CONF_SOLVER_PRICE_SPIKE_OVERRIDE_ARMED,
     CONF_SOLVER_SCORE_CONTROLLABLE_LOADS_ENABLED,
     CONF_SOLVER_STOCHASTIC_DISPATCH,
@@ -75,6 +77,8 @@ from .const import (
     DEFAULT_SOLVER_OFFER_CURVE_ENABLED,
     DEFAULT_SOLVER_PRICE_CONSOLIDATION_LIVE,
     DEFAULT_SOLVER_PRICE_EVENT_ENABLED,
+    DEFAULT_SOLVER_PRICE_LEARNING_ENABLED,
+    DEFAULT_SOLVER_PRICE_LEARNING_LIVE,
     DEFAULT_SOLVER_PRICE_SPIKE_OVERRIDE_ARMED,
     DEFAULT_SOLVER_SCORE_CONTROLLABLE_LOADS_ENABLED,
     DEFAULT_SOLVER_STOCHASTIC_DISPATCH,
@@ -172,6 +176,13 @@ async def async_setup_entry(
             hass, _STORAGE_VERSION, f"{DOMAIN}_{entry.entry_id}_solver_switches"
         )
     )
+    log = await household_members.async_log(hass, entry)
+    hub_device_id = sensor_flattened.resolve_hub_device_id(hass, entry)
+    for member in household_members.members(entry):
+        async_add_entities(
+            [member_switch.NimbusMemberHomeSwitch(entry, member, log, hub_device_id)],
+            config_subentry_id=member.subentry_id,
+        )
     async_add_entities(
         [
             NimbusSolverSwitch(
@@ -351,6 +362,24 @@ async def async_setup_entry(
                 CONF_SOLVER_PRICE_CONSOLIDATION_LIVE,
                 "Price Consolidation Live",
                 DEFAULT_SOLVER_PRICE_CONSOLIDATION_LIVE,
+                sw_version,
+                shared_store,
+            ),
+            # Household, 27 Dec 2026: read by solver_inputs/price_learning.py
+            # every solve.
+            NimbusSolverSwitch(
+                entry,
+                CONF_SOLVER_PRICE_LEARNING_LIVE,
+                "Use Learned Prices",
+                DEFAULT_SOLVER_PRICE_LEARNING_LIVE,
+                sw_version,
+                shared_store,
+            ),
+            NimbusSolverSwitch(
+                entry,
+                CONF_SOLVER_PRICE_LEARNING_ENABLED,
+                "Price Learning",
+                DEFAULT_SOLVER_PRICE_LEARNING_ENABLED,
                 sw_version,
                 shared_store,
             ),

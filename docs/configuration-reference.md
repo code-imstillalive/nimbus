@@ -47,7 +47,7 @@ Each learned load forecast (a Load, or a Power Signal whose role is Other) is ad
 
 - **Several forecasters, scored against each other.** The model, the same time yesterday and over the last few days, a match of the last 24 hours against earlier days, and a few more. Each is re-run on earlier moments and scored by how far ahead and at what time of day; the forecast follows the ones that have been right lately. A new pattern (guests, a hot spell, a busy week) shows within a day or two and fades when it stops.
 - **Its own recent misses** are added back in part, by time of day.
-- **Loads marked "Part of" it** (in the Load's settings) are taken out and forecast on their own: a running charge carries on for a typical length, and a habit at a time of day is kept; a one-off isn't learned as usage.
+- **A big burst marked "Part of" it** (in the Load's settings), such as a car charger, is taken out and forecast on its own: a running charge carries on for a typical length, and a habit at a time of day is kept; a one-off isn't learned as usage. A load that usually runs under 5 kW (a heat pump, an air conditioner, a pump) stays in the house's forecast, which learns its hours and how it follows the weather.
 - It needs three days of history and most of the last 24 hours; until then the model's forecast is used as it is. Its history fills in the background after a restart.
 - What it did is on the forecast sensor's `pattern` attribute (the weights, and the 10th and 90th percentiles).
 
@@ -74,7 +74,7 @@ instead (table below) so you can tune it without re-running this wizard.
 | AEMO's own price forecast (optional, NEM only) | An AEMO NEM Data 30-minute forecast sensor. Where it reaches (about the next day and a half), the retail-from-AEMO price is built from it, and the regional forecast takes over past its last row. The Solver tab's Price sources table names the switch-over time. |
 | Sources 3 and 4 (optional) | Other buy and sell price forecasts to compare. Each is scored against the settled price and counts in the blend once it has earned a weight. |
 | Price forecast array (optional, on the Solver Sources step) | A per-5-minute price forecast from your retailer. When set, it is the plan's price for every period after the current 5 minutes and replaces the sources' own forecasts above; only the current block is read from source 1's live price. Use the same retailer as source 1. |
-| Site postcode (optional, under Advanced) | Your 4-digit postcode, for the flex telemetry record's NEM region and the first three digits of the postcode. Needed only when Home Assistant has no Companion App geocoded location, or more than one. |
+| Site postcode (optional, under Advanced) | Your 4-digit postcode. It gives the home's NEM region, for the flex telemetry record and, when no AEMO sensor is set, for AEMO's pre-dispatch prices. It comes before any phone. Left blank, Nimbus uses the Companion App's geocoded location when exactly one phone within 50 km of home has it. |
 
 Past the retailer's own forecast, a price from another source counts for more as it gets closer: it moves towards the usual price for that time of day by how far a forecast that far ahead can be trusted. A spike forecast at or above the spike threshold counts by how often spikes at that range have settled as spikes, starting cautious (half at 6 hours, under a fifth a day out); below the threshold, a source is moved only once its error has been measured. The retailer's own prices and the current interval are never changed (#2535).
 
@@ -206,12 +206,35 @@ its own target — same engine as a Load, different intent.
 | Field | Purpose |
 |---|---|
 | Power sensor to forecast | A real, measured whole-system sensor — e.g. total battery power, total DC/solar power, or total grid meter power. Never an optimizer's own plan/forecast entity. |
-| Role (optional) | Battery / Solar / Grid / Whole house / Other (plus Temperature / Humidity for weather) — a labelling hint for the dashboard cards, no effect on forecasting itself. **Whole house** marks a second meter of the whole house's own total (for example a "Total Load" sensor beside a "Consumed Power" one), so the Power Flow card does not draw House a second time as a circuit. |
+| Role (optional) | Battery / Solar / Grid / Whole house / Other (plus Temperature / Humidity for weather) — a labelling hint for the dashboard cards, no effect on forecasting itself. **Whole house** marks a second meter of the whole house's own total (for example a "Total Load" sensor beside a "Consumed Power" one), so the Power Flow card does not draw House a second time as a circuit. The pattern learner (what the load has been doing lately) runs on role **Other** only: leave the signal the Solver plans with on Other. |
 
 ## Topology-only subentries
 
 These three exist purely as wiring metadata for the topology dashboard
 card — none of them are forecast targets.
+
+**Household member** — someone who lives here, comes and goes, or stays as a
+guest. They need not be a Home Assistant user. Nimbus learns what each load uses
+more of when they are home, at night, by day, in the afternoon and in the
+evening, with the temperature allowed for, and forecasts it on the nights they
+are expected. You get a switch, `switch.nimbus_<name>_home`: tap it when they
+come or go. It learns once it knows at least 3 nights with them home and 3
+without, and only where the difference is clear; a load they don't touch is left
+as it was. What was learned is on each forecast sensor, under `pattern`,
+`members` (kW).
+
+| Field | Purpose |
+|---|---|
+| Name | For example "Alex", or just "Guests". |
+| Nights they usually stay (optional) | The switch follows these nights by itself. A tap overrides them until their usual nights next change over; without usual nights a tap stands until the next one. |
+| Something in their room that shows they were here (optional) | Their air conditioner, a light or a TV. Used only to look back: a night it was on for an hour or more counts as a night they were home, so Nimbus can learn from the history you already have. |
+| What says they are home (optional) | Their phone, a calendar, a schedule or a helper that is on while they are here. The switch then follows it. |
+
+A stay is counted by the night, from 16:00 to 16:00. What the switch says at
+04:00 settles the night, so leaving in the morning doesn't undo it: a tap from
+then on is about the coming night. While a phone or calendar says they aren't
+home yet, Nimbus goes by their usual nights, or by last night, until 22:00.
+Their usual nights before you added them teach it nothing; the room does.
 
 **Power Source** — one real hardware unit (inverter, hybrid battery/inverter,
 or battery-only unit):
@@ -253,7 +276,7 @@ tune these directly, no need to re-run the wizard. Every entry in
 |---|---|---|---|---|
 | `number.nimbus_solver_battery_capacity_kwh` | Battery Capacity | 0.1 | 0.1-2000 | kWh |
 | `number.nimbus_solver_battery_soh_percent` | Battery State of Health | 100.0 | 1-100 | % |
-| `number.nimbus_solver_battery_min_soc_percent` | Battery Min SoC | 5.0 | 0-100 | % |
+| `number.nimbus_solver_battery_min_soc_percent` | Battery Min SoC: the plan never goes below it; a battery already under it is charged back at the cheapest time within a day (at once before a forecast price spike), and once the plan has it back, the minimum applies again | 5.0 | 0-100 | % |
 | `number.nimbus_solver_battery_max_soc_percent` | Battery Max SoC | 100.0 | 0-100 | % |
 | `time.nimbus_solver_charge_by_hour` | Charge By: the time of day the battery must hold "Charge To" | 16:00 | 00:00-23:59 | clock time |
 | `number.nimbus_solver_charge_by_percent` | Charge To: SoC to hold by "Charge By" every day; 0 = off. Soft: a target it cannot reach still solves, charging as fast as it can | 0 | 0-100 | % |
@@ -271,13 +294,13 @@ tune these directly, no need to re-run the wizard. Every entry in
 | `number.nimbus_solver_p2p_bonus_volume_kwh` | P2P Bonus Volume | 0.0 | 0-10000 | kWh |
 | `number.nimbus_solver_p2p_block_1_rate_kw` | P2P Block 1 Rate | 0.0 | 0-1000 | kW |
 | `time.nimbus_solver_p2p_block_1_start_hour` | P2P Block 1 From | 00:00 | 00:00-23:59 | clock time |
-| `time.nimbus_solver_p2p_block_1_end_hour` | P2P Block 1 Until | 00:00 | 00:00-23:59 (00:00 after a later From = midnight) | clock time |
+| `time.nimbus_solver_p2p_block_1_end_hour` | P2P Block 1 Until | 00:00 | 00:00-23:59 (earlier than From = the next morning, up to 12 hours; 00:00 = midnight) | clock time |
 | `number.nimbus_solver_p2p_block_2_rate_kw` | P2P Block 2 Rate | 0.0 | 0-1000 | kW |
 | `time.nimbus_solver_p2p_block_2_start_hour` | P2P Block 2 From | 00:00 | 00:00-23:59 | clock time |
-| `time.nimbus_solver_p2p_block_2_end_hour` | P2P Block 2 Until | 00:00 | 00:00-23:59 (00:00 after a later From = midnight) | clock time |
+| `time.nimbus_solver_p2p_block_2_end_hour` | P2P Block 2 Until | 00:00 | 00:00-23:59 (earlier than From = the next morning, up to 12 hours; 00:00 = midnight) | clock time |
 | `number.nimbus_solver_p2p_block_3_rate_kw` | P2P Block 3 Rate | 0.0 | 0-1000 | kW |
 | `time.nimbus_solver_p2p_block_3_start_hour` | P2P Block 3 From | 00:00 | 00:00-23:59 | clock time |
-| `time.nimbus_solver_p2p_block_3_end_hour` | P2P Block 3 Until | 00:00 | 00:00-23:59 (00:00 after a later From = midnight) | clock time |
+| `time.nimbus_solver_p2p_block_3_end_hour` | P2P Block 3 Until | 00:00 | 00:00-23:59 (earlier than From = the next morning, up to 12 hours; 00:00 = midnight) | clock time |
 | `number.nimbus_solver_network_fee_default_rate` | Network Fee Default Rate | 0.0 | 0-10 | $/kWh |
 | `number.nimbus_solver_network_fee_1_rate` | Network Fee Block 1 Rate | 0.0 | 0-10 | $/kWh |
 | `number.nimbus_solver_network_fee_1_start_hour` | Network Fee Block 1 Start Hour | 0 | 0-23 | hour |
@@ -298,9 +321,11 @@ tune these directly, no need to re-run the wizard. Every entry in
 | `number.nimbus_solver_solar_running_low_confirm_minutes` | Solar Running Low Confirm: every reading must stay below *On Below* for this long before it turns on; 0 = on at the first low reading | 10.0 | 0-60 | min |
 | `number.nimbus_solver_battery_reserve_percent` | Battery Reserve: The bottom share of the battery kept back between the hold times | 0.0 | 0-100 | % |
 | `number.nimbus_solver_battery_reserve_release_price` | Battery Reserve Release Price: The reserve is sold only when the price beats this margin | 0.0 | 0-20 | $/kWh |
+| `number.nimbus_solver_battery_reserve_hourly_cost` | Battery Reserve Hourly Cost: What each kWh under the reserve costs the plan for every hour it stays there. A short dip for a price spike is then cheap and a long one isn't, and a battery that starts under the reserve comes back to it. Works with or without a release price; the minimum stays the hard limit | 0.0 | 0-5 | $/kWh per hour |
+| `number.nimbus_solver_price_learning_days` | Learned Prices Proof Days: How many of your own days decide whether the learned prices are used. More is surer, and takes longer | 14 | 10-30 | d |
 | `number.nimbus_solver_battery_need_premium` | Battery Overnight Need Premium: The battery keeps tonight's forecast house load until solar covers the house; selling below that must beat this | 0.0 | 0-20 | $/kWh |
 | `number.nimbus_solver_battery_need_contingency_percent` | Battery Morning Contingency: Kept on top of tonight's need, for a house that uses more than forecast | 0.0 | 0-50 | % |
-| `number.nimbus_solver_battery_sell_margin` | Battery Sell Margin: A cost on each kWh the battery sells to the grid; covering the house is not charged | 0.0 | 0-1 | $/kWh |
+| `number.nimbus_solver_battery_sell_margin` | Battery Sell Margin: A cost on each kWh the battery sells to the grid, also when it covers the house so that more solar can be sold; covering the house otherwise is not charged | 0.0 | 0-1 | $/kWh |
 | `number.nimbus_solver_export_floor_price` | Don't Sell Below: Under this export price, spare solar fills the battery before any is sold. A full battery still exports | 0.0 | 0-20 | $/kWh |
 | `number.nimbus_solver_period0_hysteresis` | Mode Change Minimum Gain: The battery leaves Self-Consume or Hold for Hold, a grid charge or a sale only when that earns at least this much over as long as the new mode would last (up to 15 minutes). Going back to Self-Consume, and ending a grid charge or a sale, are never held back | 0.01 | 0-1 | $ |
 | `number.nimbus_solver_charge_taper_start_percent` | Charge Taper Start: SoC at which the charge limit starts to fall | 90.0 | 50-100 | % |
@@ -321,7 +346,7 @@ tune these directly, no need to re-run the wizard. Every entry in
 | `number.nimbus_solver_proximal_weight_kw` | Cross-Solve Proximal Weight: Penalty on changing the plan from the last solve | 0.005 | 0-0.1 | $/kWh |
 | `number.nimbus_solver_battery_charge_earliness_budget_kw` | Battery Charge Earliness Weight: Tie-break toward charging earlier when two plans cost the same | 0.005 | 0-0.1 | $/kWh |
 | `number.nimbus_solver_price_spike_threshold` | Price Spike Threshold: A price at or above this is a spike | 0.0 | 0-20 | $/kWh |
-| `number.nimbus_solver_price_spike_discharge_kw` | Price Spike Discharge Rate: How hard to sell into a spike when armed | 0.0 | 0-100 | kW |
+| `number.nimbus_solver_price_spike_discharge_kw` | Price Spike Discharge Rate: How hard to sell into a spike when armed | 0.0 | 0-1000 | kW |
 
 **Charge start on a provisional price** (two switches on the Solver tab, next to Mode Change Minimum Gain). Some retailers show their forecast for an interval as the current price for its first seconds (LocalVolts: a `Fcst` row, then the firm price 12–36 s in).
 
@@ -484,6 +509,13 @@ dashboard rows say so:
   slow to check". While it is on, a cycle whose main plan alone took half the
   Stochastic Drive Time Limit or more (5 s at the default 10 s) skips the
   stochastic solve the same way, and the main plan drives that cycle.
+- **Learned prices**, on the Scorecard tab. *Automatic*
+  (`switch.nimbus_solver_price_learning_live`, off by default): the plan uses
+  the price forecast with what your own forecasts have taught Nimbus put right.
+  It starts by itself once your own days have proved it, stops when they earn
+  nothing, and starts again when they are proved again. *Price learning*
+  (`switch.nimbus_solver_price_learning_enabled`, on by default) collects and
+  tests. See [Price learning](entities.md#price-learning).
 - **Blend drives plan (experimental)**, on the Solver tab
   (`switch.nimbus_solver_price_consolidation_live`): every price source,
   combined, prices the plan instead of your provider alone. The blend's own

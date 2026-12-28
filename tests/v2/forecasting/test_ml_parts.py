@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from nimbus_load.ml import blend, pattern, weather_load
+from nimbus_load.ml import blend, members, pattern, weather_load
 from nimbus_load.ml import occupancy as occ
 from nimbus_load.ml.features import build_features
 
@@ -429,6 +429,186 @@ def test_blending_is_a_weighted_mean_and_the_spread_is_the_range():
         assert why == "on" and (got.ahead >= 0).all()
         kwh.append(got.ahead.sum())
     assert kwh[0] < kwh[1] == pytest.approx(kwh[2])
+
+    # test_a_big_load_that_is_running_is_in_the_forecast (26 Dec 2026): since
+    # 0.137.0 the quarter hour just begun, still empty, was read as the last
+    # one measured, so a car charger always read "off" and the plan took the
+    # house without it. The live forecast is never made on the quarter hour.
+    t0, step, e = datetime(2026, 3, 1, tzinfo=UTC), timedelta(minutes=15), 60 * 96
+    quiet = _weather_home(days=62)[0]
+    e += 40  # 10:00 on the last day
+    now = t0 + step * e + timedelta(minutes=7)
+    stamps = [now] + [t0 + step * k for k in range(e + 1, e + 97)]
+    usual = quiet[: 60 * 96].reshape(-1, 96).mean(axis=0)
+
+    def usually(t):
+        return float(usual[t.hour * 4 + t.minute // 15])
+
+    def house(car, own_meter=False, car_now=7.0, held=None):
+        series = {t0 + step * k: float(quiet[k] + car[k]) for k in range(e)}
+        meter = {t0 + step * k: float(car[k]) for k in range(e)}
+        base = [usually(t) for t in stamps]
+        level = float(quiet[e]) + car_now
+        out, info = pattern.adapt_forecast(
+            base,
+            stamps,
+            series,
+            usually,
+            sub_meters={"car": meter} if own_meter else None,
+            sub_now={"car": car_now} if own_meter else None,
+            held_now=held or (level, level),
+        )
+        return np.array(out) - quiet[e : e + 97], info["sub_meters"]
+
+    past = np.zeros(e)
+    for day in (12, 25, 38, 51):  # four charges of three hours, at any hour
+        past[day * 96 + 50 : day * 96 + 62] = 7.0
+    half = past.copy()
+    half[-2:] = 7.0  # and one that began half an hour ago
+    for own_meter in (True, False):
+        # started a few minutes ago; and half an hour ago
+        for car, more in ((past, 12), (half, 10)):
+            over, note = house(car, own_meter)
+            if more == 12 and not own_meter:
+                more = 4  # nothing says yet what it is: an hour at most
+            assert over[:more] == pytest.approx(7.0, abs=0.6), (own_meter, note)
+            assert abs(over[more + 1 :]).max() < 0.6
+        # it has stopped: gone at once
+        over, note = house(half, own_meter, car_now=0.0)
+        assert abs(over).max() < 0.6, (own_meter, note)
+        # never seen before: an hour at least
+        over, _ = house(np.zeros(e), own_meter)
+        assert over[:4] == pytest.approx(7.0, abs=0.6)
+    # Showers and a car (Fable, 26 Dec 2026): eight minutes of 9 kW is not
+    # taken for a charge of three hours.
+    mixed = past.copy()
+    for day in range(2, 60):
+        mixed[day * 96 + 28 + day % 3] = 4.8
+        mixed[day * 96 + 80 + day % 4] = 4.8
+    over, note = house(mixed, car_now=9.0)
+    assert over[0] > 6 and over[4:16].mean() < 1.0, note
+    # Longer than ever before: an hour more, not as long again.
+    long = past.copy()
+    long[-20:] = 7.0
+    over, note = house(long, own_meter=True)
+    assert over[:4] == pytest.approx(7.0, abs=0.6) and abs(over[5:]).max() < 0.6
+    # test_a_load_marked_part_of_the_house_stays_in_the_forecast (nimbus #2872,
+    # noosso; Mark Purcell, 27 Dec 2026): a load that usually draws less than a
+    # car is forecast with the house, exactly as if it weren't marked. Taken out,
+    # a 0.5 kW heat pump was lost, 1.8 kW at changing hours was counted up to
+    # 3 kWh a day too high, and an air conditioner forgot the weather.
+    at = np.arange(e)
+    warm = np.repeat(np.random.default_rng(5).normal(26, 4, 63), 96)
+    warm = warm + 5 * np.sin((np.arange(len(warm)) % 96 - 36) * 2 * np.pi / 96)
+    cooled = np.clip((warm - 26) * 0.45, 0, 4.3)
+    pump = np.zeros(e)
+    for day in range(61):
+        begin = day * 96 + 24 + (day * 7) % 32  # any time in eight hours
+        pump[begin : begin + 32] = 1.8
+    once = pump.copy()
+    once[40 * 96 + 5] = 5.1  # one reading over 5 kW, weeks ago, changes nothing
+    for kind, load in (
+        ("small", np.where((at % 96 >= 52) & (at % 96 < 68), 0.5, 0)),
+        ("pump", pump),
+        ("once higher", once),
+    ):
+        apart, note = house(load, own_meter=True, car_now=float(load[-1]))
+        inside, _ = house(load, car_now=float(load[-1]))
+        assert note["car"] == "forecast with the house", kind
+        assert apart == pytest.approx(inside), kind
+
+    def cooling(first):
+        """What a day from quarter `first` uses, forecast and real, kWh."""
+        ahead = [t0 + step * k for k in range(first, first + 96)]
+        mean = (quiet[: 50 * 96] + cooled[: 50 * 96]).reshape(-1, 96).mean(axis=0)
+        by_time = {k: float(mean[k]) for k in range(96)}
+
+        def usual_then(t):
+            return by_time[t.hour * 4 + t.minute // 15]
+
+        out, info = pattern.adapt_forecast(
+            [usual_then(t) for t in ahead],
+            ahead,
+            {t0 + step * k: float(quiet[k] + cooled[k]) for k in range(first)},
+            usual_then,
+            sub_meters={"ac": {t0 + step * k: float(cooled[k]) for k in range(first)}},
+            temps={t0 + step * k: float(warm[k]) for k in range(first + 96)},
+        )
+        assert info["sub_meters"] == {"ac": "forecast with the house"}
+        real = quiet[first : first + 96] + cooled[first : first + 96]
+        return sum(out) / 4, real.sum() / 4
+
+    totals = [cooled[d * 96 : d * 96 + 96].sum() for d in range(50, 60)]
+    for day in (50 + int(np.argmax(totals)), 50 + int(np.argmin(totals))):
+        said, real = cooling(day * 96)
+        assert said == pytest.approx(real, abs=0.15 * real), day
+    # One that goes on and off by itself counts by its average, on or off now,
+    # and what it draws now is not taken for something unexplained.
+    pump = np.zeros(e)
+    pump[-24 * 4 :] = np.tile([7.0, 0.0, 0.0], 32)
+    for now_kw in (7.0, 0.0):
+        over, note = house(pump, own_meter=True, car_now=now_kw)
+        assert over[1:4].mean() == pytest.approx(2.3, abs=0.6), note
+        assert "now" not in note
+    # What the plan switches itself is in the plan already.
+    level = float(quiet[e]) + 7.0
+    both = {
+        kw: pattern.adapt_forecast(
+            [usually(t) for t in stamps],
+            stamps,
+            {t0 + step * k: float(quiet[k]) for k in range(e)},
+            usually,
+            held_now=(level, level),
+            planned_now=kw,
+        )[0][1]
+        for kw in (0.0, 7.0)
+    }
+    assert both[0.0] - both[7.0] == pytest.approx(7.0, abs=0.6)
+    # Stopped, or slowed down, after so long that its level is taken for the
+    # house's own: the forecast comes down with it, to what is drawn and no
+    # further.
+    for left in (0.0, 3.0):
+        long = np.zeros(e)
+        long[-8:] = 11.0
+        over, note = house(long, car_now=left)
+        assert over[:4] == pytest.approx(left, abs=0.7), note
+    # A kettle: high now, not held.
+    over, note = house(past, held=(float(quiet[e]), float(quiet[e]) + 3.5))
+    assert abs(over).max() < 0.6 and "now" not in note
+
+    # test_what_a_household_member_adds_is_learned (26 Dec 2026)
+    rng = np.random.default_rng(0)
+    n = 45 * 96
+    tod = (np.arange(n) + 64) % 96  # from 16:00
+    home = np.zeros((3, n))
+    for day in range(45):
+        home[0, day * 96 : day * 96 + 96] = day % 7 in (3, 4, 5)
+        home[1, day * 96 : day * 96 + 96] = day % 11 < 4
+    home[2] = np.nan  # a name nobody has said anything about yet
+    use = 1.0 + rng.normal(0, 0.3, n)
+    use += 0.8 * home[0] * ((tod >= 76) | (tod < 32))
+    kw = members.learn(use, home, 64)
+    assert kw[0] == pytest.approx([0.8, 0.8, 0.0, 0.0], abs=0.08)
+    assert abs(kw[1:]).max() < 0.08
+    back = members.adds(kw, np.ones((3, 96)), 0)
+    assert back[90] == pytest.approx(0.8, abs=0.15) and abs(back[70]) < 0.1
+    # Two stays are too few to learn from.
+    assert not members.learn(use, home[:1] * (np.arange(n) < 5 * 96), 64).any()
+    # Someone known for only a week doesn't cost the others what was learned.
+    new = np.full(n, np.nan)
+    new[-7 * 96 :] = np.repeat([1, 0, 1, 0, 1, 0, 0], 96)
+    kw = members.learn(use, np.array([home[0], new]), 64)
+    assert kw[0, :2] == pytest.approx([0.8, 0.8], abs=0.1)
+    # Weekends are the house's own: not credited to who stays at weekends.
+    weekend = np.isin(((np.arange(n) + 64) // 96) % 7, (5, 6)) * 1.0
+    stays = np.isin((np.arange(n) // 96) % 7, (4, 5)) * 1.0
+    both = 1.0 + rng.normal(0, 0.3, n) + 0.4 * weekend
+    assert members.learn(both, stays[None], 64).any()
+    assert not members.learn(both, stays[None], 64, None, 0).any()
+    # Taken off a load that goes on and off, the energy stays right.
+    cycling = np.where(np.arange(960) % 4 < 2, 2.3, 0.3)
+    left = members.take_out(cycling, np.full(960, 1.0), 0)
+    assert left.min() >= 0 and cycling.mean() - left.mean() == pytest.approx(1.0)
 
     # Too few temperatures, or none: no weather part, never an error.
     assert weather_load.split(load[:n], np.full(len(load), np.nan), 0) == (

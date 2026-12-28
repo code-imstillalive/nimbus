@@ -1050,6 +1050,14 @@ class BatteryConfig:
     # the reserve is never forced to refill. 0 / 0 = off, unchanged plans.
     reserve_kwh: float = 0.0
     reserve_release_price: float = 0.0
+    # Mark Purcell, 27 Dec 2026: $/kWh for each hour under the reserve, in the
+    # same periods. Counts the battery's real level, also when it starts under
+    # the reserve or under min_soc_kwh. 0 = off.
+    reserve_hourly_cost: float = 0.0
+    # Set by build_plan() itself, for a battery that starts under min_soc_kwh:
+    # the hours after which the plan is back over it and the minimum applies
+    # again (network._minimum_applies_once_back). None: a day.
+    recovery_hours: float | None = None
     # nimbus #1654: the periods the reserve applies in. None = every period
     # (the original all-day reserve). Outside these periods there is no
     # reserve at all, so the energy it held can be sold freely the moment

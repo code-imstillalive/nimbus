@@ -254,6 +254,51 @@ def test_a_timed_out_mip_is_an_error_unless_it_opts_in(caplog, monkeypatch):
     joint.absorb(other, prefix="", cost_scale=1.0)
     assert joint.has_variable("x") and not joint.has_variable("y")
 
+    # test_a_tie_break_without_switches_gets_a_second_try_too
+    # A home with no on/off choice in its plan, 28 Dec 2026: HiGHS ended the
+    # tie-break "Unknown" once, every tie-break was off for five minutes and
+    # the status chip showed an error until the next restart.
+    def tie(unknown_ends):
+        q = LPProblem()
+        q.add_variable("x1", ub=10.0, cost=1.0)
+        q.add_variable("x2", ub=10.0, cost=1.0)
+        q.set_secondary_cost("x2", -1.0)
+        q.add_eq_constraint({"x1": 1.0, "x2": 1.0}, 10.0)
+        monkeypatch.setattr(lp, "_lex_calibration_failed_until", 0.0)
+        caplog.clear()
+        phase = {"now": "", "ends": 0}
+        real_call, real_status = lp._timed_lp_call, highspy.Highs.getModelStatus
+
+        @contextlib.contextmanager
+        def timed(h, label, **kw):
+            phase["now"] = label
+            phase["ends"] += label == "lex_phase:phase2_secondary"
+            with real_call(h, label, **kw):
+                yield
+
+        def status(self):
+            if "phase2_secondary" in phase["now"] and phase["ends"] <= unknown_ends:
+                return highspy.HighsModelStatus.kUnknown
+            return real_status(self)
+
+        with (
+            patch.object(lp, "_timed_lp_call", timed),
+            patch.object(highspy.Highs, "getModelStatus", status),
+            caplog.at_level(logging.DEBUG),
+        ):
+            result = q.solve(options=LexOptions())
+        errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+        x2 = q.value_of(result, "x2")
+        return result, x2, errors, phase["ends"], lp._lex_calibration_failed_until
+
+    before = dict(lp.UNKNOWN_RETRIES)
+    for unknown_ends, tries in ((0, 1), (1, 2), (2, 2)):  # then interior-point
+        result, x2, errors, ran, paused_until = tie(unknown_ends)
+        assert result.status == "optimal" and result.objective == pytest.approx(10.0)
+        assert x2 == pytest.approx(10.0, abs=1e-3), unknown_ends
+        assert ran == tries and not errors and paused_until == 0.0
+    assert lp.UNKNOWN_RETRIES["recovered"] == before["recovered"] + 1
+
 
 # --- #773 tier 2: a failed phase 2 keeps the primary and the continuous tie-break --
 

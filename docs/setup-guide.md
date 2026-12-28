@@ -177,7 +177,7 @@ Do not assume that the Forecaster remains available on an unsupported platform.
 5. Check the source sensors in **History**.
 
 Use power sensors in W or kW, not cumulative energy meters in kWh.
-For prices, `30 c/kWh` means `0.30 $/kWh`, not `30 $/kWh`.
+For prices, `30 c/kWh` (or `30 ct/kWh`) means `0.30 $/kWh`, not `30 $/kWh`.
 Confirm that the selected solar forecast exposes intervals, not only a daily total.
 Use the [configuration reference](configuration-reference.md) for the available fields.
 
@@ -283,7 +283,8 @@ Do not select a forecast or an optimiser output as its source.
 4. **Role** → leave as **Other**. (Battery, Solar and Grid mark a signal for the dashboard
    cards and keep it out of the Solver's household-load list. If your inverter has a second
    sensor for the whole house's total, such as a "Total Load" beside a "Consumed Power", add it
-   with Role **Whole house** so the Power Flow card doesn't draw it again as a circuit.
+   with Role **Whole house** (not the signal the Solver plans with: the pattern learner
+   runs on role *Other* only) so the Power Flow card doesn't draw it again as a circuit.
    [§16](#16-the-topology-diagram) shows which roles the topology diagram reads.)
 5. Submit.
 
@@ -482,7 +483,7 @@ Leave the remaining fields blank initially.
 | **🔴 Live export (sell) price sensor ($/kWh)** | What you are paid to export, right now. It must follow the live price; on LocalVolts, Sell Flex Up, not Sell Rate All Var. |
 | Source 2, AEMO (regional forecast, price now, TNI and DLF code sensors) | NEM sites: your region's forecast and 5-minute price, and your provider's TNI and DLF code sensors if it has them. Otherwise **leave blank.** [§18](#18-optional-inputs) |
 | Sources 3 and 4 (other price forecasts) | **Leave blank** to start. Add another forecast later to compare; it counts in the blend only once it has been scored. |
-| Advanced (site postcode, price-event simulation, DNSP envelopes) | **Leave blank**, except **Site postcode** if you'd like Nimbus's flex telemetry to know your region and Home Assistant has no single phone location (see [Configuration reference](configuration-reference.md)). The rest: [§18](#18-optional-inputs) |
+| Advanced (site postcode, price-event simulation, DNSP envelopes) | **Leave blank**, except **Site postcode** if you'd like Nimbus to know your region without relying on a phone (see [Configuration reference](configuration-reference.md)). The rest: [§18](#18-optional-inputs) |
 
 ![Solver Grid Prices, screen 2 of 3, with the two required price sensors set](images/setup/solver-wizard-2-prices.png)
 
@@ -530,7 +531,12 @@ The UI helper route requires Home Assistant's `default_config` integration.
 
 ### Screen 3 of 3: "Solver: Solar & Load Forecasts"
 
-**Two required fields out of fourteen.**
+The Solver needs two of the fourteen fields.
+
+**Don't have one of them yet?** Leave it empty and submit: your answers so far are
+saved, and a Repair says what is still missing. Nimbus can make both for you: the
+load forecast from a Power Signal ([§5](#5-create-the-forecast-the-solver-needs)), and a
+solar forecast with **Configure → Solar forecaster**. Then come back to this page.
 
 | Field | What to put |
 |---|---|
@@ -827,19 +833,25 @@ Check power limits too. An `optimal` result can still use incorrect configuratio
 
 ## 9. Put a dashboard on it
 
-Nimbus ships four custom cards, installed automatically with the integration:
+Nimbus ships its own cards, installed automatically with the integration:
 there is nothing to copy into `www/` and no resource to register by hand.
 
 | Card | Shows |
 |---|---|
 | **Control Panel** (`custom:nimbus-dispatch-card-v4`) | The live plan: what it is doing now, why, prices, SoC, upcoming schedule |
 | **Topology** (`custom:nimbus-topology-card`) | An animated diagram of power flowing between solar, battery, house and grid. Set it up with [§16](#16-the-topology-diagram) |
+| **Scorecard** (`custom:nimbus-scorecard-card`) | Last night's plan against what happened, drawn, and what the learned prices are worth here |
+| **Lightstream** (`custom:nimbus-lightstream-card`) | Every tab on [one full-screen page](dashboards.md#lightstream), as a dashboard of its own |
 | **Regret** (`custom:nimbus-regret-card`) | Yesterday's score: what the plan captured vs what perfect foresight would have |
 | **Forecaster** (`custom:nimbus-forecast-card`) | The Power Signals and Load Forecasts charts, built automatically from your own Loads and Power Signals |
 
 ### The fastest way in
 
-Start with a sensor-only **Entities** card.
+**Settings → Dashboards → + Add Dashboard → Nimbus** gives you every standard
+tab, filled in for your home and
+[kept up to date by itself](dashboards.md#self-updating-tabs).
+
+For a single card of your own, start with a sensor-only **Entities** card.
 It needs no mode selector, armed helper or household-specific sensor placeholders.
 
 1. Open **Settings → Dashboards → + Add Dashboard**.
@@ -1079,7 +1091,7 @@ Examples include hot water, a pool pump and an EV charger.
 | Running above (kW) | For a load that runs in bursts: a washer, an oven, an AC, an EV charger. While it draws at least this much, the forecast holds its current draw for the hold below, then nothing; while it is below this, nothing is forecast for it. Checked every 2 minutes, so a run that keeps going keeps extending and a switch-off clears it. Example: `0.6`. Leave blank to use the learned forecast instead. |
 | Hold while running (hours) | How long a running load is forecast to keep going from its latest reading. Default `1`. |
 | While off, forecast its usual runs | Only with Running above. Off (the default): nothing is forecast while the load is off. On: the runs it usually makes, learned from its history, are forecast instead. Use it for a load with a regular pattern, such as an AC on hot afternoons. |
-| Part of another circuit | Only when another Load's or Power Signal's meter already measures this one: a pool pump wired on Circuit 1, a fridge on the kitchen circuit. Pick that circuit. The Power Flow card then lists this one under the circuit's bubble with its power, and the rest as "other"; the Topology card shows its tile indented under the circuit's. One level only: a circuit with devices under it can't itself be part of another. Removing the circuit unlinks them. It also changes the forecast: the circuit's learned forecast takes this one out and forecasts it as its own part (a car charger inside a whole-house total, say), so a one-off charge isn't learned as house usage and a charge in progress is expected to carry on for a typical length. The same question is on a Power Signal whose role is Other. With device setup in `active`, a change here shows once under **Settings → Repairs**; choose **Keep my change** to record it. |
+| Part of another circuit | Only when another Load's or Power Signal's meter already measures this one: a pool pump wired on Circuit 1, a fridge on the kitchen circuit. Pick that circuit. The Power Flow card then lists this one under the circuit's bubble with its power, and the rest as "other"; the Topology card shows its tile indented under the circuit's. One level only: a circuit with devices under it can't itself be part of another. Removing the circuit unlinks them. For a load that usually runs at 5 kW or more it also changes the forecast: the circuit's learned forecast takes it out and forecasts it as its own part (a car charger inside a whole-house total, say), so a one-off charge isn't learned as house usage and a charge in progress is expected to carry on for a typical length. A smaller one stays in the circuit's forecast. The same question is on a Power Signal whose role is Other. With device setup in `active`, a change here shows once under **Settings → Repairs**; choose **Keep my change** to record it. |
 
 **Expected outcome:** `sensor.nimbus_<name>_forecast` per load, plus the whole-house
 roll-up `sensor.nimbus_household_load_total_forecast`. Each Load also gets its own
@@ -1174,6 +1186,10 @@ The quoted labels match the interface. Select values appropriate to the applianc
 **+ Add → Battery Participant.** Only for an **additional** battery. Your main
 household battery is already configured in Solver settings and is always the `home`
 participant: do not add it again.
+
+**Which one is used first.** The home battery. Where two choices cost the same, it is
+charged and discharged before a participant. A participant goes first only where that
+earns more, for example because it loses less or has to be full by a departure time.
 
 Core fields: name, capacity, SoC sensor, power sensor, **"Positive reading means
 charging"** (check a real reading while it is charging: conventions differ by

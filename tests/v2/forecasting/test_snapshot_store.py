@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import sys
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import ClassVar
@@ -153,6 +153,26 @@ def _the_ledger_accounts_for_every_kwh():
     assert (plan["house"], plan["grid_out"], plan["grid_in"]) == (30.0, 35.0, 0.0)
     # The start is the plan's own level at 17:00, the end its level at 08:00.
     assert plan["level_start"] == 90.0 and plan["level_end"] == 25.0
+    # The nights the clocks change (26 Dec 2026: the hour that isn't there cut
+    # the plan off, and the night was never recorded). Sydney, 14 and 16 hours.
+    sydney = ZoneInfo("Australia/Sydney")
+    for day, hours_long in (((2026, 10, 3), 14), ((2026, 4, 4), 16)):
+        eve = datetime(*day, 16, 30, tzinfo=sydney)
+        flat = _night_plan(datetime(*day, 16, 30, tzinfo=UTC))
+        rows = [
+            {
+                **r,
+                "time": (
+                    eve.astimezone(UTC) + timedelta(minutes=30 * i - 30)
+                ).isoformat(),
+            }
+            for i, r in enumerate(flat)
+        ]
+        night = ledger.capture(rows, eve, 90.0)
+        begin, until = (datetime.fromisoformat(night[k]) for k in ("start", "end"))
+        assert begin.hour == 17 and (until - begin) == timedelta(hours=15)
+        assert until.hour == 8 + (1 if hours_long == 14 else -1)
+
     # A battery that charges ends the night, sun or not.
     early = [
         {**r, "battery_kw": -5.0} if "T03" <= r["time"][10:13] < "T08" else r
@@ -163,6 +183,32 @@ def _the_ledger_accounts_for_every_kwh():
     assert ledger.capture(_night_plan(now)[:20], now, 90.0) is None
     sunny = [{**r, "solar_kw": 9.0, "battery_kw": 0.0} for r in _night_plan(now)]
     assert ledger.capture(sunny, now, 90.0) is None
+
+    # A dark winter (#2895): the sun never covers the house, so the run goes on
+    # through the day. The night is its dark hours and two of light either side.
+    def winter(at, light=range(9, 16), covers=()):
+        rows = _night_plan(at, end_at=17)
+        for r in rows:
+            hour = int(r["time"][11:13])
+            r["solar_kw"] = 9.0 if hour in covers else 0.7 * (hour in light)
+            if hour in covers:
+                r["battery_kw"] = 0.0
+        return ledger.capture(rows, at, 90.0)
+
+    def hours_of(night):
+        return night["start"][8:13], night["end"][8:13]
+
+    noon = datetime(2026, 12, 27, 12, 30, tzinfo=BNE)
+    assert hours_of(winter(noon)) == ("27T14", "28T11")
+    # With no end in the plan at all, or one the next afternoon: the same night.
+    assert hours_of(winter(noon, covers=(13, 14))) == ("27T15", "28T11")
+    # Just before dawn it is the coming night, not the hour that is left.
+    dawn = noon.replace(hour=6)
+    assert hours_of(winter(dawn)) == ("27T14", "28T11")
+    # Eighteen hours or fewer stay as they are, light and all.
+    assert hours_of(winter(noon, covers=(11, 12, 13, 14, 15))) == ("27T16", "28T11")
+    # No light at all (snow on the panels): nothing to go by, no known end.
+    assert winter(noon, light=()) is None
 
     # A car in the plan: the published level mixes it with the home battery, and
     # the plan buys 14 kWh for it. The night is still the home battery's.
@@ -513,6 +559,13 @@ def _the_nightly_record_from_plan_to_store():
         patch.setattr(nr.car_home, "async_spans", spans)
         hours, _levels, _d = _run(nr._async_readings(hass, entry, start, end))
         assert round(sum(h["cars_outside"] for h in hours), 3) == -7.0
+        # Five minutes not recorded: the rest keep their own time. It left at
+        # half past, so 5 of that hour's 11 readings are from home, not 6.
+        left_at = start + timedelta(hours=8, minutes=30)
+        away[1] = (left_at, False)
+        del power["sensor.car"][int((left_at - timedelta(minutes=20)).timestamp())]
+        hours, _levels, _d = _run(nr._async_readings(hass, entry, start, end))
+        assert round(sum(h["cars_outside"] for h in hours), 3) == -3.182
         del car.data[nr.CONF_BATTERY_PARTICIPANT_CHARGER_METERING]
         # Without a house meter, the house is what balances the rest.
         meters()

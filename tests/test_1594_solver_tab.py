@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 from tests._ha_stubs import install_ha_stubs
@@ -183,6 +184,91 @@ def test_the_sliders_are_sliders():
         ["Stochastic"],
     ]
 
+    # test_outside_australia_no_column_or_gap_is_left (nimbus #2872, noosso)
+    for hidden in ((), ("p2p",), ("aemo",), ("p2p", "aemo")):
+
+        def abroad(key, hidden=hidden):
+            if key.startswith("hide:"):
+                return "yes" if key[5:] in hidden else None
+            return _lookup_all(key)
+
+        tab = solver_tab.resolve(solver_tab.template(), abroad)
+        width = 0
+        for section in tab:  # rows of four columns, none left short
+            assert not any(k.startswith("nimbus_") for k in section)
+            width += section["column_span"]
+            assert width <= 4, (hidden, section["cards"][0].get("title"))
+            width %= 4
+        assert width == 0, hidden
+        titles = {c.get("title") for s in tab for c in s["cards"]}
+        assert ("P2P" in titles) == ("p2p" not in hidden)
+        text = json.dumps(tab)
+        assert ("P5MIN false spike" in text) == ("aemo" not in hidden)
+        (table,) = (
+            c["content"]
+            for s in tab
+            for c in s["cards"]
+            if "Whole Plan" in str(c.get("title"))
+        )
+        columns = 11 if "p2p" in hidden else 12
+        head, rule = table[table.index("| Time") :].split("\n")[:2]
+        assert head.count("|") == rule.count("|") == columns + 1
+        row = table[table.index("| {{ as_timestamp(p.time)") :].split(" |\n")[0]
+        row = re.sub(r"{%.*?%}|{{.*?}}", "", row)
+        assert row.count("|") == columns, hidden
+        for total in re.findall(r"\| \*\*— .*? \|\n", table):
+            total = re.sub(r"{{.*?}}", "", total)
+            assert total.count("|") == columns + 1, hidden
+
+    # test_money_is_in_the_homes_own_currency (nimbus #2872): the tabs had `$`
+    # and `¢` written in, so a home on the euro read "$2.50" for 2.50 euros.
+    from custom_components.nimbus_load import help_tab
+
+    def written(currency, build):
+        view = solver_tab.resolve(build(), _lookup_all, currency)
+        return json.dumps(view, ensure_ascii=False)
+
+    help_tab._strings()
+    for build in (solver_tab.template, help_tab.template):
+        dollars = written(None, build)
+        for currency in ("AUD", "USD", "NZD"):
+            assert written(currency, build) == dollars  # as it always was
+        euros = written("EUR", build)
+        # What is left is code, and three Australian market figures.
+        left = re.findall(r"(?<!_forecast)(?<!ha-markdown)\$.{0,8}", euros)
+        assert all(x.startswith(("$23.20", "$5,000/M", "$5/kWh")) for x in left), left
+        assert "¢" not in euros and " c/kWh" not in euros
+    euros = written("EUR", solver_tab.template)
+    for text in ("| Buy ct | Fees ct |", "Net€ |", "earns €{{", "'€' + v.toFixed("):
+        assert text in euros, text
+    krona = written("SEK", solver_tab.template)
+    assert "earns kr {{" in krona and "Net kr |" in krona and "öre/kWh" in krona
+
+    # test_help_leaves_out_what_the_solver_tab_leaves_out (nimbus #2872)
+    def abroad(key):
+        return "yes" if key.startswith("hide:") else _lookup_all(key)
+
+    def help_words(lookup):
+        view = solver_tab.resolve(help_tab.template(), lookup)
+        return json.dumps(view, ensure_ascii=False)
+
+    here, there = help_words(_lookup_all), help_words(abroad)
+    assert "⟦" not in here and "⟦" not in there
+    for gone in (
+        "solver_p2p_block_1_rate_kw",
+        "solver_p5min_false_spike_threshold_mwh",
+        "**P2P block**",
+        "**7. P2P",
+        "False spikes.",
+        "transmission node (TNI)",
+    ):
+        assert gone in here and gone not in there, gone
+    assert "solver_charge_cost" in there and "**Charge By**" in there
+    # The forms' texts take the currency from their placeholders, never `$`.
+    forms = (Path(solver_tab.__file__).parent / "strings.json").read_text("utf-8")
+    assert "$/kWh" not in forms.replace("$23.20/kWh", "")
+    assert "{money}" not in here and "{cent}" not in here
+
     # test_every_settings_card_fits_its_box (household, 26 Dec 2026: two rows
     # added to Features left scrollbars). The estimate reads up to 9 % under
     # what their Chrome measured, so a card needs that much room.
@@ -206,7 +292,7 @@ def test_the_sliders_are_sliders():
         / "frontend"
         / "nimbus-forecast-card.js"
     ).read_text(encoding="utf-8")
-    soc = js[js.index('name: "Solver SoC % (proposed)"') :][:400]
+    soc = js[js.index('name: "Battery level plan"') :][:400]
     assert "(p.hours || 0) * 3600000, p.soc_pct" in soc
 
     # test_a_day_whose_regret_cannot_be_read_is_drawn_grey (Forgejo
@@ -222,6 +308,35 @@ def test_the_sliders_are_sliders():
         assert "'smof?'.includes(h[d].r || 'y')" in s["data_generator"]
     assert "filter(d => !bad(d))" in good["data_generator"]
     assert "filter(d => bad(d))" in bad["data_generator"]
+
+    # test_each_night_is_drawn_under_its_card (household, 27 Dec 2026): the
+    # causes stack to the total, no total is drawn a second time at "now",
+    # and neither chart shows before there is a night.
+    night, battery = solver_tab._night_chart(), solver_tab._battery_chart()
+    *causes, total = night["series"]
+    assert {s["stack"] for s in causes} == {"night"}
+    assert total["marker"] and total["extend_to"] is False
+    assert "n.miss_kwh" in total["data_generator"]
+    assert "attributes.nights ||" in total["data_generator"]
+    assert all(
+        "attributes.last_nights ||" in s["data_generator"] for s in battery["series"]
+    )
+    for c in (night, battery):
+        assert c["visibility"][0]["state_not"] == ["unknown", "unavailable"]
+    texts = [solver_tab._night_card()["content"], solver_tab._battery_card()["content"]]
+    paired = [s for s in solver_tab.template() if s["cards"][0].get("content") in texts]
+    assert [[c["type"] for c in s["cards"]] for s in paired] == [
+        ["markdown", "custom:nimbus-chart-card"]
+    ] * 2
+    # test_both_columns_end_on_one_line (household, 28 Dec 2026: "tight no
+    # gaps"): the longer night card pushed its chart down, with a hole beside it.
+    assert [s["column_span"] for s in paired] == [2, 2]
+    heights = [sum(c["grid_options"]["rows"] for c in s["cards"]) for s in paired]
+    assert heights[0] == heights[1]
+    chart_js = (
+        pathlib.Path(solver_tab.__file__).parent / "frontend" / "nimbus-chart-card.js"
+    ).read_text(encoding="utf-8")
+    assert "if (s.stack) o.stack" in chart_js and "if (s.marker)" in chart_js
 
 
 def _row(title_or_header: str) -> list[dict]:

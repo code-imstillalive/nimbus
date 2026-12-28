@@ -20,6 +20,7 @@ sensor.nimbus_solver_config, the Solver settings wizard's bridge sensor.
 
 from __future__ import annotations
 
+import copy
 import itertools
 import json
 import logging
@@ -27,6 +28,7 @@ import math
 import os
 import re
 import sys
+import threading
 import urllib.error
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -95,10 +97,14 @@ except ImportError:
         battery_soc as battery_soc_inputs,
     )
 try:
-    from .solver_inputs import price_blend, price_freshness
+    from .solver_inputs import price_blend, price_freshness, price_learning
     from .solver_inputs import prices as price_inputs
 except ImportError:
-    from solver_inputs import price_blend, price_freshness  # type: ignore[no-redef]
+    from solver_inputs import (  # type: ignore[no-redef]
+        price_blend,
+        price_freshness,
+        price_learning,
+    )
     from solver_inputs import prices as price_inputs  # type: ignore[no-redef]
 try:
     from .solver_inputs import solar_quantiles
@@ -253,7 +259,7 @@ except ImportError:
 # logger after this same spec repoints them -- aliasing is what keeps
 # those suites passing, not what breaks them.
 try:
-    from . import solver_shared
+    from . import report_helper, solver_shared
     from .solver_shared import (
         _LOGGER,
         _MAX_STATE_ATTRS_BYTES,
@@ -293,6 +299,7 @@ try:
         safe_num,
     )
 except ImportError:
+    import report_helper  # type: ignore[no-redef]
     import solver_shared  # type: ignore[no-redef]
     from solver_shared import (  # type: ignore[no-redef]
         _LOGGER,
@@ -2923,6 +2930,104 @@ def _stale_power_period_indices(
     return frozenset(stale)
 
 
+DAILY_REPORT_ENTITY_IDS = (
+    QUALITY_ENTITY_ID,
+    flex_reports.FLEX_REPORT_ENTITY_ID,
+    counterfactual_reports.COUNTERFACTUAL_ENTITY_ID,
+    backtest_reports.BACKTEST_ENTITY_ID,
+)
+
+#: nimbus #2891: inside Home Assistant the daily reports run on a thread of
+#: their own, so scoring yesterday never holds up a plan. Everywhere else
+#: (tests, the golden master) they stay in-line and in order.
+DAILY_REPORTS_IN_BACKGROUND = False
+_daily_reports_thread: threading.Thread | None = None
+
+
+def _start_daily_reports(cfg: dict, now: datetime) -> None:
+    """The four reports about yesterday, once per cycle. Nearly always this
+    only posts again what is already known."""
+    global _daily_reports_thread
+    if not DAILY_REPORTS_IN_BACKGROUND:
+        _publish_daily_reports(cfg, now)
+        return
+    if _daily_reports_thread is not None and _daily_reports_thread.is_alive():
+        # Still scoring, perhaps for minutes: what the sensors show stays up.
+        for entity_id in DAILY_REPORT_ENTITY_IDS:
+            solver_shared.repost(entity_id)
+        return
+    _daily_reports_thread = threading.Thread(
+        target=_daily_reports_job,
+        args=(copy.deepcopy(cfg), now),
+        name="nimbus_daily_reports",
+        daemon=True,
+    )
+    _daily_reports_thread.start()
+
+
+def _daily_reports_job(cfg: dict, now: datetime) -> None:
+    try:
+        with report_helper.helper():
+            _publish_daily_reports(cfg, now)
+    except report_helper.Stopped:
+        _LOGGER.debug("Nimbus: daily reports left unfinished, Nimbus is stopping")
+
+
+def _publish_daily_reports(cfg: dict, now: datetime) -> None:
+    """Each report on its own: one failing never costs the others."""
+    # Built-in EPR/regret/tracking quality score (2026-08-25) -- own
+    # cheap idempotency check means this is safe to call every cycle;
+    # wrapped the same way as every other non-essential publish in this
+    # file, since a failure here must never take down the real solve.
+    try:
+        publish_daily_quality_report(cfg, now)
+    except Exception as e:  # noqa: BLE001 -- see comment above; must never break the real solve
+        # Logged, not a bare `pass`: a silent swallow here hid an
+        # entity-id collision for days (2026-08-31). Still caught, so a
+        # failure never takes down the solve.
+        _LOGGER.warning("Nimbus: daily quality report publish failed: %s", e)
+
+    # nimbus issue #1200: and go back for any PAST row that was scored
+    # before its own P2P settlement existed, now that the real figures
+    # have landed. Separate from the publish above on purpose -- that
+    # call owns "score yesterday", this one owns "and repair the days
+    # whose settlement arrived after we scored them" -- and wrapped the
+    # same way, since neither may ever break the real solve.
+    try:
+        _repaired_rows = repair_provisional_quality_history(cfg, now)
+        if _repaired_rows:
+            _LOGGER.info(
+                "Nimbus: repaired provisional quality rows: %s", _repaired_rows
+            )
+    except Exception as e:  # noqa: BLE001 -- see comment above; must never break the real solve
+        _LOGGER.warning("Nimbus: provisional quality history repair failed: %s", e)
+
+    # Same "never break the real solve" wrapping -- nimbus issue #496
+    # (Signals 7/7 of #489, the compute_daily_flex_report() half Mark
+    # Purcell authorized 2026-09-09, shipped separately from the sensor
+    # half already published above via publish_flex_signals()).
+    try:
+        flex_reports.publish_daily_flex_report(cfg, now)
+    except Exception as e:  # noqa: BLE001 -- see comment above; must never break the real solve
+        _LOGGER.warning("Nimbus: daily flex report publish failed: %s", e)
+
+    # Same "never break the real solve" wrapping; see
+    # publish_nimbus_only_soc_counterfactual()'s docstring.
+    try:
+        counterfactual_reports.publish_nimbus_only_soc_counterfactual(cfg, now)
+    except Exception as e:  # noqa: BLE001 -- see comment above; must never break the real solve
+        # Logged, not swallowed (2026-08-31), as above.
+        _LOGGER.warning("Nimbus: counterfactual SoC publish failed: %s", e)
+
+    # Same "never break the real solve" wrapping; see
+    # publish_efficiency_backtest_report()'s docstring.
+    try:
+        backtest_reports.publish_efficiency_backtest_report(cfg, now)
+    except Exception as e:  # noqa: BLE001 -- see comment above; must never break the real solve
+        # Logged, not swallowed (2026-08-31), as above.
+        _LOGGER.warning("Nimbus: efficiency backtest publish failed: %s", e)
+
+
 def _publish_side_reports(
     cfg: dict,
     cfg_unmoded: dict,
@@ -2964,57 +3069,7 @@ def _publish_side_reports(
         # swallowed.
         _LOGGER.warning("Nimbus: weather forecast mirror publish failed: %s", e)
 
-    # Built-in EPR/regret/tracking quality score (2026-08-25) -- own
-    # cheap idempotency check means this is safe to call every cycle;
-    # wrapped the same way as every other non-essential publish in this
-    # file, since a failure here must never take down the real solve.
-    try:
-        publish_daily_quality_report(cfg_unmoded, now)
-    except Exception as e:  # noqa: BLE001 -- see comment above; must never break the real solve
-        # Logged, not a bare `pass`: a silent swallow here hid an
-        # entity-id collision for days (2026-08-31). Still caught, so a
-        # failure never takes down the solve.
-        _LOGGER.warning("Nimbus: daily quality report publish failed: %s", e)
-
-    # nimbus issue #1200: and go back for any PAST row that was scored
-    # before its own P2P settlement existed, now that the real figures
-    # have landed. Separate from the publish above on purpose -- that
-    # call owns "score yesterday", this one owns "and repair the days
-    # whose settlement arrived after we scored them" -- and wrapped the
-    # same way, since neither may ever break the real solve.
-    try:
-        _repaired_rows = repair_provisional_quality_history(cfg_unmoded, now)
-        if _repaired_rows:
-            _LOGGER.info(
-                "Nimbus: repaired provisional quality rows: %s", _repaired_rows
-            )
-    except Exception as e:  # noqa: BLE001 -- see comment above; must never break the real solve
-        _LOGGER.warning("Nimbus: provisional quality history repair failed: %s", e)
-
-    # Same "never break the real solve" wrapping -- nimbus issue #496
-    # (Signals 7/7 of #489, the compute_daily_flex_report() half Mark
-    # Purcell authorized 2026-09-09, shipped separately from the sensor
-    # half already published above via publish_flex_signals()).
-    try:
-        flex_reports.publish_daily_flex_report(cfg_unmoded, now)
-    except Exception as e:  # noqa: BLE001 -- see comment above; must never break the real solve
-        _LOGGER.warning("Nimbus: daily flex report publish failed: %s", e)
-
-    # Same "never break the real solve" wrapping; see
-    # publish_nimbus_only_soc_counterfactual()'s docstring.
-    try:
-        counterfactual_reports.publish_nimbus_only_soc_counterfactual(cfg_unmoded, now)
-    except Exception as e:  # noqa: BLE001 -- see comment above; must never break the real solve
-        # Logged, not swallowed (2026-08-31), as above.
-        _LOGGER.warning("Nimbus: counterfactual SoC publish failed: %s", e)
-
-    # Same "never break the real solve" wrapping; see
-    # publish_efficiency_backtest_report()'s docstring.
-    try:
-        backtest_reports.publish_efficiency_backtest_report(cfg_unmoded, now)
-    except Exception as e:  # noqa: BLE001 -- see comment above; must never break the real solve
-        # Logged, not swallowed (2026-08-31), as above.
-        _LOGGER.warning("Nimbus: efficiency backtest publish failed: %s", e)
+    _start_daily_reports(cfg_unmoded, now)
 
     # Same "never break the real solve" wrapping -- see
     # update_solar_delivery_ratio()'s own docstring (nimbus issue #128).
@@ -3574,6 +3629,17 @@ def _price_blend_phase(
         ),
         ha_get,
     )
+    # Household, 27 Dec 2026: what this home's own forecasts taught, last of
+    # all. It changes the future prices only once the home's own days have
+    # proved it and the household's switch is on (price_learning.py).
+    price_learning.apply(
+        cfg,
+        _local(now),
+        [_local(t) for t in grid_times],
+        period_hours_arr,
+        spot_import_raw,
+        spot_export,
+    )
     return _PriceBlend(
         export_price_cross_spread=export_price_cross_spread,
         export_price_source=export_price_source,
@@ -3631,7 +3697,12 @@ def _limits_phase(
     # The config-flow's own solver_battery_soc_sensor field replaces the
     # old hardcoded sensor.logger_battery_level_soc -- any household's
     # own real, live-measured SoC sensor now works, not just this one's.
-    initial_pct = safe_num(cfg["solver_battery_soc_sensor"])
+    soc_sensor = cfg["solver_battery_soc_sensor"]
+    initial_pct = solver_shared.needed_num(
+        soc_sensor,
+        "the battery's level",
+        lambda: safe_num(soc_sensor, math.nan, quiet=True),
+    )
     max_charge_kw = float(cfg["solver_max_charge_kw"])
     # See resolve_max_discharge_kw()'s own docstring (near _cfg_num/
     # _cfg_int, top of file) for the full nimbus #125 story.

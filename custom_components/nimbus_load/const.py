@@ -53,6 +53,15 @@ SUBENTRY_TYPE_BATTERY_TOWER: Final = "battery_tower"
 # the household-mode price presets reach the pool heater.
 SUBENTRY_TYPE_CONTROLLABLE_LOAD: Final = "controllable_load"
 
+# Household member (household_members.py): a person whose stays the load
+# forecasts learn. Not a Home Assistant user: a name, and what tells Nimbus
+# when they are home.
+SUBENTRY_TYPE_HOUSEHOLD_MEMBER: Final = "household_member"
+CONF_HOUSEHOLD_MEMBER_NAME: Final = "household_member_name"
+CONF_HOUSEHOLD_MEMBER_USUAL_DAYS: Final = "household_member_usual_days"
+CONF_HOUSEHOLD_MEMBER_FOLLOWS: Final = "household_member_follows"
+CONF_HOUSEHOLD_MEMBER_SIGN: Final = "household_member_sign"
+
 # Power Source fields -- one real hardware unit that connects to the
 # switchboard (an inverter, a hybrid battery/inverter unit, a battery-
 # only BMS, etc). Both sensors optional: a PV-only unit has no real
@@ -1261,6 +1270,17 @@ DEFAULT_SOLVER_SCORE_CONTROLLABLE_LOADS_ENABLED: Final = False
 # the plan; adoption follows measured least error, per Mark on #1786.
 CONF_SOLVER_PRICE_CONSOLIDATION_LIVE: Final = "solver_price_consolidation_live"
 DEFAULT_SOLVER_PRICE_CONSOLIDATION_LIVE: Final = False
+# Household, 27 Dec 2026: learned prices (solver_inputs/price_learning.py).
+# Live: the plan uses them by itself once this home's own days have proved them,
+# stops when they earn nothing, and starts again when they are proved again.
+CONF_SOLVER_PRICE_LEARNING_LIVE: Final = "solver_price_learning_live"
+DEFAULT_SOLVER_PRICE_LEARNING_LIVE: Final = False
+# Off: nothing is learned or tested, and no plan uses it.
+CONF_SOLVER_PRICE_LEARNING_ENABLED: Final = "solver_price_learning_enabled"
+DEFAULT_SOLVER_PRICE_LEARNING_ENABLED: Final = True
+# The days the proof is drawn from.
+CONF_SOLVER_PRICE_LEARNING_DAYS: Final = "solver_price_learning_days"
+DEFAULT_SOLVER_PRICE_LEARNING_DAYS: Final = 14
 # nimbus #1797: two-stage stochastic dispatch (solar p10/p50/p90) in the main
 # solve. Off by default: the deterministic plan drives dispatch and the
 # stochastic solve runs in shadow, publishing only its `stochastic` summary.
@@ -1664,6 +1684,12 @@ CONF_SOLVER_BATTERY_RESERVE_RELEASE_PRICE: Final = (
     "solver_battery_reserve_release_price"
 )
 DEFAULT_SOLVER_BATTERY_RESERVE_RELEASE_PRICE: Final = 0.0
+# Mark Purcell, 27 Dec 2026: what each kWh the battery is under its reserve
+# costs the plan for each hour it stays there, so a short dip for a price
+# spike is cheap and a long one isn't. Works with or without a release price,
+# and brings a battery that starts under the reserve back. 0 = off.
+CONF_SOLVER_BATTERY_RESERVE_HOURLY_COST: Final = "solver_battery_reserve_hourly_cost"
+DEFAULT_SOLVER_BATTERY_RESERVE_HOURLY_COST: Final = 0.0
 # nimbus issue #2651 (Mark Purcell): the overnight need. Through each night
 # the battery keeps the forecast house load until solar next covers the
 # house, plus `contingency` percent of capacity; selling below that costs

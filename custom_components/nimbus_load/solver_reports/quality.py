@@ -88,6 +88,11 @@ _PRIOR_READ_DEGRADED = (PRIOR_READ_UNAVAILABLE, PRIOR_READ_UNREACHABLE)
 
 
 try:
+    from .. import price_intervals, report_helper
+except ImportError:  # pragma: no cover - standalone/cron path
+    import price_intervals  # type: ignore[no-redef]
+    import report_helper  # type: ignore[no-redef]
+try:
     from ..solver_inputs import price_blend
 except ImportError:  # pragma: no cover - standalone/cron path
     from solver_inputs import price_blend  # type: ignore[no-redef]
@@ -196,8 +201,11 @@ def _reprice_stale_price_periods(
 
     spot_sensor = cfg.get("solver_regional_spot_current_price_sensor")
     aemo_hist = (
-        sw.fetch_entity_history_range(
-            spot_sensor, day_start - timedelta(hours=1), day_end
+        price_intervals.history_in_dollars(
+            spot_sensor,
+            sw.fetch_entity_history_range(
+                spot_sensor, day_start - timedelta(hours=1), day_end
+            ),
         )
         if spot_sensor
         else []
@@ -502,11 +510,17 @@ def _compute_report_for_window(
         # Scored cleanly -- let a day that recovers stop warning.
         sw._COVERAGE_SKIP_COUNTS.pop(day_start.date().isoformat(), None)
 
-    import_price_hist = sw.fetch_entity_history_range(
-        cfg["solver_import_price_sensor"], day_start, day_end
+    import_price_hist = price_intervals.history_in_dollars(
+        cfg["solver_import_price_sensor"],
+        sw.fetch_entity_history_range(
+            cfg["solver_import_price_sensor"], day_start, day_end
+        ),
     )
-    export_price_hist = sw.fetch_entity_history_range(
-        cfg["solver_export_price_sensor"], day_start, day_end
+    export_price_hist = price_intervals.history_in_dollars(
+        cfg["solver_export_price_sensor"],
+        sw.fetch_entity_history_range(
+            cfg["solver_export_price_sensor"], day_start, day_end
+        ),
     )
     soc_sensor = cfg.get("solver_battery_soc_sensor")
     soc_hist = (
@@ -1226,7 +1240,8 @@ def _compute_report_for_window(
             oracle_controllable_loads = None
 
     try:
-        report = sw.compute_quality_report(
+        report = report_helper.run(
+            sw.compute_quality_report,
             periods=periods,
             grid_residual=grid_residual,
             grid_oracle=grid_oracle,
@@ -2433,6 +2448,16 @@ def _archived_quality_records() -> dict:
     return merged
 
 
+def _note_rescored_for_archive(day: str, attributes: dict) -> None:
+    """Hand one re-scored day to the durable archive, reached the same way as
+    in `_archived_quality_records()`: the standalone/cron path has none."""
+    for name, module in list(sys.modules.items()):
+        if name.endswith("quality_history_store"):
+            note = getattr(module, "note_rescored", None)
+            if callable(note):
+                note(day, attributes)
+
+
 def _refill_history_from_archive(history: dict, day_key: str) -> list[str]:
     """Add each archived day the table is missing, within the table's own
     window. Returns the days added. Never raises: the archive is a backstop,
@@ -2532,7 +2557,9 @@ def rescore_quality_history(
             f"MILP solve), got {days}"
         )
 
-    existing = sw.ha_get(sw.QUALITY_ENTITY_ID)
+    existing = solver_shared.held_report(
+        sw.QUALITY_ENTITY_ID, sw.ha_get(sw.QUALITY_ENTITY_ID)
+    )
     attrs = dict(existing.get("attributes") or {})
     state = existing.get("state")
     latest_date = attrs.get("latest_date")
@@ -2588,6 +2615,18 @@ def rescore_quality_history(
         )
         if key == latest_date:
             latest_entry = entry
+        else:
+            # The published report describes one day, and the archive reads
+            # that: any other re-scored day is handed to it here (#2911).
+            _note_rescored_for_archive(
+                key,
+                {
+                    **entry,
+                    **sw._version_stamp(),
+                    "latest_date": key,
+                    "history": {key: dict(attrs["history"][key])},
+                },
+            )
 
     if rescored:
         if latest_entry is not None:
@@ -2862,7 +2901,10 @@ def publish_daily_quality_report(cfg: dict, now: datetime) -> None:
         # string happens to resolve to if something else (e.g. a
         # remote_homeassistant mirror of another install) has claimed it.
         # See that function's own docstring for the full incident.
-        existing = sw.ha_get(solver_shared.resolve_real_entity_id(sw.QUALITY_ENTITY_ID))
+        existing = solver_shared.held_report(
+            sw.QUALITY_ENTITY_ID,
+            sw.ha_get(solver_shared.resolve_real_entity_id(sw.QUALITY_ENTITY_ID)),
+        )
         existing_attrs = existing.get("attributes", {}) or {}
         # nimbus issue #1248: the read SUCCEEDED, so the entity exists -- but
         # an `unavailable`/`unknown` state means HA has dropped the pushed

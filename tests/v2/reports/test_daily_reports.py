@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
 import urllib.error
 import urllib.request
 from datetime import date, datetime, timedelta
 
 import pytest
+import report_helper
 import solver_shared
 import solver_writer as sw
 from _module_time import ModuleTime
@@ -22,6 +24,7 @@ from golden.fake_ha import FakeHA
 from native_transport import use_native_fake
 from solver_reports import backtest as backtest_reports
 from solver_reports import counterfactual as counterfactual_reports
+from solver_reports import flex as flex_reports
 from solver_reports import quality as quality_reports
 from solver_reports.quality import QUALITY_REPORT_SCHEMA
 
@@ -196,20 +199,60 @@ def test_the_counterfactual_splits_the_round_trip_efficiency(ha, monkeypatch):
             counterfactual_reports.COUNTERFACTUAL_ENTITY_ID,
             "compute_nimbus_only_soc_counterfactual",
         ),
+        (
+            flex_reports,
+            flex_reports.publish_daily_flex_report,
+            flex_reports.FLEX_REPORT_ENTITY_ID,
+            "compute_daily_flex_report",
+        ),
+        (
+            quality_reports,
+            quality_reports.publish_daily_quality_report,
+            sw.QUALITY_ENTITY_ID,
+            "compute_daily_quality_report",
+        ),
     ],
-    ids=["backtest", "counterfactual"],
+    ids=["backtest", "counterfactual", "flex", "quality"],
 )
 def test_a_day_already_scored_is_re_pushed_as_it_is_not_recomputed(
     ha, monkeypatch, owner, publish, entity, compute
 ):
-    existing = {"state": "1.23", "attributes": {"latest_date": "2026-08-24"}}
+    existing = {
+        "state": "1.23",
+        "attributes": {
+            "latest_date": "2026-08-24",
+            "report_schema": QUALITY_REPORT_SCHEMA,
+            "history": {},
+        },
+    }
     ha["states"][entity] = existing
     monkeypatch.setattr(owner, compute, lambda *_a: pytest.fail("recomputed"))
     publish(cfg(), NOW)
     assert ha["posts"] == [(entity, existing["state"], existing["attributes"])]
 
+    # #2891: a late plan let the sensor lapse, which empties it. The day is
+    # still scored: what was last posted is pushed again.
+    ha["posts"].clear()
+    ha["states"][entity] = {"state": "unavailable", "attributes": {}}
+    monkeypatch.setitem(
+        solver_shared._LAST_POSTED, entity, (1.23, existing["attributes"])
+    )
+    publish(cfg(), NOW)
+    assert ha["posts"] == [(entity, 1.23, existing["attributes"])]
+
 
 def test_a_new_day_is_scored_and_published_with_its_date(ha, monkeypatch):
+    # test_history_is_read_at_or_before_each_moment (#2891: found by bisection,
+    # the same answer as walking the day): before, on, between, after, twice
+    # the same moment, and no samples at all.
+    at = [DAY + timedelta(minutes=m) for m in (10, 20, 20, 50)]
+    grid = [DAY + timedelta(minutes=m) for m in (0, 10, 15, 20, 49, 50, 90, 5)]
+    for pts in ([], list(zip(at, (1, 2, 3, 4), strict=True))):
+        for first in (False, True):
+            assert solver_shared.resample_history_nearest(
+                pts, grid, default=9.0, backfill_first=first
+            ) == _nearest_by_walking(pts, grid, 9.0, first)
+
     # test_a_new_day_is_scored_and_published_with_its_date
     ha["series"]["sensor.real_solar"] = flat(3.0)
     ha["series"]["sensor.real_load"] = flat(1.0)
@@ -217,6 +260,62 @@ def test_a_new_day_is_scored_and_published_with_its_date(ha, monkeypatch):
     ((entity, _state, attrs),) = ha["posts"]
     assert entity == backtest_reports.BACKTEST_ENTITY_ID and "candidates" in attrs
     assert attrs["latest_date"] == "2026-08-24"
+
+    # test_the_helper_process_scores_a_day_exactly_as_home_assistant_would
+    # (#2891): every figure of every report, not only close.
+    def all_three():
+        return (
+            backtest_reports.compute_efficiency_backtest_report(cfg(), NOW),
+            quality_reports.compute_daily_quality_report(cfg(), NOW),
+            counterfactual_reports.compute_nimbus_only_soc_counterfactual(cfg(), DAY),
+        )
+
+    with monkeypatch.context() as mp:
+        mp.setattr(report_helper, "ENABLED", True)
+        with report_helper.helper():
+            mine = report_helper._SESSION.helper
+            helped = all_three()
+            assert mine._proc is not None and not mine._broken  # it did the work
+            proc = mine._proc
+            # An error of the maths itself comes back as it is.
+            with pytest.raises(ValueError):
+                report_helper.run(sw.elements.PeriodGrid, hours=[], start=NOW)
+        assert proc.poll() is not None  # and it ended with the reports
+    assert None not in helped and repr(helped) == repr(all_three())
+
+    # test_without_a_helper_the_reports_still_come (said once), and a stop
+    # leaves them unfinished rather than wrong.
+    with monkeypatch.context() as mp:
+        mp.setattr(report_helper, "ENABLED", True)
+        mp.setattr(report_helper, "_SAID", set())
+        mp.setattr(report_helper, "_CHILD", "no-such-file.py")
+        with report_helper.helper():
+            again = backtest_reports.compute_efficiency_backtest_report(cfg(), NOW)
+        assert repr(again) == repr(helped[0])
+        assert report_helper._SAID == {"unavailable"}
+        with pytest.raises(report_helper.Stopped), report_helper.helper():
+            report_helper.stop_all()
+            all_three()
+
+    # test_scoring_yesterday_never_holds_up_a_plan (#2891): the cycle goes on
+    # at once, and while it lasts the sensors are kept up.
+    with monkeypatch.context() as mp:
+        busy, done, kept = threading.Event(), threading.Event(), []
+
+        def slow(_cfg, _now):
+            busy.set()
+            done.wait(10)
+
+        mp.setattr(sw, "DAILY_REPORTS_IN_BACKGROUND", True)
+        mp.setattr(sw, "_publish_daily_reports", slow)
+        mp.setattr(solver_shared, "repost", kept.append)
+        sw._start_daily_reports(cfg(), NOW)
+        assert busy.wait(10) and kept == []
+        sw._start_daily_reports(cfg(), NOW)
+        assert kept == list(sw.DAILY_REPORT_ENTITY_IDS) and len(set(kept)) == 4
+        done.set()
+        sw._daily_reports_thread.join(10)
+        assert not sw._daily_reports_thread.is_alive()
 
     # test_an_oracle_that_cannot_solve_is_no_report_not_a_crash
     with monkeypatch.context() as mp:
@@ -253,6 +352,18 @@ def test_the_p2p_settlement_is_yesterdays_own_or_nothing(ha, history, dollars, v
 
 
 # --- history resampling -----------------------------------------------------------------------
+
+
+def _nearest_by_walking(pts, grid, default, backfill_first):
+    out = []
+    for gt in grid:
+        val = pts[0][1] if (pts and backfill_first) else default
+        for t, v in pts:
+            if t > gt:
+                break
+            val = v
+        out.append(float(val))
+    return out
 
 
 # --- publishing yesterday's report ------------------------------------------------------------
@@ -392,6 +503,16 @@ def test_the_day_count_is_bounded(ha, rescore):
         1.064,
         0.5,
     )
+    # ...and that older day is handed to the archive, whole (nimbus #2911).
+    import custom_components.nimbus_load.quality_history_store as archive
+
+    archive._RESCORED.clear()
+    rescore(3, old)
+    assert list(archive._RESCORED) == ["2026-09-17"]
+    day, record = archive.build_quality_capture(
+        archive._RESCORED.pop("2026-09-17"), captured_at="t"
+    )
+    assert (day, record["epr"], record["provisional"]) == ("2026-09-17", 0.5, False)
 
 
 # --- the history never shrinks on a degraded read (#1248) -------------------------------------

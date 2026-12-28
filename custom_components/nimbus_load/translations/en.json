@@ -14,7 +14,7 @@
       },
       "question": {
         "title": "One question about {name}",
-        "description": "Nimbus found more than one source for **{role}** on {name}, or one it wants you to confirm. Pick the one that measures it.",
+        "description": "Which sensor shows **{role}** of {name}? Nimbus found these on your system. Pick the right one, or none of them to leave it for later.",
         "data": {
           "source": "Source"
         }
@@ -115,10 +115,10 @@
       },
       "solver_grid": {
         "title": "Solver: Grid Prices (2 of 3)",
-        "description": "Your price sources, numbered as the Price sources table shows them. Source 1 is your provider (required). Source 2 is AEMO's regional price, made into your retail price with your site's loss factors (NEM only). Sources 3 and 4 are any other forecasts to compare. Your grid import/export power limits live on their own dashboard number entities. 🔴 = required.",
+        "description": "Your price sources, numbered as the Price sources table shows them. Source 1 is your provider (required). Source 2 is AEMO's regional price, made into your retail price with your site's loss factors (Australia's NEM only, so not shown elsewhere). Sources 3 and 4 are any other forecasts to compare. Your grid import/export power limits live on their own dashboard number entities. 🔴 = required.",
         "data": {
-          "solver_import_price_sensor": "🔴 Source 1, buy: your provider's live import price sensor ($/kWh)",
-          "solver_export_price_sensor": "🔴 Source 1, sell: your provider's live export price sensor ($/kWh)",
+          "solver_import_price_sensor": "🔴 Source 1, buy: your provider's live import price sensor ({money}/kWh)",
+          "solver_export_price_sensor": "🔴 Source 1, sell: your provider's live export price sensor ({money}/kWh)",
           "solver_regional_spot_forecast_sensor": "Source 2, AEMO: regional price forecast (NEM only, e.g. PD7DAY for your region)",
           "solver_aemo_forecast_sensor": "Source 2, AEMO: AEMO's own price forecast (optional, an AEMO NEM Data 30-minute forecast)",
           "solver_regional_spot_current_price_sensor": "Source 2, AEMO: regional price now (the 5-minute dispatch price; a different sensor from the forecast)",
@@ -128,14 +128,14 @@
           "solver_export_price_sensor_2": "Optional: source 3, sell price forecast",
           "solver_import_price_sensor_3": "Optional: source 4, buy price forecast (e.g. a network tariff's retail estimate)",
           "solver_export_price_sensor_3": "Optional: source 4, sell price forecast",
-          "solver_price_event_sensor": "Optional: price-event simulation sensor -- a step-point $/kWh delta for testing a price-cap or negative-price event",
+          "solver_price_event_sensor": "Optional: price-event simulation sensor -- a step-point {money}/kWh delta for testing a price-cap or negative-price event",
           "solver_envelope_import_limit_entity": "Optional: a live DNSP dynamic import limit (e.g. Open Dynamic Export's opModImpLimW) -- bounds the plan per period on top of your static import limit",
           "solver_envelope_export_limit_entity": "Optional: a live DNSP dynamic export limit (e.g. Open Dynamic Export's opModExpLimW) -- bounds the plan per period on top of your static export limit",
           "live_solver_grid_max_import_kw": "Grid max import (kW)",
           "site_postcode": "Site postcode, for the flex telemetry record's region"
         },
         "data_description": {
-          "solver_import_price_sensor": "Whatever your electricity retailer's own HA integration (Amber, LocalVolts, a generic template sensor, etc.) exposes as the current $/kWh you're charged to import. If this sensor also has its own forecast attribute, the Solver uses it directly for planning; otherwise it holds the current value flat across the whole horizon. Also drives the Topology dashboard card's live price display, as a fallback if the Switchboard wizard's own price field isn't set.",
+          "solver_import_price_sensor": "Whatever your electricity retailer's own HA integration (Amber, LocalVolts, a generic template sensor, etc.) exposes as the current {money}/kWh you're charged to import. If this sensor also has its own forecast attribute, the Solver uses it directly for planning; otherwise it holds the current value flat across the whole horizon. Also drives the Topology dashboard card's live price display, as a fallback if the Switchboard wizard's own price field isn't set.",
           "solver_export_price_sensor": "The mirror of the above for what you're paid to export -- same forecast-attribute preference, same Topology dashboard fallback role.",
           "solver_regional_spot_forecast_sensor": "Optional -- a real regional wholesale spot-price forecast (Australian NEM markets only, e.g. a pre-dispatch forecast for your own state's region), used to extend the price plan further into the horizon than your retailer's own forecast reaches. Leave blank to skip this extrapolation -- a clean no-op.",
           "solver_aemo_forecast_sensor": "Optional, NEM only. An AEMO NEM Data forecast sensor, e.g. sensor.aemo_nem_qld1_current_30min_forecast: AEMO's own 30-minute pre-dispatch, refreshed every half hour. Where it reaches (about the next day and a half), it is the wholesale price behind the \"retail from AEMO RRP\" source; the regional price forecast above takes over past its last row. Leave blank to use the regional forecast alone.",
@@ -146,19 +146,19 @@
           "solver_export_price_sensor_2": "The mirror of source 3's buy price, for what you're paid to export.",
           "solver_import_price_sensor_3": "Optional -- a fourth buy price forecast, the same as source 3.",
           "solver_export_price_sensor_3": "The mirror of source 4's buy price, for what you're paid to export.",
-          "solver_price_event_sensor": "Optional, and a TEST tool rather than a pricing input. Point this at your own sensor whose `forecast` attribute is a list of step points, each with a time field and a value field, where the value is a $/kWh DELTA -- e.g. +20 from 18:00 to 20:00 to simulate a NEM Market Price Cap event (the real cap is $23.20/kWh), or -1 from 11:00 to 15:00 for a Minimum System Load negative-price floor. The delta is added to BOTH your import and export prices, because a real wholesale price event moves the whole market. End every window with an explicit value of 0 -- a step value holds forward, so a window that is never closed keeps shifting prices on every future solve (Nimbus logs a warning if it sees that). Nothing happens until you also arm switch.nimbus_solver_price_event_enabled, and leaving this blank is a complete no-op.",
+          "solver_price_event_sensor": "Optional, and a TEST tool rather than a pricing input. Point this at your own sensor whose `forecast` attribute is a list of step points, each with a time field and a value field, where the value is a {money}/kWh DELTA -- e.g. +20 from 18:00 to 20:00 to simulate a NEM Market Price Cap event (the real cap is $23.20/kWh), or -1 from 11:00 to 15:00 for a Minimum System Load negative-price floor. The delta is added to BOTH your import and export prices, because a real wholesale price event moves the whole market. End every window with an explicit value of 0 -- a step value holds forward, so a window that is never closed keeps shifting prices on every future solve (Nimbus logs a warning if it sees that). Nothing happens until you also arm switch.nimbus_solver_price_event_enabled, and leaving this blank is a complete no-op.",
           "solver_envelope_import_limit_entity": "Optional. A dynamic connection agent's own live import-limit entity (e.g. Open Dynamic Export's opModImpLimW, published over MQTT once you point HA at it) -- read as a live value, or as a forecast schedule if the entity has one. Leave blank to use only your static import limit above -- a complete no-op.",
           "solver_envelope_export_limit_entity": "The mirror of the above for export (e.g. Open Dynamic Export's opModExpLimW).",
           "live_solver_grid_max_import_kw": "Your connection's import limit. Blank keeps the current value.",
-          "site_postcode": "Optional -- your site's 4-digit postcode. The flex telemetry record needs the site's NEM region and the first three digits of its postcode. Nimbus reads them from the Companion App's geocoded location when exactly one phone has it; set this when there is none, or more than one. Leave blank to skip."
+          "site_postcode": "Optional -- your site's 4-digit postcode. The flex telemetry record needs the site's NEM region and the first three digits of its postcode. This setting comes first. Left blank, Nimbus reads them from the Companion App's geocoded location when exactly one phone at or near home has it."
         },
         "sections": {
           "advanced": {
             "name": "Advanced grid settings",
             "description": "Optional. Leave these blank unless you need them: a price-event test sensor, and a live dynamic import or export limit from your network.",
             "data": {
-              "solver_import_price_sensor": "🔴 Source 1, buy: your provider's live import price sensor ($/kWh)",
-              "solver_export_price_sensor": "🔴 Source 1, sell: your provider's live export price sensor ($/kWh)",
+              "solver_import_price_sensor": "🔴 Source 1, buy: your provider's live import price sensor ({money}/kWh)",
+              "solver_export_price_sensor": "🔴 Source 1, sell: your provider's live export price sensor ({money}/kWh)",
               "solver_regional_spot_forecast_sensor": "Source 2, AEMO: regional price forecast (NEM only, e.g. PD7DAY for your region)",
               "solver_aemo_forecast_sensor": "Source 2, AEMO: AEMO's own price forecast (optional, an AEMO NEM Data 30-minute forecast)",
               "solver_regional_spot_current_price_sensor": "Source 2, AEMO: regional price now (the 5-minute dispatch price; a different sensor from the forecast)",
@@ -168,14 +168,14 @@
               "solver_export_price_sensor_2": "Optional: source 3, sell price forecast",
               "solver_import_price_sensor_3": "Optional: source 4, buy price forecast (e.g. a network tariff's retail estimate)",
               "solver_export_price_sensor_3": "Optional: source 4, sell price forecast",
-              "solver_price_event_sensor": "Optional: price-event simulation sensor -- a step-point $/kWh delta for testing a price-cap or negative-price event",
+              "solver_price_event_sensor": "Optional: price-event simulation sensor -- a step-point {money}/kWh delta for testing a price-cap or negative-price event",
               "solver_envelope_import_limit_entity": "Optional: a live DNSP dynamic import limit (e.g. Open Dynamic Export's opModImpLimW) -- bounds the plan per period on top of your static import limit",
               "solver_envelope_export_limit_entity": "Optional: a live DNSP dynamic export limit (e.g. Open Dynamic Export's opModExpLimW) -- bounds the plan per period on top of your static export limit",
               "live_solver_grid_max_import_kw": "Grid max import (kW)",
               "site_postcode": "Site postcode, for the flex telemetry record's region"
             },
             "data_description": {
-              "solver_import_price_sensor": "Whatever your electricity retailer's own HA integration (Amber, LocalVolts, a generic template sensor, etc.) exposes as the current $/kWh you're charged to import. If this sensor also has its own forecast attribute, the Solver uses it directly for planning; otherwise it holds the current value flat across the whole horizon. Also drives the Topology dashboard card's live price display, as a fallback if the Switchboard wizard's own price field isn't set.",
+              "solver_import_price_sensor": "Whatever your electricity retailer's own HA integration (Amber, LocalVolts, a generic template sensor, etc.) exposes as the current {money}/kWh you're charged to import. If this sensor also has its own forecast attribute, the Solver uses it directly for planning; otherwise it holds the current value flat across the whole horizon. Also drives the Topology dashboard card's live price display, as a fallback if the Switchboard wizard's own price field isn't set.",
               "solver_export_price_sensor": "The mirror of the above for what you're paid to export -- same forecast-attribute preference, same Topology dashboard fallback role.",
               "solver_regional_spot_forecast_sensor": "Optional -- a real regional wholesale spot-price forecast (Australian NEM markets only, e.g. a pre-dispatch forecast for your own state's region), used to extend the price plan further into the horizon than your retailer's own forecast reaches. Leave blank to skip this extrapolation -- a clean no-op.",
               "solver_aemo_forecast_sensor": "Optional, NEM only. An AEMO NEM Data forecast sensor, e.g. sensor.aemo_nem_qld1_current_30min_forecast: AEMO's own 30-minute pre-dispatch, refreshed every half hour. Where it reaches (about the next day and a half), it is the wholesale price behind the \"retail from AEMO RRP\" source; the regional price forecast above takes over past its last row. Leave blank to use the regional forecast alone.",
@@ -186,18 +186,18 @@
               "solver_export_price_sensor_2": "The mirror of source 3's buy price, for what you're paid to export.",
               "solver_import_price_sensor_3": "Optional -- a fourth buy price forecast, the same as source 3.",
               "solver_export_price_sensor_3": "The mirror of source 4's buy price, for what you're paid to export.",
-              "solver_price_event_sensor": "Optional, and a TEST tool rather than a pricing input. Point this at your own sensor whose `forecast` attribute is a list of step points, each with a time field and a value field, where the value is a $/kWh DELTA -- e.g. +20 from 18:00 to 20:00 to simulate a NEM Market Price Cap event (the real cap is $23.20/kWh), or -1 from 11:00 to 15:00 for a Minimum System Load negative-price floor. The delta is added to BOTH your import and export prices, because a real wholesale price event moves the whole market. End every window with an explicit value of 0 -- a step value holds forward, so a window that is never closed keeps shifting prices on every future solve (Nimbus logs a warning if it sees that). Nothing happens until you also arm switch.nimbus_solver_price_event_enabled, and leaving this blank is a complete no-op.",
+              "solver_price_event_sensor": "Optional, and a TEST tool rather than a pricing input. Point this at your own sensor whose `forecast` attribute is a list of step points, each with a time field and a value field, where the value is a {money}/kWh DELTA -- e.g. +20 from 18:00 to 20:00 to simulate a NEM Market Price Cap event (the real cap is $23.20/kWh), or -1 from 11:00 to 15:00 for a Minimum System Load negative-price floor. The delta is added to BOTH your import and export prices, because a real wholesale price event moves the whole market. End every window with an explicit value of 0 -- a step value holds forward, so a window that is never closed keeps shifting prices on every future solve (Nimbus logs a warning if it sees that). Nothing happens until you also arm switch.nimbus_solver_price_event_enabled, and leaving this blank is a complete no-op.",
               "solver_envelope_import_limit_entity": "Optional. A dynamic connection agent's own live import-limit entity (e.g. Open Dynamic Export's opModImpLimW, published over MQTT once you point HA at it) -- read as a live value, or as a forecast schedule if the entity has one. Leave blank to use only your static import limit above -- a complete no-op.",
               "solver_envelope_export_limit_entity": "The mirror of the above for export (e.g. Open Dynamic Export's opModExpLimW).",
               "live_solver_grid_max_import_kw": "Your connection's import limit. Blank keeps the current value.",
-              "site_postcode": "Optional -- your site's 4-digit postcode. The flex telemetry record needs the site's NEM region and the first three digits of its postcode. Nimbus reads them from the Companion App's geocoded location when exactly one phone has it; set this when there is none, or more than one. Leave blank to skip."
+              "site_postcode": "Optional -- your site's 4-digit postcode. The flex telemetry record needs the site's NEM region and the first three digits of its postcode. This setting comes first. Left blank, Nimbus reads them from the Companion App's geocoded location when exactly one phone at or near home has it."
             }
           }
         }
       },
       "solver_sources": {
         "title": "Solver: Solar & Load Forecasts (3 of 3)",
-        "description": "Where the Solver gets its forward-looking view of what solar you'll generate and what your house will consume -- point these at your own forecast sensors (Solcast, Open-Meteo, Nimbus's own Power Signals, or anything similar that already exists on your system). Only 2 of the 16 fields here are required -- one solar forecast and one load forecast; the rest are refinements you can add later. Worth knowing: the daily quality report needs all three real-measurement sensors (whole-house, solar power, battery power), so leaving any one blank means Nimbus solves normally but publishes no score at all. 🔴 = required.",
+        "description": "Where the Solver gets its forward-looking view of what solar you'll generate and what your house will consume -- point these at your own forecast sensors (Solcast, Open-Meteo, Nimbus's own Power Signals, or anything similar that already exists on your system). The Solver needs two of these: one solar forecast and one load forecast; the rest are refinements you can add later. **Don't have one yet?** Leave it empty: your answers are saved, and a Repair says what is still missing. Nimbus can make both for you: add a Power Signal for your whole-house power sensor (+ Add power signal on the integration page), and turn on Configure → Solar forecaster. Then come back here. Worth knowing: the daily quality report needs all three real-measurement sensors (whole-house, solar power, battery power), so leaving any one blank means Nimbus solves normally but publishes no score at all. 🔴 = required.",
         "data": {
           "solver_solar_forecast_sensor": "🔴 Solar generation forecast sensor (kW or kWh) -- your existing solar forecast integration",
           "solver_solar_forecast_sensor_2": "Optional: second, independently-modeled solar forecast source to blend with the first",
@@ -213,7 +213,7 @@
           "solver_p2p_matched_rate_forecast_sensor": "Optional: a sensor publishing real per-interval P2P/community-trading matched-rate data, if your retailer has such a program",
           "solver_p2p_matched_rate_forecast_sensor_2": "Optional, transitional: a second P2P matched-rate sensor, used only for intervals the first does not cover",
           "solver_price_comparison_sensors": "Optional: price sources to record for comparison only",
-          "solver_price_spike_alert_entity": "Optional: a binary_sensor for a real named price-spike alert product (e.g. Amber's own Spike), if your retailer has one -- the plain $/kWh threshold (Solver settings, live number entity) works without this",
+          "solver_price_spike_alert_entity": "Optional: a binary_sensor for a real named price-spike alert product (e.g. Amber's own Spike), if your retailer has one -- the plain {money}/kWh threshold (Solver settings, live number entity) works without this",
           "solver_weather_forecast_sensor": "Optional: a weather.* entity (e.g. weather.home, weather.pirateweather) or sensor.* forecast for the dashboard's own Temp/Humidity chart. Leave blank to skip."
         },
         "data_description": {
@@ -228,10 +228,10 @@
           "solver_battery_power_positive_is_charge": "Some hardware (confirmed on SigEnergy) reports the opposite sign to the convention this integration assumes everywhere else. Getting this wrong silently inverts every charge/discharge decision in the quality score, producing a nonsensical result (e.g. a negative EPR) -- if your published score looks impossible, this is the first thing to check.",
           "solver_p2p_settlement_history_sensor": "If your retailer pays a real settlement/bonus rate for exported energy (e.g. a P2P or VPP program), point this at a sensor whose 'history' attribute holds real settled '{date: {export_cost, export_volume}}' entries. Without this, the quality score still works but prices export at your plain configured rate only, missing any real bonus revenue.",
           "solver_price_forecast_array_sensor": "Optional -- any entity whose own 'forecast' attribute is a list of real per-5-minute price points, for a richer near-term price plan than a plain current-price sensor alone. Retailer-agnostic in shape, not tied to any one integration by name. When set, it is the plan's price for every period after the current 5 minutes: it replaces the forecasts of the buy and sell price sources on the Grid Prices step (only the current block is read from source 1's live price). Use your own retailer's forecast here, the same retailer as source 1. Leave blank to fall back to your plain import/export price sensors' own forecast-or-flat behaviour.",
-          "solver_p2p_matched_rate_forecast_sensor": "Optional -- any entity whose own 'forecast' attribute lists real per-interval P2P-matching data: either matched cost/volume/proportion rows, or time/value rows giving the matched rate per kWh (with a $/kWh or c/kWh unit and a known interval, e.g. LocalVolts v2's Sell P2P Matched Cost). The empirical rate a community-trading/peer-export program actually paid. A household with no such program leaves this blank forever.",
-          "solver_p2p_matched_rate_forecast_sensor_2": "Optional and transitional -- not needed to finish setup. A second matched-rate source in either shape above, e.g. LocalVolts v2's Sell P2P Matched Cost alongside its Current Sell Rate. For each interval, the source with the newer data decides, whether it says matched (at any rate, $0 included) or not matched; the other is used only where the first has no answer, and data more than an hour old is ignored. It never changes your P2P blocks or volume. Leave blank to use the first sensor alone.",
+          "solver_p2p_matched_rate_forecast_sensor": "Optional -- any entity whose own 'forecast' attribute lists real per-interval P2P-matching data: either matched cost/volume/proportion rows, or time/value rows giving the matched rate per kWh (with a {money}/kWh or {cent}/kWh unit and a known interval, e.g. LocalVolts v2's Sell P2P Matched Cost). The empirical rate a community-trading/peer-export program actually paid. A household with no such program leaves this blank forever.",
+          "solver_p2p_matched_rate_forecast_sensor_2": "Optional and transitional -- not needed to finish setup. A second matched-rate source in either shape above, e.g. LocalVolts v2's Sell P2P Matched Cost alongside its Current Sell Rate. For each interval, the source with the newer data decides, whether it says matched (at any rate, {money}0 included) or not matched; the other is used only where the first has no answer, and data more than an hour old is ignored. It never changes your P2P blocks or volume. Leave blank to use the first sensor alone.",
           "solver_price_comparison_sensors": "Optional, and never used to plan. Each sensor listed here has its price forecast stored with the Solver's decision records, so different ways of combining price sources can be scored later against what the prices actually were. Each is also brought back to the wholesale AEMO price and cross-checked, interval by interval, against the others and the regional AEMO sensors; the Solver plan sensor's `rrp_crosscheck` attribute reports where they disagree and any source that stopped updating. LocalVolts spot-rate sensors, Amber Express price sensors, NEM PD7DAY and AEMO price sensors are recognised. Listing one changes no price, plan or dispatch. Leave blank to record only the sources the Solver uses.",
-          "solver_price_spike_alert_entity": "Optional -- an ADDITIONAL/alternative trigger for the price-spike discharge override (Solver settings) if your retailer publishes a real named alert product. The plain $/kWh threshold (a live number entity, no wizard field needed) is the primary, fully generic mechanism and works with no retailer integration at all. Either condition triggers detection; the override itself still requires explicitly arming switch.nimbus_solver_price_spike_override_armed.",
+          "solver_price_spike_alert_entity": "Optional -- an ADDITIONAL/alternative trigger for the price-spike discharge override (Solver settings) if your retailer publishes a real named alert product. The plain {money}/kWh threshold (a live number entity, no wizard field needed) is the primary, fully generic mechanism and works with no retailer integration at all. Either condition triggers detection; the override itself still requires explicitly arming switch.nimbus_solver_price_spike_override_armed.",
           "solver_weather_forecast_sensor": "Optional, purely cosmetic -- feeds the dashboard's own Temp/Humidity chart only, never the actual LP solve. Accepts a weather.* entity directly (Nimbus calls weather.get_forecasts for you) or a sensor.* whose own 'forecast' attribute already carries datetime/temperature[/humidity] entries. Humidity is only published when your chosen source's own forecast actually carries a humidity field."
         },
         "sections": {
@@ -253,7 +253,7 @@
               "solver_p2p_matched_rate_forecast_sensor": "Optional: a sensor publishing real per-interval P2P/community-trading matched-rate data, if your retailer has such a program",
               "solver_p2p_matched_rate_forecast_sensor_2": "Optional, transitional: a second P2P matched-rate sensor, used only for intervals the first does not cover",
               "solver_price_comparison_sensors": "Optional: price sources to record for comparison only",
-              "solver_price_spike_alert_entity": "Optional: a binary_sensor for a real named price-spike alert product (e.g. Amber's own Spike), if your retailer has one -- the plain $/kWh threshold (Solver settings, live number entity) works without this",
+              "solver_price_spike_alert_entity": "Optional: a binary_sensor for a real named price-spike alert product (e.g. Amber's own Spike), if your retailer has one -- the plain {money}/kWh threshold (Solver settings, live number entity) works without this",
               "solver_weather_forecast_sensor": "Optional: a weather.* entity (e.g. weather.home, weather.pirateweather) or sensor.* forecast for the dashboard's own Temp/Humidity chart. Leave blank to skip."
             },
             "data_description": {
@@ -268,10 +268,10 @@
               "solver_battery_power_positive_is_charge": "Some hardware (confirmed on SigEnergy) reports the opposite sign to the convention this integration assumes everywhere else. Getting this wrong silently inverts every charge/discharge decision in the quality score, producing a nonsensical result (e.g. a negative EPR) -- if your published score looks impossible, this is the first thing to check.",
               "solver_p2p_settlement_history_sensor": "If your retailer pays a real settlement/bonus rate for exported energy (e.g. a P2P or VPP program), point this at a sensor whose 'history' attribute holds real settled '{date: {export_cost, export_volume}}' entries. Without this, the quality score still works but prices export at your plain configured rate only, missing any real bonus revenue.",
               "solver_price_forecast_array_sensor": "Optional -- any entity whose own 'forecast' attribute is a list of real per-5-minute price points, for a richer near-term price plan than a plain current-price sensor alone. Retailer-agnostic in shape, not tied to any one integration by name. When set, it is the plan's price for every period after the current 5 minutes: it replaces the forecasts of the buy and sell price sources on the Grid Prices step (only the current block is read from source 1's live price). Use your own retailer's forecast here, the same retailer as source 1. Leave blank to fall back to your plain import/export price sensors' own forecast-or-flat behaviour.",
-              "solver_p2p_matched_rate_forecast_sensor": "Optional -- any entity whose own 'forecast' attribute lists real per-interval P2P-matching data: either matched cost/volume/proportion rows, or time/value rows giving the matched rate per kWh (with a $/kWh or c/kWh unit and a known interval, e.g. LocalVolts v2's Sell P2P Matched Cost). The empirical rate a community-trading/peer-export program actually paid. A household with no such program leaves this blank forever.",
-              "solver_p2p_matched_rate_forecast_sensor_2": "Optional and transitional -- not needed to finish setup. A second matched-rate source in either shape above, e.g. LocalVolts v2's Sell P2P Matched Cost alongside its Current Sell Rate. For each interval, the source with the newer data decides, whether it says matched (at any rate, $0 included) or not matched; the other is used only where the first has no answer, and data more than an hour old is ignored. It never changes your P2P blocks or volume. Leave blank to use the first sensor alone.",
+              "solver_p2p_matched_rate_forecast_sensor": "Optional -- any entity whose own 'forecast' attribute lists real per-interval P2P-matching data: either matched cost/volume/proportion rows, or time/value rows giving the matched rate per kWh (with a {money}/kWh or {cent}/kWh unit and a known interval, e.g. LocalVolts v2's Sell P2P Matched Cost). The empirical rate a community-trading/peer-export program actually paid. A household with no such program leaves this blank forever.",
+              "solver_p2p_matched_rate_forecast_sensor_2": "Optional and transitional -- not needed to finish setup. A second matched-rate source in either shape above, e.g. LocalVolts v2's Sell P2P Matched Cost alongside its Current Sell Rate. For each interval, the source with the newer data decides, whether it says matched (at any rate, {money}0 included) or not matched; the other is used only where the first has no answer, and data more than an hour old is ignored. It never changes your P2P blocks or volume. Leave blank to use the first sensor alone.",
               "solver_price_comparison_sensors": "Optional, and never used to plan. Each sensor listed here has its price forecast stored with the Solver's decision records, so different ways of combining price sources can be scored later against what the prices actually were. Each is also brought back to the wholesale AEMO price and cross-checked, interval by interval, against the others and the regional AEMO sensors; the Solver plan sensor's `rrp_crosscheck` attribute reports where they disagree and any source that stopped updating. LocalVolts spot-rate sensors, Amber Express price sensors, NEM PD7DAY and AEMO price sensors are recognised. Listing one changes no price, plan or dispatch. Leave blank to record only the sources the Solver uses.",
-              "solver_price_spike_alert_entity": "Optional -- an ADDITIONAL/alternative trigger for the price-spike discharge override (Solver settings) if your retailer publishes a real named alert product. The plain $/kWh threshold (a live number entity, no wizard field needed) is the primary, fully generic mechanism and works with no retailer integration at all. Either condition triggers detection; the override itself still requires explicitly arming switch.nimbus_solver_price_spike_override_armed.",
+              "solver_price_spike_alert_entity": "Optional -- an ADDITIONAL/alternative trigger for the price-spike discharge override (Solver settings) if your retailer publishes a real named alert product. The plain {money}/kWh threshold (a live number entity, no wizard field needed) is the primary, fully generic mechanism and works with no retailer integration at all. Either condition triggers detection; the override itself still requires explicitly arming switch.nimbus_solver_price_spike_override_armed.",
               "solver_weather_forecast_sensor": "Optional, purely cosmetic -- feeds the dashboard's own Temp/Humidity chart only, never the actual LP solve. Accepts a weather.* entity directly (Nimbus calls weather.get_forecasts for you) or a sensor.* whose own 'forecast' attribute already carries datetime/temperature[/humidity] entries. Humidity is only published when your chosen source's own forecast actually carries a humidity field."
             }
           }
@@ -495,7 +495,7 @@
           },
           "data_description": {
             "load_sensor": "A real, measured sensor -- e.g. your inverter's total battery power, total DC/solar power, your grid meter's total active power, or (with the Temperature/Humidity role below) a weather sensor. Must be a genuine measurement, not an optimizer's own plan/forecast entity, or the forecaster will learn from its own predictions.",
-            "signal_role": "Battery/Solar/Grid are purely a labelling hint for the Topology dashboard card's auto-detection -- no effect on forecasting itself. Temperature/Humidity are different: they tell Nimbus this signal is NOT a power quantity, so the forecast entity gets a real °C/% unit instead of kW, and the coordinator skips a power-unit conversion that would otherwise fail every cycle. Whole house marks a second meter of the whole house's own total (for example a \"Total Load\" beside a \"Consumed Power\" sensor): the cards keep it off the circuits so House is not drawn twice; display only. Leave as Other for anything else.",
+            "signal_role": "Battery/Solar/Grid are purely a labelling hint for the Topology dashboard card's auto-detection -- no effect on forecasting itself. Temperature/Humidity are different: they tell Nimbus this signal is NOT a power quantity, so the forecast entity gets a real °C/% unit instead of kW, and the coordinator skips a power-unit conversion that would otherwise fail every cycle. Whole house marks a second meter of the whole house's own total (for example a \"Total Load\" beside a \"Consumed Power\" sensor): the cards keep it off the circuits so House is not drawn twice; display only. The pattern learner (what the load has been doing lately) runs on Other only, so the signal the Solver plans with stays on Other. Leave as Other for anything else.",
             "part_of": "If another load's or power signal's meter already measures this one (a pool pump wired on Circuit 1), pick that circuit. The Power Flow and Topology cards then show this one under it, with what's left as \"other\", and don't count it twice. One level only: a circuit with devices under it can't itself be part of another. The forecast then also learns this one on its own: the total's forecast takes it out, forecasts it separately (a car charger's sessions) and adds it back.{part_of_hint}"
           }
         }
@@ -616,23 +616,23 @@
             "controllable_load_reaffirm_after_minutes": "Re-send command after (minutes, optional)",
             "sheddable_nominal_kw": "Sheddable: nominal power (kW)",
             "sheddable_min_fraction": "Sheddable: minimum fraction that must always run (0-1, optional)",
-            "sheddable_shed_cost": "Sheddable: shed cost ($/kWh)",
+            "sheddable_shed_cost": "Sheddable: shed cost ({money}/kWh)",
             "deferrable_max_power_kw": "Deferrable: max power (kW)",
             "deferrable_target_kwh": "Deferrable: target energy (kWh)",
             "deferrable_earliest_hour": "Deferrable: earliest start (24hr decimal)",
             "deferrable_deadline_hour": "Deferrable: deadline (24hr decimal)",
-            "deferrable_shortfall_price": "Deferrable: shortfall price ($/kWh)",
-            "deferrable_value_per_kwh": "Deferrable: run as soon as it's this cheap (optional, $/kWh)",
-            "deferrable_solar_value_per_kwh": "Deferrable: worth this much while solar covers the house and this load (optional, $/kWh)",
+            "deferrable_shortfall_price": "Deferrable: shortfall price ({money}/kWh)",
+            "deferrable_value_per_kwh": "Deferrable: run as soon as it's this cheap (optional, {money}/kWh)",
+            "deferrable_solar_value_per_kwh": "Deferrable: worth this much while solar covers the house and this load (optional, {money}/kWh)",
             "deferrable_max_kwh_per_day": "Deferrable: max energy per day (optional, kWh)",
-            "deferrable_min_deferral_saving_dollars": "Deferrable: don't wait unless it saves at least (optional, $)",
+            "deferrable_min_deferral_saving_dollars": "Deferrable: don't wait unless it saves at least (optional, {money})",
             "deferrable_done_when": "Deferrable: done condition (optional, e.g. \">= 60\")",
             "thermal_max_power_kw": "Thermal: max power (kW)",
             "thermal_target_temperature_c": "Thermal: target temperature (°C)",
             "thermal_earliest_hour": "Thermal: earliest start (24hr decimal)",
             "thermal_deadline_hour": "Thermal: deadline (24hr decimal)",
             "thermal_comfort_floor_c": "Thermal: comfort floor (optional, °C)",
-            "thermal_comfort_floor_cost": "Thermal: comfort floor cost (optional, $/kWh)",
+            "thermal_comfort_floor_cost": "Thermal: comfort floor cost (optional, {money}/kWh)",
             "thermal_heating_rate_c_per_kwh": "Thermal: heating rate override (optional, °C/kWh)",
             "thermal_idle_decay_c_per_hour": "Thermal: idle decay rate override (optional, °C/h)"
           },
@@ -646,12 +646,12 @@
             "controllable_load_reaffirm_after_minutes": "If this device is still not doing what Nimbus commanded after this many minutes, Nimbus sends the command again. A re-send never counts against the activations-per-day cap above. Leave blank for 15 minutes; set 0 to never re-send.",
             "sheddable_nominal_kw": "This load's real rated power when running at full draw.",
             "sheddable_min_fraction": "The minimum fraction of nominal power that must always be delivered, even under extreme price pressure. Leave blank for a load that can be shed all the way to zero.",
-            "sheddable_shed_cost": "A real $/kWh cost the Solver pays every kWh it sheds -- keeps shedding a genuine last resort rather than the LP's free first choice. Defaults to a high reference value if left blank.",
+            "sheddable_shed_cost": "A real {money}/kWh cost the Solver pays every kWh it sheds -- keeps shedding a genuine last resort rather than the LP's free first choice. Defaults to a high reference value if left blank.",
             "deferrable_max_power_kw": "This load's own real power ceiling while running (e.g. a 3.7kW HWS element).",
             "deferrable_target_kwh": "The real energy amount that must be delivered by the deadline (e.g. enough to reheat a hot water tank).",
             "deferrable_earliest_hour": "The earliest time of day this load may run at all. 0 = midnight. Leave blank for no restriction.",
             "deferrable_deadline_hour": "The real deadline -- cumulative energy delivered must reach the target by this time of day.",
-            "deferrable_shortfall_price": "A real $/kWh cost the Solver pays for every kWh short of the target by the deadline. Set high enough (the default) that a genuinely reachable target is always fully met; a genuinely unreachable one costs this instead of breaking the whole plan.",
+            "deferrable_shortfall_price": "A real {money}/kWh cost the Solver pays for every kWh short of the target by the deadline. Set high enough (the default) that a genuinely reachable target is always fully met; a genuinely unreachable one costs this instead of breaking the whole plan.",
             "deferrable_value_per_kwh": "Optional -- for a comfort load like hot water: run as soon as the price is at or below this, instead of waiting for the single cheapest hour on paper. The Solver still only ever delivers up to your real target (never more), just prefers to deliver it early and cheaply when it can, rather than defer it into a battery that would fill anyway.",
             "deferrable_solar_value_per_kwh": "Optional -- a higher credit for the hours the solar forecast covers your house's forecast use plus this load's own power (for example a hot water boost that should run on solar). In those hours the load is worth this much per kWh; in every other hour the credit above applies (none if that is blank). Leave blank to turn it off.",
             "deferrable_max_kwh_per_day": "Optional -- caps how much energy this load may use per real calendar day, independent of the target/deadline above. Mainly useful for a price-gated load with no real target (e.g. a Bitcoin miner running whenever the switchboard's price is low) that would otherwise have nothing else limiting how much it draws.",
@@ -662,7 +662,7 @@
             "thermal_earliest_hour": "The start of this load's own earliest-preference window (a small nudge toward heating earlier when two times would otherwise cost the same). 0 = midnight. Heating itself is never blocked outside this window -- only the deadline and any comfort floor below actually constrain it.",
             "thermal_deadline_hour": "The real deadline -- the target temperature must be reached by this time of day.",
             "thermal_comfort_floor_c": "Optional: a mid-day minimum temperature the Solver actively reheats toward if it would otherwise dip below, at the cost below -- not just relying on the device's own passive eco-mode floor defense. Leave blank for no mid-day reheat pressure at all (the temperature is free to drift anywhere down to 0°C between now and the deadline).",
-            "thermal_comfort_floor_cost": "The real $/kWh-equivalent cost the Solver pays for every degree-hour spent below the comfort floor above. Only meaningful when the comfort floor is set.",
+            "thermal_comfort_floor_cost": "The real {money}/kWh-equivalent cost the Solver pays for every degree-hour spent below the comfort floor above. Only meaningful when the comfort floor is set.",
             "thermal_heating_rate_c_per_kwh": "Optional override (°C gained per kWh delivered) for the value Nimbus's own thermal-rate learner already derives from real recorder history. Leave blank to use the learned value.",
             "thermal_idle_decay_c_per_hour": "Optional override (°C lost per hour while idle) for the value Nimbus's own thermal-rate learner already derives from real recorder history. Leave blank to use the learned value."
           }
@@ -682,7 +682,7 @@
       "step": {
         "user": {
           "title": "{action} a battery participant",
-          "description": "An ADDITIONAL, independently-metered battery the Solver dispatches on its own (a second inverter, or an EV) -- not your main household battery, which is already configured on the hub's own Solver settings and always stays the \"home\" participant. Leave every subentry off if you only have the one battery.",
+          "description": "An ADDITIONAL, independently-metered battery the Solver dispatches on its own (a second inverter, or an EV) -- not your main household battery, which is already configured on the hub's own Solver settings and always stays the \"home\" participant. The home battery goes first: where the price is the same it is charged and discharged before this one. Leave every subentry off if you only have the one battery.",
           "data": {
             "battery_participant_name": "Name",
             "battery_participant_capacity_kwh": "Capacity (kWh)",
@@ -694,8 +694,8 @@
             "battery_participant_min_soc_percent": "Minimum SoC (%)",
             "battery_participant_max_soc_percent": "Maximum SoC (%)",
             "battery_participant_efficiency_percent": "Round-trip efficiency (%)",
-            "battery_participant_salvage_value": "Salvage value (optional, $/kWh)",
-            "battery_participant_degradation_cost_per_kwh": "Degradation cost (optional, $/kWh)",
+            "battery_participant_salvage_value": "Salvage value (optional, {money}/kWh)",
+            "battery_participant_degradation_cost_per_kwh": "Degradation cost (optional, {money}/kWh)",
             "battery_participant_charge_limit_entity": "Live charge-limit entity (optional)",
             "battery_participant_available_entity": "Availability sensor (optional)",
             "battery_participant_available_states": "States that mean available (optional)",
@@ -746,8 +746,8 @@
             "battery_participant_min_soc_percent": "The Solver won't plan discharging this participant below this SoC except under real price pressure (a soft preference, not a hard wall) -- e.g. keep an EV drivable.",
             "battery_participant_max_soc_percent": "The Solver won't plan charging this participant above this SoC except under real price pressure. Overridden per-solve by the live charge-limit entity below when one is set.",
             "battery_participant_efficiency_percent": "This participant's own real combined round-trip efficiency (battery chemistry + any inverter/charger conversion loss).",
-            "battery_participant_salvage_value": "A real $/kWh credit for energy remaining in THIS participant at the end of a solve's horizon. Leave blank for none (0.0) -- a genuine no-op, same convention as Degradation cost below.",
-            "battery_participant_degradation_cost_per_kwh": "A real $/kWh cycle-wear cost for THIS participant. Leave blank for none.",
+            "battery_participant_salvage_value": "A real {money}/kWh credit for energy remaining in THIS participant at the end of a solve's horizon. Leave blank for none (0.0) -- a genuine no-op, same convention as Degradation cost below.",
+            "battery_participant_degradation_cost_per_kwh": "A real {money}/kWh cycle-wear cost for THIS participant. Leave blank for none.",
             "battery_participant_charge_limit_entity": "An optional live number entity (e.g. an EV's own charge-limit slider) whose CURRENT value overrides Maximum SoC above for every solve -- so a household changing this in the vehicle's own app doesn't also have to update this wizard.",
             "battery_participant_available_entity": "An optional entity that says whether this participant is here (e.g. \"located at home\", \"charge cable connected\"): a binary_sensor, device_tracker, person, sensor, input_boolean or switch. While it is not in one of the states below, this participant cannot charge or discharge at all for the whole solve. Leave blank if this participant is always available (a real second inverter).",
             "battery_participant_available_states": "The states of the availability entity in which this participant can charge or discharge, comma-separated, e.g. \"Charging, Connected\" for a charger status sensor. Leave blank to use \"on\" for a binary_sensor, input_boolean or switch, or \"home\" for a device_tracker or person; a plain sensor needs its states listed here, otherwise it never counts as available. Matching ignores case.",
@@ -791,6 +791,36 @@
       },
       "error": {
         "entity_not_found": "That entity doesn't exist in Home Assistant. Check the entity ID for a typo, or pick it from the list."
+      }
+    },
+    "household_member": {
+      "flow_title": "Household member",
+      "entry_type": "Household member",
+      "initiate_flow": {
+        "user": "Household member",
+        "reconfigure": "Household member"
+      },
+      "step": {
+        "user": {
+          "title": "{action} a household member",
+          "description": "Someone who lives here, comes and goes, or stays as a guest. Nimbus learns what the house uses when they are home and forecasts it on the nights they are. They need not be a Home Assistant user. You get a switch to tap when they come or go. It learns once it knows at least 3 nights with them home and 3 without. 🔴 = required.",
+          "data": {
+            "household_member_name": "🔴 Name",
+            "household_member_usual_days": "Nights they usually stay (optional)",
+            "household_member_sign": "Something in their room that shows they were here (optional)",
+            "household_member_follows": "What says they are home (optional)"
+          },
+          "data_description": {
+            "household_member_name": "For example \"Alex\", or just \"Guests\".",
+            "household_member_usual_days": "The switch follows these nights by itself. A tap overrides them until their usual nights next change over.",
+            "household_member_sign": "Their air conditioner, a light or a TV. Used only to look back: a night it was on for an hour or more counts as a night they were home, so Nimbus can learn from the history you already have.",
+            "household_member_follows": "Their phone, a calendar, a schedule or a helper that is on while they are here. When set, the switch follows it and a tap has no effect."
+          }
+        }
+      },
+      "error": {
+        "entity_not_found": "That entity doesn't exist in Home Assistant. Check the entity ID for a typo, or pick it from the list.",
+        "name_needed": "Give them a name."
       }
     }
   },
@@ -868,6 +898,17 @@
         "forecast_only": "Forecast only (compare first; the plan does not use it)",
         "blend": "Blend it with my other solar forecasts",
         "replace": "Plan on it alone (my other forecasts only fill in where it has none)"
+      }
+    },
+    "household_member_usual_days": {
+      "options": {
+        "mon": "Monday",
+        "tue": "Tuesday",
+        "wed": "Wednesday",
+        "thu": "Thursday",
+        "fri": "Friday",
+        "sat": "Saturday",
+        "sun": "Sunday"
       }
     }
   },
@@ -1324,6 +1365,9 @@
       "solver_battery_need_premium": {
         "name": "Battery Overnight Need Premium"
       },
+      "solver_battery_reserve_hourly_cost": {
+        "name": "Battery Reserve Hourly Cost"
+      },
       "solver_battery_reserve_percent": {
         "name": "Battery Reserve"
       },
@@ -1450,6 +1494,9 @@
       "solver_post_window_self_consume_hours": {
         "name": "Post-Window Self-Consume Hours"
       },
+      "solver_price_learning_days": {
+        "name": "Learned Prices Proof Days"
+      },
       "solver_price_spike_discharge_kw": {
         "name": "Price Spike Discharge Rate"
       },
@@ -1542,9 +1589,6 @@
       "battery_allowed_charge": {
         "name": "Battery Allowed Charge"
       },
-      "night_record": {
-        "name": "Night Record"
-      },
       "battery_learned": {
         "name": "Battery Learned"
       },
@@ -1607,9 +1651,6 @@
       },
       "current_dispatch_direction": {
         "name": "Solver Current Dispatch Direction"
-      },
-      "p2p_block_short_kwh": {
-        "name": "Solver P2P Block Short"
       },
       "current_dispatch_hold": {
         "name": "Solver Current Dispatch Hold"
@@ -1776,6 +1817,12 @@
       "health_report": {
         "name": "Health Report"
       },
+      "home_battery_planned_power": {
+        "name": "Planned power Home battery"
+      },
+      "home_battery_soc": {
+        "name": "SoC Home battery"
+      },
       "horizon_hours": {
         "name": "Solver Horizon"
       },
@@ -1836,6 +1883,9 @@
       "next_start": {
         "name": "Next Start"
       },
+      "night_record": {
+        "name": "Night Record"
+      },
       "nimbus_only_soc_close_pct": {
         "name": "Counterfactual Nimbus-only SoC Close"
       },
@@ -1848,6 +1898,9 @@
       "offered_up_kwh": {
         "name": "Flex Offered Up"
       },
+      "p2p_block_short_kwh": {
+        "name": "Solver P2P Block Short"
+      },
       "p2p_match_fraction": {
         "name": "Solver P2P Match Fraction"
       },
@@ -1856,6 +1909,12 @@
       },
       "p2p_volume_cap_shadow_price": {
         "name": "Solver P2P Volume Cap Shadow Price"
+      },
+      "participant_battery_planned_power": {
+        "name": "Planned power {battery}"
+      },
+      "participant_battery_soc": {
+        "name": "SoC {battery}"
       },
       "planned_cost": {
         "name": "Planned Cost"
@@ -1868,6 +1927,9 @@
       },
       "planned_today": {
         "name": "Planned Today"
+      },
+      "price_learning": {
+        "name": "Price Learning"
       },
       "real_soc_anchor_pct": {
         "name": "Counterfactual Real SoC Anchor"
@@ -1988,6 +2050,9 @@
       "battery_learning_enabled": {
         "name": "Battery Learning"
       },
+      "household_member_home": {
+        "name": "Home"
+      },
       "load_weather_enabled": {
         "name": "Load Forecast Follows Weather"
       },
@@ -2026,6 +2091,12 @@
       },
       "solver_price_event_enabled": {
         "name": "Price Event Simulation Armed"
+      },
+      "solver_price_learning_enabled": {
+        "name": "Price Learning"
+      },
+      "solver_price_learning_live": {
+        "name": "Use Learned Prices"
       },
       "solver_price_spike_override_armed": {
         "name": "Price Spike Override Armed"

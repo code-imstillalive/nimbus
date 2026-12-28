@@ -169,6 +169,20 @@ def state_percent(state: Any) -> float | None:
     return value if 0.0 <= value <= 100.0 else None
 
 
+def entity_ids(subentry_id: str, title: str | None) -> dict[str, tuple[str, str]]:
+    """This car's live entities: the id made from its title -> (domain, unique
+    id), so a renamed car's are still found."""
+    if not title:
+        return {}
+    return {
+        time_entity_id(title): ("time", f"{subentry_id}_{DEPARTURE_KEY}"),
+        number_entity_id(title): ("number", f"{subentry_id}_{REQUIRED_KEY}"),
+        start_cost_entity_id(title): ("number", f"{subentry_id}_{START_COST_KEY}"),
+        min_charge_entity_id(title): ("number", f"{subentry_id}_{MIN_CHARGE_KEY}"),
+        awake_entity_id(title): ("number", f"{subentry_id}_{AWAKE_KEY}"),
+    }
+
+
 def resolve(data: dict, title: str | None, states: Any) -> dict:
     """`data` with the two live entities' values on top. `states` is
     `hass.states` (anything with `.get(entity_id)`), or None.

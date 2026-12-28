@@ -28,8 +28,11 @@ grows further.
 
 from __future__ import annotations
 
+import json
 import pathlib
 import re
+import shutil
+import subprocess
 from collections.abc import Iterable
 
 import pytest
@@ -411,3 +414,78 @@ def test_row_html_emits_source_time_and_column_classes():
     assert "gridSignClass" in src, (
         "row rendering must derive gridSignClass from the row's grid value"
     )
+
+    # test_unused_price_columns_are_named (Mark Purcell, 28 Dec 2026): Fees and
+    # Cons are hidden while no period of the plan has one, in both looks, and
+    # are back as soon as one has.
+    if shutil.which("node") is None:
+        return
+    page = CARD_JS.parent / "lightstream" / "index.html"
+    for path, name in (
+        (CARD_JS, "nimbusDispatchUnusedColumns"),
+        (page, "unusedColumns"),
+    ):
+        text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+        start = text.index(f"function {name}(")
+        body = text[start : text.index("\n}\n", start) + 3]
+        plain = "{import_price: .3, import_price_raw: .3}"
+        fee = "{import_price: .35, import_price_raw: .3}"
+        moved = (
+            "{import_price: .32, import_price_raw: .3, "
+            "import_price_source: 'consolidated', consolidated_import_price: .32}"
+        )
+        out = subprocess.run(
+            [
+                "node",
+                "-e",
+                (
+                    f"{body} console.log(JSON.stringify([[], [{plain}], [{plain},{fee}],"
+                    f" [{plain},{moved}], [{fee},{moved}]].map((p) => {name}(p))))"
+                ),
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        assert out == '[["Fees","Cons"],["Fees","Cons"],["Cons"],["Fees"],[]]'
+        # P2P goes by its settings (nimbus-issues 48): a home with none loses
+        # the column in any country; one still unread, or any set, keeps it.
+        rate = "solver_p2p_block_{}_rate_kw"
+        none = {rate.format(n): 0 for n in (1, 2, 3)} | {"solver_p2p_bonus_price": 0}
+        homes = [
+            {},
+            none,
+            none | {rate.format(2): 5},
+            none | {rate.format(1): None},
+            none | {"solver_p2p_bonus_price": 0.1},
+            none | {"solver_p2p_matched_rate_forecast_sensor": "sensor.x"},
+        ]
+        matched = f"{name}([{{p2p_rate: .3}}], {json.dumps(none)})"
+        script = (
+            f"{body} console.log(JSON.stringify([...{json.dumps(homes)}"
+            f".map((s) => {name}([], s)), {matched}].map((c) => c.includes('P2P'))))"
+        )
+        shown = subprocess.run(
+            ["node", "-e", script], capture_output=True, text=True, check=True
+        )
+        assert json.loads(shown.stdout) == [False, True, *[False] * 5]
+    # test_the_rings_fit_any_number (Mark Purcell, 28 Dec 2026): the fifth ring
+    # of At a glance had a radius of -2, and Lightstream's Solver tab was gone.
+    line = re.search(
+        r"^function ringStep\(.*$", page.read_text(encoding="utf-8"), re.MULTILINE
+    )
+    assert line and "const r = 78 - k * step;" in page.read_text(encoding="utf-8")
+    script = f"{line[0]} console.log(JSON.stringify([1, 2, 4, 5, 12].map(ringStep)))"
+    steps = json.loads(
+        subprocess.run(
+            ["node", "-e", script], capture_output=True, text=True, check=True
+        ).stdout
+    )
+    assert steps[:3] == [20, 20, 20]
+    assert 78 - 4 * steps[3] >= 14 and 78 - 11 * steps[4] >= 14
+    # The Total row has a cell for every column.
+    total = src[src.index('<tr class="total-row">') :]
+    total = total[: total.index("</tr>")]
+    head = src[src.index('<th class="time-col col-time">') :]
+    head = head[: head.index("</tr></thead>")]
+    assert total.count("<td") + 1 == head.count("<th ")

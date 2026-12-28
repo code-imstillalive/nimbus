@@ -25,22 +25,72 @@
 //     never on every state change of the entities it draws;
 //   * the drawing stops while the card is off screen.
 
+// The home's own clock: a Date that reads and sets hours and days in Home
+// Assistant's time zone, not in that of the device showing the card (Forgejo
+// nimbus-issues 52). The same block in every Nimbus card; the first one loaded
+// defines it. Without a zone it is the device's own Date.
+window.NimbusHouseDate = window.NimbusHouseDate || (() => {
+  const Device = window.Date, offsets = new Map(), formats = {};
+  let zone, forZone;
+  const offset = (t) => {
+    if (!zone || !Number.isFinite(t)) return Number.isFinite(t) ? -new Device(t).getTimezoneOffset() * 6e4 : NaN;
+    if (forZone !== zone) { offsets.clear(); forZone = zone; }
+    const slot = Math.floor(t / 9e5);
+    let o = offsets.get(slot);
+    if (o === undefined) {
+      const f = formats[zone] || (formats[zone] = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }));
+      const p = {};
+      for (const x of f.formatToParts(slot * 9e5)) p[x.type] = +x.value;
+      o = Device.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - slot * 9e5;
+      if (offsets.size > 2e4) offsets.clear();
+      offsets.set(slot, o);
+    }
+    return o;
+  };
+  // a wall-clock reading (kept as if it were UTC) -> the moment it names
+  const moment = (w) => { const t = w - offset(w - offset(w)); return t + offset(t) === w ? t : w - offset(w); };
+  const WALL = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?$/;
+  class HouseDate extends Device {
+    constructor(...a) {
+      if (!a.length) super();
+      else if (a.length > 1) super(moment(Device.UTC(...a)));
+      else if (typeof a[0] === "string" && WALL.test(a[0])) super(moment(Device.parse(a[0] + "Z")));
+      else super(a[0]);
+    }
+    static parse(s) { return new HouseDate(String(s)).getTime(); }
+    static get zone() { return zone; }
+    static set zone(z) { if (z) { try { new Intl.DateTimeFormat("en-US", { timeZone: z }); zone = z; } catch (_e) { /* a zone this browser does not know: the device's */ } } }
+    getTimezoneOffset() { return -offset(this.getTime()) / 6e4; }
+  }
+  for (const part of ["FullYear", "Month", "Date", "Day", "Hours", "Minutes", "Seconds", "Milliseconds"]) {
+    HouseDate.prototype["get" + part] = function () { const t = this.getTime(); return new Device(t + offset(t))["getUTC" + part](); };
+    if (part !== "Day") HouseDate.prototype["set" + part] = function (...a) { const t = this.getTime(), w = new Device(t + offset(t)); w["setUTC" + part](...a); return this.setTime(moment(w.getTime())); };
+  }
+  for (const say of ["toLocaleString", "toLocaleDateString", "toLocaleTimeString"]) {
+    HouseDate.prototype[say] = function (lang, o) { return Device.prototype[say].call(this, lang, zone ? { timeZone: zone, ...o } : o); };
+  }
+  return HouseDate;
+})();
+
 const NC_ECHARTS_URL = "/nimbus_load/echarts.min.js?v=6.1.0";
 const NC_PALETTE = ["#4fa3ff", "#ffb340", "#3ddc84", "#ff4d8d", "#4FC3C7", "#ab47bc", "#e8615f", "#9aa0ac"];
 
 function ncLoadEcharts(hass) {
-  if (window.echarts && window.echarts.init) return Promise.resolve(window.echarts);
   if (!window.__nimbusEcharts) {
-    window.__nimbusEcharts = new Promise((ok, no) => {
-      const s = document.createElement("script");
-      s.src = hass && typeof hass.hassUrl === "function" ? hass.hassUrl(NC_ECHARTS_URL) : NC_ECHARTS_URL;
-      s.async = true;
-      s.onload = () => (window.echarts ? ok(window.echarts) : no(new Error("ECharts did not start")));
-      s.onerror = () => {
-        window.__nimbusEcharts = null;
-        no(new Error("ECharts did not load from " + NC_ECHARTS_URL));
-      };
-      document.head.appendChild(s);
+    // Its own copy, given the home's clock: ECharts puts its hours and its
+    // midnights on the axis by the Date it is handed.
+    const url = hass && typeof hass.hassUrl === "function" ? hass.hassUrl(NC_ECHARTS_URL) : NC_ECHARTS_URL;
+    window.__nimbusEcharts = fetch(url).then((r) => {
+      if (!r.ok) throw new Error("ECharts did not load from " + NC_ECHARTS_URL);
+      return r.text();
+    }).then((code) => {
+      const lib = {};
+      new Function("exports", "module", "Date", code)(lib, {}, window.NimbusHouseDate);
+      if (!lib.init) throw new Error("ECharts did not start");
+      return lib;
+    }).catch((e) => {
+      window.__nimbusEcharts = null;
+      throw e;
     });
   }
   return window.__nimbusEcharts;
@@ -62,7 +112,7 @@ function ncDur(v, dflt) {
 }
 
 function ncStartOf(t, unit) {
-  const d = new Date(t);
+  const d = new window.NimbusHouseDate(t);
   switch (String(unit)) {
     case "minute": d.setSeconds(0, 0); break;
     case "hour": d.setMinutes(0, 0, 0); break;
@@ -76,7 +126,7 @@ function ncStartOf(t, unit) {
 }
 
 function ncEndOf(t, unit) {
-  const s = new Date(ncStartOf(t, unit));
+  const s = new window.NimbusHouseDate(ncStartOf(t, unit));
   switch (String(unit)) {
     case "minute": s.setMinutes(s.getMinutes() + 1); break;
     case "hour": s.setHours(s.getHours() + 1); break;
@@ -94,7 +144,7 @@ function ncEval(v) {
   if (typeof v === "function") return v;
   if (typeof v !== "string" || !v.startsWith("EVAL:")) return undefined;
   try {
-    return new Function("return (" + v.slice(5) + ");")();
+    return new Function("Date", "return (" + v.slice(5) + ");")(window.NimbusHouseDate);
   } catch (_e) {
     return undefined;
   }
@@ -143,6 +193,7 @@ class NimbusChartCard extends HTMLElement {
   }
 
   set hass(hass) {
+    window.NimbusHouseDate.zone = hass && hass.config && hass.config.time_zone;
     const first = !this._hass;
     this._hass = hass;
     if (first && this._c && this.isConnected) this._start();
@@ -348,8 +399,8 @@ class NimbusChartCard extends HTMLElement {
   async _data(s, win) {
     if (s.data_generator) {
       const AF = Object.getPrototypeOf(async function () {}).constructor;
-      if (!s._gen) s._gen = new AF("entity", "start", "end", "hass", "moment", "'use strict'; " + s.data_generator);
-      const d = await s._gen.call(this, this._hass.states[s.entity], new Date(win.start), new Date(win.end), this._hass, undefined);
+      if (!s._gen) s._gen = new AF("Date", "entity", "start", "end", "hass", "moment", "'use strict'; " + s.data_generator);
+      const d = await s._gen.call(this, window.NimbusHouseDate, this._hass.states[s.entity], new Date(win.start), new Date(win.end), this._hass, undefined);
       return (Array.isArray(d) ? d : []).map((p) => Array.isArray(p) ? [+new Date(p[0]), ncNum(p[1])] : [+new Date(p.x), ncNum(p.y)]);
     }
     return this._group(s, await this._history(s, win), win);
@@ -360,7 +411,9 @@ class NimbusChartCard extends HTMLElement {
     if (!s.data_generator) return this._value(s, this._hass.states[s.entity]);
     let v = null;
     for (const p of pts) { if (p[0] <= win.now && p[1] !== null) v = p[1]; }
-    if (v === null) for (let k = pts.length - 1; k >= 0; k--) if (pts[k][1] !== null) { v = pts[k][1]; break; }
+    // Nothing up to now: the next one to come. It took the last, so the battery
+    // level showed where the plan ends, days ahead.
+    if (v === null) for (const p of pts) if (p[1] !== null) { v = p[1]; break; }
     return v;
   }
 
@@ -375,7 +428,11 @@ class NimbusChartCard extends HTMLElement {
     if (!this._ec || !this._hass || !this.isConnected) return;
     try {
       const win = this._window();
-      const list = (this._c.series || []).map((s, i) => ({ s, i, color: s.color || NC_PALETTE[i % NC_PALETTE.length] }));
+      // The near-white line of our own charts is the theme's text colour, so it
+      // shows on a light theme too (nimbus #2872), in tabs added before as well.
+      const ink = this._colours().ink;
+      const colour = (c) => (String(c).toLowerCase() === "#e8eaf0" ? ink : c);
+      const list = (this._c.series || []).map((s, i) => ({ s, i, color: colour(s.color || NC_PALETTE[i % NC_PALETTE.length]) }));
       for (const x of list) {
         const sh = this._show(x.s);
         x.show = sh;
@@ -549,6 +606,7 @@ class NimbusChartCard extends HTMLElement {
       if (bar) {
         o.itemStyle = { opacity: op ?? 0.9 };
         o.barMaxWidth = 26;
+        if (s.stack) o.stack = String(s.stack);
         const dl = apex.dataLabels || {};
         if (dl.enabled) { const f = ncEval(dl.formatter); o.label = { show: true, position: "top", color: col.ink, fontSize: 11, formatter: (p) => (f ? f(p.value[1]) : ncFmt(p.value[1], 1)) }; }
       } else {
@@ -558,6 +616,8 @@ class NimbusChartCard extends HTMLElement {
         const area = st === "area";
         o.lineStyle = { width, type: dash ? [dash, dash] : "solid", opacity: width === 0 ? 0 : area ? 1 : (op ?? 1) };
         if (area) o.areaStyle = { opacity: op ?? fillOp(k) ?? 0.7 };
+        // `marker`: a flat mark at each point and no line, for a total over stacked bars
+        if (s.marker) Object.assign(o, { showSymbol: true, symbol: "rect", symbolSize: [30, 3], sampling: undefined, z: 3, lineStyle: { opacity: 0 } });
         if (width === 0 && !area) { o.silent = true; o.tooltip = { show: false }; }
       }
       return o;
@@ -566,7 +626,9 @@ class NimbusChartCard extends HTMLElement {
     // carried by an empty helper series so no data series' tooltip changes
     const marks = new Map();
     const addMark = (axis, m) => { if (!marks.has(axis)) marks.set(axis, []); marks.get(axis).push(m); };
-    if (c.now && c.now.show) addMark(0, { xAxis: win.now, lineStyle: { color: c.now.color || "#e91e63", width: 2, type: "dashed" }, label: { formatter: c.now.label || "", color: c.now.color || col.ink, position: "end" } });
+    // a white Now line is the theme's text colour, or a light theme hides it
+    const nowColour = c.now && String(c.now.color).toLowerCase() === "#ffffff" ? col.ink : (c.now || {}).color;
+    if (c.now && c.now.show) addMark(0, { xAxis: win.now, lineStyle: { color: nowColour || "#e91e63", width: 2, type: "dashed" }, label: { formatter: c.now.label || "", color: nowColour || col.ink, position: "end" } });
     for (const a of (apex.annotations || {}).yaxis || []) {
       const axis = Number.isInteger(a.yAxisIndex) && a.yAxisIndex < yAxis.length ? a.yAxisIndex : 0;
       addMark(axis, { yAxis: a.y, lineStyle: { color: a.borderColor || col.mute, width: a.borderWidth || 1, type: a.strokeDashArray ? "dashed" : "solid", opacity: a.opacity ?? 0.6 }, label: { show: false } });
@@ -615,7 +677,7 @@ class NimbusChartCard extends HTMLElement {
           if (!rows.length) return "";
           const esc = (z) => String(z).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
           if (breakdown) return rows.map((p) => p.marker + esc(p.seriesName) + ": <b>" + esc(ncFmt(p.value, 2)) + "</b> " + esc(units.get(p.seriesName) || "")).join("<br>");
-          const when = new Date(rows[0].value[0]).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+          const when = new window.NimbusHouseDate(rows[0].value[0]).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
           return esc(when) + "<br>" + rows.map((p) => p.marker + esc(p.seriesName) + ": <b>" + esc(ncFmt(p.value[1], 2)) + "</b> " + esc(units.get(p.seriesName) || "")).join("<br>");
         } },
       dataZoom: [{ type: "inside", filterMode: "none" }],

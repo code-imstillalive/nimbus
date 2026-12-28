@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import dataclasses
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
+from itertools import pairwise
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pytest
@@ -263,8 +265,7 @@ def test_a_forecast_swapped_with_its_own_band_cannot_build(
     # block is a commitment, so the cap counts the house at the load forecast's upper
     # band where there is one, never below the central forecast. 17:00-20:00 at 5 kW
     # plus the house: 0.5 kW central gives 17.82 kWh at the opening, 0.6 kW upper 18.14.
-    # A block whose end is not after its start (22:00-02:00) is not configured, so a
-    # block's evening never runs past midnight.
+    # A block that ends the next morning (22:00-02:00) runs over midnight: tested below.
     block_cfg = {
         "solver_p2p_block_1_rate_kw": 5.0,
         "solver_p2p_block_1_start_hour": 17.0,
@@ -292,9 +293,52 @@ def test_a_forecast_swapped_with_its_own_band_cannot_build(
         "solver_p2p_block_2_start_hour": 22.0,
         "solver_p2p_block_2_end_hour": 2.0,
     }
-    assert solver_plan.solver_shared._configured_p2p_blocks(past_midnight) == [
-        (5.0, 1020, 1200)
+    shared = solver_plan.solver_shared
+    assert shared._configured_p2p_blocks(past_midnight) == [
+        (5.0, 1020, 1200),
+        (4.0, 1320, 1560),
     ]
+    assert shared.p2p_block_active(past_midnight, 90)
+    assert not shared.p2p_block_active(past_midnight, 120)
+    assert shared.p2p_block_start_minutes(past_midnight) == {1020, 1320}
+    assert shared.p2p_blocks_daily_energy_kwh(past_midnight) == 31.0
+    # The evening's need counts it to its own end: 15 + 16 kWh and 9 h of house.
+    long_times = [spike_now + timedelta(minutes=30 * i) for i in range(40)]
+    need = solver_plan.block_need_caps_kwh(
+        past_midnight, long_times, [3], [0.5] * 40, [0.5] * 40, 1.0
+    )
+    assert need == {3: pytest.approx(35.5)}
+    # 20:00 to 17:00 is a slip, not a 21-hour block.
+    slip = {**past_midnight, "solver_p2p_block_2_end_hour": 21.0}
+    slip["solver_p2p_block_2_start_hour"] = 23.0
+    assert len(shared._configured_p2p_blocks(slip)) == 1
+
+    # test_a_block_off_the_half_hour_carries_its_own_energy (26 Dec 2026): far
+    # ahead a half hour was in the block or out of it by its first minute.
+    off_half = {
+        "solver_p2p_block_1_rate_kw": 6.0,
+        "solver_p2p_block_1_start_hour": 17.75,
+        "solver_p2p_block_1_end_hour": 20 + 10 / 60,
+        "solver_p2p_block_lead_time_minutes": 1,
+    }
+    midnight = datetime(2026, 9, 21, tzinfo=spike_now.tzinfo)
+    halves = [midnight + timedelta(minutes=30 * i) for i in range(48)]
+    rates = np.nan_to_num(shared.fetch_p2p_fixed_export_kw(off_half, halves))
+    assert rates.sum() * 0.5 == pytest.approx(6.0 * (20 + 10 / 60 - 17.75))
+    assert rates[35] == pytest.approx(3.0) and rates[34] == 0.0  # no lead time
+    # Near now the periods are commands: in the block or out, lead time counted.
+    fines = [midnight + timedelta(hours=17, minutes=40 + i) for i in range(8)]
+    rates = np.nan_to_num(shared.fetch_p2p_fixed_export_kw(off_half, fines))
+    assert list(rates) == [0, 0, 0, 0, 6, 6, 6, 6]
+
+    # test_the_grid_keeps_real_time_when_the_clocks_change: 96 hours are 96 hours.
+    sydney = ZoneInfo("Australia/Sydney")
+    for day in ((2026, 10, 2), (2027, 4, 2)):
+        times, hours = shared.build_tiered_grid(datetime(*day, 20, 2, tzinfo=sydney))
+        utc = [t.astimezone(UTC) for t in times]
+        steps = [(b - a).total_seconds() / 3600 for a, b in pairwise(utc)]
+        assert steps == pytest.approx(hours[:-1])
+        assert {t.minute % 30 for t in times[-100:]} == {0}
 
     # test_a_previous_first_period_the_reserve_forbids_is_named_and_changes_nothing: Half a kWh above the floor, cheap import now: the solve charges. The
     caplog.clear()

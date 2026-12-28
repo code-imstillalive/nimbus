@@ -377,11 +377,19 @@ async def _async_readings(
         hass, ids, start - 6 * _SLOT, end + _SLOT, "5minute", "mean"
     )
 
-    def slots(key: str | None, hour: datetime) -> list[float] | None:
+    def timed(key: str | None, hour: datetime) -> list[tuple[int, float]] | None:
+        """(which 5 minutes of the hour, value): one that is missing is left
+        out, and the others keep their own time."""
         series = data.get(key or "") or {}
         first = int(hour.timestamp())
-        got = [series[first + 300 * i] for i in range(12) if first + 300 * i in series]
+        got = [
+            (i, series[first + 300 * i]) for i in range(12) if first + 300 * i in series
+        ]
         return got if len(got) >= _MIN_SLOTS else None
+
+    def slots(key: str | None, hour: datetime) -> list[float] | None:
+        got = timed(key, hour)
+        return None if got is None else [v for _i, v in got]
 
     def split(key: str | None, hour: datetime, positive: bool):
         """(kWh the positive way, kWh the other way) of a signed meter."""
@@ -397,13 +405,12 @@ async def _async_readings(
         them (a car can feed the house or the grid), while they were here."""
         total = 0.0
         for key, positive, _settings in cars:
-            got = slots(key, hour)
+            got = timed(key, hour)
             if got is None:
                 continue
-            here = [
-                car_home.was_here(home[key], hour + _SLOT * i) for i in range(len(got))
-            ]
-            kwh = sum(v for v, h in zip(got, here, strict=True) if h) / len(got)
+            kwh = sum(
+                v for i, v in got if car_home.was_here(home[key], hour + _SLOT * i)
+            ) / len(got)
             total += kwh if positive else -kwh
         for key in _chargers(cars):
             total -= split(key, hour, True)[0] or 0.0
