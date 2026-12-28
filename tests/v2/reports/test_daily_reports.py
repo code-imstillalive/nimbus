@@ -503,6 +503,16 @@ def test_the_day_count_is_bounded(ha, rescore):
         1.064,
         0.5,
     )
+    # ...and that older day is handed to the archive, whole (nimbus #2911).
+    import custom_components.nimbus_load.quality_history_store as archive
+
+    archive._RESCORED.clear()
+    rescore(3, old)
+    assert list(archive._RESCORED) == ["2026-09-17"]
+    day, record = archive.build_quality_capture(
+        archive._RESCORED.pop("2026-09-17"), captured_at="t"
+    )
+    assert (day, record["epr"], record["provisional"]) == ("2026-09-17", 0.5, False)
 
 
 # --- the history never shrinks on a degraded read (#1248) -------------------------------------

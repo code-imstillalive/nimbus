@@ -8,6 +8,13 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **Every card shows the home's own time.** Opened on a device in another time zone, the forecast table, the charts, *today* and *yesterday* followed the device: an hour out between Brisbane and Sydney, a day out from overseas. All cards and Lightstream now go by the time zone set in Home Assistant. Reported by Mark Purcell.
+- **A re-scored day also reaches the archive.** `nimbus_load.rescore_history` corrected the history table for every day it scored, but the lasting archive only for the newest. Lost rows of the table are refilled from that archive, so an old wrong figure could come back. The re-score after a late P2P settlement had the same gap. If you ran `rescore_history` on 0.154.0 or 0.155.0, run it once more. Reported by noosso ([#2911](https://github.com/code-imstillalive/nimbus/issues/2911)).
+- **The Forecaster says which line is which.** *Battery forecast* is what the battery usually does; *Battery plan* is what Nimbus plans for it. *Grid import plan*, *Grid export plan* and *Battery level plan* follow the same rule. A battery sensor that counts charging as positive is turned over, so both battery lines read the same way: up is discharging. Asked for by Mark Purcell.
+- **Lightstream, forecast ranges** read "-32.4 to 11.8", not "-32.4–11.8", which looked like two negative numbers.
+- **Lightstream, Matrix: HOLD only where the plan holds.** A battery covering a small night load showed HOLD; it now shows what it gives the house, or *self-consumption*. Reported by Mark Purcell.
+- **The home's region no longer follows a phone.** With the Companion App on one phone, Nimbus took the region from where that phone was, so a Queensland home became Tasmania on a trip. The postcode in Configure now comes first, and a phone more than 50 km from home is ignored. Without an AEMO sensor set, this also chose which region's pre-dispatch prices were read. Reported by Mark Purcell.
+
 ## [0.155.0] - 2026-12-28
 
 **Lightstream's Solver tab opens in every home, the forecast table drops columns that say nothing, and the Solver tab has no hole beside last night.**

@@ -110,6 +110,17 @@ _HOURLY_KEYS: tuple[str, ...] = (
 _STORES: dict[str, Store[dict[str, Any]]] = {}
 _CACHE: dict[str, dict[str, Any]] = {}
 
+#: Days re-scored since the last capture, as the report would have published
+#: them. The published entity describes one day only, so a re-scored older day
+#: would never reach the archive (nimbus #2911). Written from the scorer's
+#: worker thread, emptied here on the event loop once the file holds them.
+_RESCORED: dict[str, dict[str, Any]] = {}
+
+
+def note_rescored(day: str, attributes: dict[str, Any]) -> None:
+    """Hold one re-scored day until the next capture archives it."""
+    _RESCORED[day] = attributes
+
 
 def build_quality_capture(
     attributes: dict[str, Any], *, captured_at: str
@@ -179,43 +190,64 @@ async def _async_stored(hass: HomeAssistant, entry_id: str) -> dict[str, Any]:
 
 
 async def async_capture_quality_day(hass: HomeAssistant, entry_id: str) -> bool:
-    """Archive the published day's score if it is new or has changed.
+    """Archive the published day's score, and any day re-scored since the last
+    capture (`note_rescored`), where it is new or has changed.
 
     Returns True only when something was written. Never raises.
     """
     try:
+        pending = dict(_RESCORED)
+        reports = list(pending.values())
         state = hass.states.get(_SOURCE_ENTITY)
-        if state is None:
-            return False
-        built = build_quality_capture(
-            dict(state.attributes), captured_at=dt_util.now().isoformat()
+        if state is not None:
+            # Last, so for the day it describes the published report decides.
+            reports.append(dict(state.attributes))
+        captured_at = dt_util.now().isoformat()
+        built = dict(
+            b
+            for r in reports
+            if (b := build_quality_capture(r, captured_at=captured_at)) is not None
         )
-        if built is None:
+        if not built:
             return False
-        day, record = built
 
         stored = await _async_stored(hass, entry_id)
-        existing = stored.get(day)
-        if isinstance(existing, dict) and fingerprint(existing) == fingerprint(record):
+        changed = {
+            day: record
+            for day, record in built.items()
+            if not isinstance(stored.get(day), dict)
+            or fingerprint(stored[day]) != fingerprint(record)
+        }
+        if not changed:
+            _forget_rescored(pending)
             return False
 
         # Copy before mutating, and update the cache only after the write
         # lands: a failed save must not leave memory claiming a record the
         # file does not hold (#1295's ordering).
-        updated = prune({**stored, day: record}, keep_days=KEEP_DAYS)
+        updated = prune({**stored, **changed}, keep_days=KEEP_DAYS)
         await _store_for(hass, entry_id).async_save(updated)
         _CACHE[entry_id] = updated
-        _LOGGER.info(
-            "Nimbus: archived the %s quality score (%s, %s) -- a durable copy "
-            "that outlives the sensor's rolling history (nimbus issue #1355)",
-            day,
-            record.get("epr_pct", record.get("epr")),
-            "provisional" if record["provisional"] else "settled",
-        )
+        _forget_rescored(pending)
+        for day, record in sorted(changed.items()):
+            _LOGGER.info(
+                "Nimbus: archived the %s quality score (%s, %s) -- a durable copy "
+                "that outlives the sensor's rolling history (nimbus issue #1355)",
+                day,
+                record.get("epr_pct", record.get("epr")),
+                "provisional" if record["provisional"] else "settled",
+            )
     except Exception:
         _LOGGER.debug("Nimbus: quality history capture skipped", exc_info=True)
         return False
     return True
+
+
+def _forget_rescored(saved: dict[str, dict[str, Any]]) -> None:
+    """Drop the re-scored days just archived, not one re-scored meanwhile."""
+    for day, attributes in saved.items():
+        if _RESCORED.get(day) is attributes:
+            del _RESCORED[day]
 
 
 async def async_load_quality_history(
@@ -252,3 +284,4 @@ def reset_quality_history_cache() -> None:
     `Store` holds a `hass` reference that must not outlive its instance."""
     _CACHE.clear()
     _STORES.clear()
+    _RESCORED.clear()

@@ -242,7 +242,9 @@ def _entry(**options):
 
 def _hass_located(region):
     return SimpleNamespace(
-        states=SimpleNamespace(async_all=lambda domain: []), region=region
+        states=SimpleNamespace(async_all=lambda domain: []),
+        config=SimpleNamespace(latitude=-27.47, longitude=153.03),
+        region=region,
     )
 
 
@@ -267,7 +269,7 @@ def test_the_region_is_the_configured_sensors_else_the_geocoded_location(
     monkeypatch.setattr(
         ps.sensor_discovery,
         "resolve_geocoded_region_and_prefix",
-        lambda states: (geocoded, "410"),
+        lambda states, home=None: (geocoded, "410"),
     )
     assert ps.resolve_region(_hass_located(geocoded), _entry(**options)) == region
 
@@ -281,7 +283,7 @@ def test_sensors_naming_two_regions_are_a_contradiction_not_a_guess(
         mp.setattr(
             ps.sensor_discovery,
             "resolve_geocoded_region_and_prefix",
-            lambda states: ("QLD1", "410"),
+            lambda states, home=None: ("QLD1", "410"),
         )
         entry = _entry(
             **{

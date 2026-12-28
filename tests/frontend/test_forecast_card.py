@@ -193,7 +193,7 @@ def test_card_is_registered_with_a_matching_tag():
 
     # test_soc_series_is_labelled_percent_not_the_plan_sensors_kw: The Solver plan sensor's unit is kW, so without an explicit unit the
     src = _card()
-    soc = src[src.index('name: "Solver SoC % (proposed)"') :]
+    soc = src[src.index('name: "Battery level plan"') :]
     soc = soc[: soc.index("}")]
     assert 'unit: "%"' in soc
 

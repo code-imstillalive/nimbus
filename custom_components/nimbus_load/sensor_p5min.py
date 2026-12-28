@@ -83,7 +83,8 @@ def resolve_region(hass: HomeAssistant, entry) -> str | None:
         region = next(iter(named))
     else:
         region, _prefix = sensor_discovery.resolve_geocoded_region_and_prefix(
-            hass.states.async_all("sensor")
+            hass.states.async_all("sensor"),
+            (hass.config.latitude, hass.config.longitude),
         )
     return region if region in p5min.NEM_REGIONS else None
 

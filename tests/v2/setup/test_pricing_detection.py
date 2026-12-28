@@ -115,7 +115,7 @@ def world(monkeypatch):
     monkeypatch.setattr(
         pa.sensor_discovery,
         "resolve_geocoded_region_and_prefix",
-        lambda states: (None, None),
+        lambda states, home=None: (None, None),
     )
     return w
 
@@ -220,7 +220,7 @@ def test_localvolts_v2_is_recognised_from_its_registry_entries(world, monkeypatc
         mp.setattr(
             pa.sensor_discovery,
             "resolve_geocoded_region_and_prefix",
-            lambda states: ("NSW1", "200"),
+            lambda states, home=None: ("NSW1", "200"),
         )
         assert pa.detect_regional_spot_forecast(world.hass()) == (
             {SPOT: "sensor.pd7_nsw"},

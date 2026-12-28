@@ -290,6 +290,10 @@ const toast = (t) => { const e = $('toast'); e.textContent = t; e.classList.add(
 // Which mode this device opens, kept in this browser only: 'lightstream' or 'standard' once someone has chosen, nothing until then.
 const MODE = { get() { try { return localStorage.getItem('nimbus-mode'); } catch (e) { return null; } }, set(v) { try { localStorage.setItem('nimbus-mode', v); } catch (e) {} } };
 const HOST = (() => { try { return (window.frameElement && window.frameElement.nimbusHost) || null; } catch (e) { return null; } })();
+// Every hour and day on this page is the home's, wherever the device is (Forgejo nimbus-issues 52).
+const houseClock = (cfg) => { window.NimbusHouseDate.zone = cfg && cfg.time_zone; };
+if (HOST) houseClock(HOST.hass.config);
+window.Date = window.NimbusHouseDate;
 const LANG = (HOST && HOST.hass.locale && HOST.hass.locale.language) || navigator.language || 'en';
 const snapCache = {}, snapJson = (n) => snapCache[n] || (snapCache[n] = fetch(n).then(r => r.ok ? r.json() : null).catch(() => null));
 let S = {}, hist = {}, solverHist = {}, dashboard = null, haConfig = {}, FCE, NOW, TOPO, CFG;
@@ -300,7 +304,7 @@ if (HOST) { S = HOST.hass.states; haConfig = HOST.hass.config;
 } else {
   const [st0, h0, d0, sh0, c0] = await Promise.all(['states.json', 'hist.json', 'dashboard.json', 'solver_hist.json', 'config.json'].map(snapJson));
   if (!st0) { document.querySelector('.note').textContent = 'The snapshot did not load.'; return; }
-  for (const e of st0) S[e.entity_id] = e; hist = h0 || {}; dashboard = d0; solverHist = sh0 || {}; haConfig = c0 || {}; }
+  for (const e of st0) S[e.entity_id] = e; hist = h0 || {}; dashboard = d0; solverHist = sh0 || {}; haConfig = c0 || {}; houseClock(haConfig); }
 if (!S['sensor.nimbus_solver_battery_forecast']) { document.querySelector('.note').textContent = 'Nimbus has no plan here yet. Set it up under Settings, Devices & services, Nimbus; this page fills in by itself after that.'; if (!HOST) return; }
 const A = (id) => (S[id] && S[id].attributes) || {};
 const num = (id, d = NaN) => { const v = S[id] ? parseFloat(S[id].state) : NaN; return isNaN(v) ? d : v; };
@@ -328,7 +332,7 @@ const hass = {
 // money in Home Assistant's own currency, and P2P left out where it can't be used: the dispatch card's own rules
 let urgent = false, MON, MON_, CENT, CSIGN, CS_, noP2p, GRIDSIGN;
 function base(){   // what every view reads: worked out again whenever the page redraws
-  if (HOST) { S = HOST.hass.states; haConfig = HOST.hass.config; }
+  if (HOST) { S = HOST.hass.states; haConfig = HOST.hass.config; houseClock(haConfig); }
   FCE = S['sensor.nimbus_solver_battery_forecast'] || { state: 'unknown', attributes: {} }; NOW = HOST ? Date.now() : new Date(FCE.last_updated).getTime();
   TOPO = A('sensor.nimbus_topology_config').switchboard || {}; CFG = A('sensor.nimbus_solver_config');
   const M_ = nimbusDispatchMoney(hass); MON = M_.amount; MON_ = M_.sign; CENT = M_.cent; CSIGN = M_.centSign; CS_ = CSIGN === '¢' ? '¢' : ' ' + CSIGN;
@@ -837,14 +841,14 @@ function fcChart(c, SR, t0, t1){
   const host = $('fs_' + c.id), tip = $('ft_' + c.id), leg = $('l_' + c.id);
   const narrow = host.clientWidth < 640; host.style.height = (narrow ? c.hp : c.h) + 'px';
   // colours in the Control Panel's language: battery and SoC cyan (SoC glows), export green, import red, solar gold, Solver violet
-  const SIG = [[/^nimbus solar/i, LC.sun], [/^nimbus battery/i, LC.vio], [/^nimbus grid/i, LC.jarvis], [/^humidity/i, '#6fb7ff'], [/^temp/i, '#ff9a6b'],
-    [/battery \(proposed\)/i, LC.ok], [/import \(proposed\)/i, LC.hot], [/export \(proposed\)/i, LC.pri2], [/soc/i, LC.pri]];
+  const SIG = [[/^solar forecast/i, LC.sun], [/^battery forecast/i, LC.vio], [/^grid forecast/i, LC.jarvis], [/^humidity/i, '#6fb7ff'], [/^temp/i, '#ff9a6b'],
+    [/^battery plan/i, LC.ok], [/import plan/i, LC.hot], [/export plan/i, LC.pri2], [/^battery level/i, LC.pri]];
   const bases = [...new Set(SR.map(z => z.base))];
   const FIX = [[/pool ?2/i, LC.pri], [/pool/i, LC.jarvis], [/hws l3/i, '#c77dff'], [/hws/i, LC.sun]];   // pool in water blues, hot water in warm colours
   SR.forEach(z => { z.col = c.loads ? (/whole house/i.test(z.base) ? LC.ink : (FIX.find(([re]) => re.test(z.base)) || [])[1] || hueHex((bases.indexOf(z.base) * 137.508 + 185) % 360, .5, .64)) : ((SIG.find(([re]) => re.test(z.base)) || [0, lsc(z.raw)])[1]);
-    z.key = /soc/i.test(z.base) || /whole house/i.test(z.base);
+    z.key = /^battery level/i.test(z.base) || /whole house/i.test(z.base);
     // solid flat bars, as Control Panel's export bars: the Solver's battery plan, and the loads the card draws as areas (HWS, pool)
-    z.bars = z.area && (c.loads || /proposed/i.test(z.base)); });
+    z.bars = z.area && (c.loads || / plan$/i.test(z.base)); });
   const pct = (z) => z.axis === 'soc' || /humidity/i.test(z.base);
   const inR = (p) => p[0] >= t0 && p[0] <= t1 && p[1] != null && !isNaN(p[1]);
   // scheduled loads (pool, HWS: the card draws them as areas) are stacked as thin steps, so their lines never cross or overlap (household, 29 Nov)
@@ -913,11 +917,11 @@ function fcChart(c, SR, t0, t1){
       if (py != null && Math.abs(Y - py) < bd) { bd = Math.abs(Y - py); best = b; }
       if (Y >= 4 && Y <= h - B + 2) { x.fillStyle = '#03080a'; x.strokeStyle = src.col; x.lineWidth = 2; x.beginPath(); x.arc(xx, Y, b === HL ? 4.5 : 3.2, 0, 7); x.fill(); x.stroke(); }
       const lv = lo_ && !meas ? valAt(lo_, ht) : null, uv = up_ && !meas ? valAt(up_, ht) : null;
-      rows.push({ b, col: src.col, v, txt: fmt(src, v) + (lv != null && uv != null ? ' · ' + f(Math.min(lv, uv), 1) + '–' + f(Math.max(lv, uv), 1) : '') }); }
+      rows.push({ b, col: src.col, v, txt: fmt(src, v) + (lv != null && uv != null ? ' · ' + f(Math.min(lv, uv), 1) + ' to ' + f(Math.max(lv, uv), 1) : '') }); }
     if (c.loads) rows.sort((a, b) => (/whole house/i.test(b.b) - /whole house/i.test(a.b)) || b.v - a.v);
     if (best !== HL) { HL = best; draw(ht, py); return; }
     tip.innerHTML = '<b>' + new Date(ht).toLocaleString(LANG, { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }) + (meas ? ' · measured' : ' · forecast') + '</b>' +
-      rows.map(r => '<div' + (r.b === HL ? ' class="hl"' : '') + '><i style="background:' + r.col + '"></i>' + esc(r.b) + ' <span>' + esc(r.txt) + '</span></div>').join('') + (rows.some(r => r.txt.includes('–')) ? '<div class="tn">· low–high = forecast range</div>' : '');
+      rows.map(r => '<div' + (r.b === HL ? ' class="hl"' : '') + '><i style="background:' + r.col + '"></i>' + esc(r.b) + ' <span>' + esc(r.txt) + '</span></div>').join('') + (rows.some(r => r.txt.includes(' to ')) ? '<div class="tn">· low to high = forecast range</div>' : '');
     tip.hidden = false; const tw = tip.offsetWidth; tip.style.left = (xx + 12 + tw > w ? Math.max(0, xx - tw - 12) : xx + 12) + 'px';
   }
   draw(null);
@@ -1725,7 +1729,7 @@ async function helpView(){
 window.nimbusMatrixData = () => {
   const plan = A('sensor.nimbus_solver_battery_forecast'), fc = plan.forecast || [], sv = (k) => CFG['solver_' + k], r2 = (v) => Math.round((+v || 0) * 100) / 100, num = (id, d) => { const v = parseFloat((S[id] || {}).state); return isNaN(v) ? d : v; };
   const hb = (plan.batteries || []).length > 1 ? plan.batteries.find(b => b && b.name === 'home') : null;   // the house battery's own level, as every other view
-  const P = fc.map((p, i) => [String(p.time).slice(5, 16), Math.round(+((hb && hb.forecast && hb.forecast[i]) || p).soc_pct * 10) / 10, r2(p.solar_kw), r2(p.solar_p10_kw ?? p.solar_kw), r2(p.solar_p90_kw ?? p.solar_kw), r2(p.load_kw), r2(p.grid_import_kw), r2(p.grid_export_kw), r2(p.battery_kw), +p.import_price || 0, +p.export_price || 0, p.time]);
+  const P = fc.map((p, i) => [String(p.time).slice(5, 16), Math.round(+((hb && hb.forecast && hb.forecast[i]) || p).soc_pct * 10) / 10, r2(p.solar_kw), r2(p.solar_p10_kw ?? p.solar_kw), r2(p.solar_p90_kw ?? p.solar_kw), r2(p.load_kw), r2(p.grid_import_kw), r2(p.grid_export_kw), r2(p.battery_kw), +p.import_price || 0, +p.export_price || 0, p.time, p.dispatch_mode || '']);
   const loads = Object.keys(S).filter(id => /^sensor\.nimbus_.+_forecast$/.test(id) && (S[id].attributes || {}).signal_role === 'load' && Array.isArray(S[id].attributes.forecast)).sort();
   const LOADS = loads.map(id => { const q = A(id).forecast.map(x => [+new Date(x.time), +x.value || 0]); let j = 0, v = 0;
     return { id, name: String(A(id).friendly_name || id).replace(/^Nimbus\s*/i, '').replace(/\s*(power )?forecast$/i, '').trim() || id, at: fc.map(pp => { const t = +new Date(pp.time); while (j < q.length && q[j][0] <= t) v = q[j++][1]; return r2(v); }) }; });

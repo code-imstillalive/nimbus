@@ -120,7 +120,7 @@ def test_the_solver_and_forecaster_use_it():
     block = src[src.index("if (f.solver) {") :][:2500]
     assert 'const step = { curve: "stepline" };' in block
     for name in ("Battery", "Grid import", "Grid export"):
-        at = block.index(f'"Solver {name} (proposed)"')
+        at = block.index(f'"{name} plan"')
         assert "...step" in block[at - 120 : at], name
 
     # test_the_soc_axis_hides_its_negative_half: SoC is never below 0; its axis runs -100..100 only to line 0% up with

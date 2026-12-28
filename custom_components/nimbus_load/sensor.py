@@ -2877,17 +2877,15 @@ class NimbusSolverConfigSensor(SensorEntity):
         his instruction said *one time* setup -- a consumer should read
         this once and store it, not re-derive it per record.
         """
-        region, prefix = sensor_discovery.resolve_geocoded_region_and_prefix(
-            self.hass.states.async_all("sensor")
-        )
-        if region is not None and prefix is not None:
-            return region, prefix
-        # nimbus #2133: no single geocoded sensor (none, or one per phone),
-        # so the site's postcode, set once in Configure, when it is set.
+        # The home's own postcode, set once in Configure (nimbus #2133), before
+        # any phone: a phone travels (Forgejo nimbus-issues 53).
         postcode = self._entry.options.get(CONF_SITE_POSTCODE)
         if postcode:
             return nem_region.resolve_from_postcode(str(postcode))
-        return region, prefix
+        return sensor_discovery.resolve_geocoded_region_and_prefix(
+            self.hass.states.async_all("sensor"),
+            (self.hass.config.latitude, self.hass.config.longitude),
+        )
 
     def _discover_aemo_30min_forecast_sensor(self) -> str | None:
         """The `sensor.aemo_nem_<region>_current_30min_forecast` entity,
