@@ -200,10 +200,11 @@ class TestNoCalendarMeansNoCall(unittest.TestCase):
         writer = self._drive(self._participant(**switched_on), trips)
         self.assertIsNone(writer.failed_with)
         (on,) = writer.built
-        self.assertEqual(on.must_have_soc_by_period_index, 1)
-        self.assertEqual(on.later_departure_targets, ((3, 1.8),))
-        self.assertEqual(on.unavailable_period_indices, frozenset({2}))
-        self.assertAlmostEqual(on.trip_energy_kwh_by_period[2], 9.0)
+        # Charged by the start of the period it leaves in.
+        self.assertEqual(on.must_have_soc_by_period_index, 0)
+        self.assertEqual(on.later_departure_targets, ((2, 1.8),))
+        self.assertEqual(on.unavailable_period_indices, frozenset({1, 2, 3}))
+        self.assertAlmostEqual(sum(on.trip_energy_kwh_by_period), 10.8)
         # Switched on with an empty calendar: nothing changes.
         (none,) = self._drive(self._participant(**switched_on)).built
         self.assertEqual(none, self._drive(self._participant(**calendar)).built[0])

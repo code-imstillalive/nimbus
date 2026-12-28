@@ -820,14 +820,16 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
             if data.get(CONF_BATTERY_PARTICIPANT_TRIP_ENERGY):
                 # #2914: every trip gets its own target, and its energy leaves
                 # the battery while the car is away.
+                # The car has to be charged when the period it leaves in
+                # begins: it counts as away from there.
                 targets = [
                     (
-                        deadline,
+                        leaves - 1,
                         trip_must_have_soc_kwh(
                             min_soc_kwh, trip_kwh, max_soc_kwh=max_soc_kwh
                         ),
                     )
-                    for _earliest, deadline, trip_kwh in resolve_trip_windows(
+                    for _earliest, leaves, trip_kwh in resolve_trip_windows(
                         trips,
                         period_starts,
                         kwh_per_100km=kwh_per_100km,

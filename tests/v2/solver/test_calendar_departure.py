@@ -229,18 +229,18 @@ class TestABiggerTripCostsMoreCharge(unittest.TestCase):
         ]
         drive = {"kwh_per_100km": 18.0, "horizon_end": _HORIZON_END}
         driven, away = ct.resolve_trip_drive(trips, _GRID_TIMES, **drive)
-        # Home for the whole period it leaves in; that share moves to the next.
-        self.assertEqual(sorted(away), [9, 10, 17])
+        self.assertEqual(sorted(away), [8, 9, 10, 16, 17])
         self.assertAlmostEqual(sum(driven), 28.8, places=6)
-        self.assertAlmostEqual(driven[9], 21.6 * 0.75, places=6)
+        self.assertAlmostEqual(driven[8], 21.6 * 0.25, places=6)
+        self.assertAlmostEqual(driven[9], 21.6 * 0.5, places=6)
         self.assertAlmostEqual(driven[10], 21.6 * 0.25, places=6)
-        self.assertAlmostEqual(driven[17], 7.2, places=6)
+        self.assertAlmostEqual(driven[16], 3.6, places=6)
         windows = ct.resolve_trip_windows(trips, _GRID_TIMES, **drive)
         targets = [
-            (d, ct.trip_must_have_soc_kwh(_EV_MIN_SOC, k, max_soc_kwh=_EV_CAPACITY))
+            (d - 1, ct.trip_must_have_soc_kwh(_EV_MIN_SOC, k, max_soc_kwh=_EV_CAPACITY))
             for _e, d, k in windows
         ]
-        self.assertEqual([d for d, _k in targets], [8, 16])
+        self.assertEqual([d for d, _k in targets], [7, 15])
         extra = {
             "trip_energy_kwh_by_period": driven,
             "later_departure_targets": targets[1:],
@@ -250,10 +250,10 @@ class TestABiggerTripCostsMoreCharge(unittest.TestCase):
         self.assertEqual((off.status, on.status), ("optimal", "optimal"))
         self.assertAlmostEqual(_ev_soc(off)[-1], 27.6, places=3)  # flat, as today
         soc, charge = _ev_soc(on), _ev_charge(on)
-        self.assertGreaterEqual(soc[8], 27.6 - 1e-6)
-        self.assertAlmostEqual(soc[10], soc[8] - 21.6, places=5)
-        self.assertGreaterEqual(soc[16], _EV_MIN_SOC + 7.2 - 1e-6)
-        self.assertAlmostEqual(soc[17], soc[16] - 7.2, places=5)
+        self.assertGreaterEqual(soc[7], 27.6 - 1e-6)
+        self.assertAlmostEqual(soc[10], soc[7] - 21.6, places=5)
+        self.assertGreaterEqual(soc[15], _EV_MIN_SOC + 7.2 - 1e-6)
+        self.assertAlmostEqual(soc[17], soc[15] - 7.2, places=5)
         self.assertAlmostEqual(float(sum(charge[t] for t in away)), 0.0, places=6)
         self.assertEqual(on.departure_target_shortfall_kwh, {})
         # The driving has no price and is not on the meter: what the house buys
@@ -300,6 +300,11 @@ class TestABiggerTripCostsMoreCharge(unittest.TestCase):
         self.assertIsNone(
             ct.resolve_trip_drive(now, _GRID_TIMES, known_home=True, **drive)
         )
+        # Leaving within the current period: still home in it.
+        soon = [TripEvent(_T0 + timedelta(minutes=30), _GRID_TIMES[2], "10 km")]
+        driven, away = ct.resolve_trip_drive(soon, _GRID_TIMES, **drive)
+        self.assertEqual(sorted(away), [1])
+        self.assertAlmostEqual(driven[1], 1.8, places=6)
         late = [
             TripEvent(
                 _HORIZON_END - timedelta(hours=2),
@@ -308,7 +313,7 @@ class TestABiggerTripCostsMoreCharge(unittest.TestCase):
             )
         ]
         driven, away = ct.resolve_trip_drive(late, _GRID_TIMES, **drive)
-        self.assertEqual(sorted(away), [_N - 1])
+        self.assertEqual(sorted(away), [_N - 2, _N - 1])
         self.assertAlmostEqual(sum(driven), 10.8, places=6)
 
 

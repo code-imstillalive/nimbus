@@ -8,6 +8,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **A car's trips empty its battery in the plan (experimental, off).** With a Trip calendar, the planned level stayed flat after departure and only the next trip was charged for, so the plan was short of the room a car has when it comes back. Switched on for a car with *Take trip energy out of the battery*, each trip's energy leaves the battery while the event runs, at no price and outside the house's use; the car counts as away for that time; and every trip in the plan gets its own charge target ([#2914](https://github.com/code-imstillalive/nimbus/issues/2914)). Design by noosso.
+
 ## [0.156.0] - 2026-12-29
 
 **Every card shows the home's own time, re-scored days last, and the Forecaster says which line is a forecast and which is the plan.**

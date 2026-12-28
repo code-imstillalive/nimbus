@@ -279,9 +279,10 @@ def resolve_trip_drive(
     periods the car is away for them (#2914). None when no trip does either.
 
     The driving is never priced and never on the house's meter; it only lowers
-    the level, spread evenly over the event. The car counts as home for the
-    whole of the period it leaves in (that is where its charge target sits),
-    so that period's share is driven in the next one.
+    the level, spread evenly over the event. The car counts as away for the
+    whole of the period it leaves in, so its charge target is due at the end of
+    the one before. Only in the current period, which the car is still here
+    for, does it count as home, and that period's share is driven in the next.
 
     A trip already under way has driven part of its distance, and the level
     read now shows it: only the time left of it is driven. With `known_home`
@@ -308,7 +309,9 @@ def resolve_trip_drive(
         if kwh <= 0.0:
             continue
         leaves = _period_index_at(grid_times, event.start)
-        first = 0 if leaves is None else leaves + 1
+        first = leaves or 0
+        if first == 0 and event.start > grid_times[0]:
+            first = 1
         if first >= n:
             continue
         away.update(t for t in range(first, n) if grid_times[t] < event.end)
