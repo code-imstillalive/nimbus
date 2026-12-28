@@ -233,12 +233,7 @@ body.live .note{display:none}body.nop2p .cp2p{display:none}
 .slcrowd{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .peeker{position:fixed;pointer-events:none;z-index:15}
 /* Topology: Nimbus's own diagram, in the Control Panel's type */
-.topow{overflow-x:auto}.topoin{position:relative}#topoSvg{width:100%;height:auto;display:block}#topoFx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-#topoSvg text{font-family:var(--mono)}#topoSvg .node-label{font-size:9.5px;font-weight:500;letter-spacing:.06em}
-#topoSvg .node-value-big{font:300 13.5px var(--disp)}#topoSvg .node-value-sub{font-size:8.2px}
-#topoSvg .wh-value{font:300 22px var(--disp)}#topoSvg .wh-label{font-size:8.8px;font-weight:500;letter-spacing:.14em}
-#topoSvg .stat-value{font:300 17px var(--disp)}#topoSvg .stat-label{font-size:8.8px;font-weight:500;letter-spacing:.12em}
-#topoSvg .glow{filter:url(#glow)}
+.topoin{position:relative}#topoFx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.hit.sq{border-radius:0}
 .pfoot{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;color:var(--dim);font-size:11px;margin-top:8px}
 .today .tile b{color:var(--c);text-shadow:0 0 14px color-mix(in srgb,var(--c) 30%,transparent)}
 </style>
@@ -1565,164 +1560,152 @@ function solarLab(){
 }
 
 /* =================== TOPOLOGY =================== */
-// Nimbus's own topology card draws its whole diagram for THIS install (everything it discovers from the Topology settings,
-// the Solver config and the load forecasts) -- nothing is dropped. The diagram is restyled in place in the Control Panel
-// palette and type, and brought to life like Power Flow: particle clouds round what is active, lights along live wires.
-// One screen, no scrolling, where it can be done (household, 27 Dec): a drawing gives up the height the page runs over by, down to `least`
-// of its natural size, where its text is still easy to read; past that the page scrolls. Phones always scroll.
-const pageOver = () => document.documentElement.scrollHeight - innerHeight;
-const fitDrawing = (box, least) => { if (innerWidth <= 1000 || !box) return; const w = box.offsetWidth, h = box.offsetHeight, over = pageOver(); if (over <= 0 || !h) return;
-  const k = (h - over - 2) / h; if (k >= least(w)) { box.style.width = Math.floor(w * k) + 'px'; box.style.margin = '0 auto'; } };
+// The home as a ship's schematic (household, 28 Dec 2026): one tall core of light is the switchboard; the inverters, batteries and cars are the
+// modules that stand out, and the links between them are fine threads with a gleam sliding along. Everything is found, nothing is placed by hand:
+// any number of inverters, strings, batteries, cars and circuits, whatever they are called. A link into or out of the core is straight; everything
+// that branches has the same bend. A phone gets a drawing of its own, with the core down the left side.
+const wireW = (kw) => kw > 0 ? 2.5 + 3.6 * Math.sqrt(kw) : 0;   // more power is a little wider, never fat
+function topologyHome(TC){
+  const m = FL._model(), site = m.site, attrs = A('sensor.nimbus_topology_config'), num = (id) => { const v = id ? FL._num(id) : NaN; return isNaN(v) ? null : v; }, kw = (id) => { const v = id ? FL._kw(id) : NaN; return isNaN(v) ? null : v; };
+  const gone = (id) => !S[id] || ['unavailable', 'unknown'].includes(S[id].state), volt = new Map((attrs.battery_towers || []).map(t => [t.battery_tower_soc_sensor, t.battery_tower_voltage_sensor]));
+  const inv = m.invs.map((v, k) => ({ n: v.name, solar: v.solar, batt: Math.abs(v.batt) > .02 ? v.batt : 0,
+    s: site.strings.filter(z => z.source === v.id || (m.invs.length === 1 && !site.sources.some(q => q.id === z.source))).map(z => ({ n: z.label, kw: Math.max(0, kw(z.entity) || 0), gone: gone(z.entity) })),
+    b: site.towers.filter(t => t.source === v.id || (m.invs.length === 1 && !site.sources.some(q => q.id === t.source))).map(t => ({ n: t.title.replace(/^.*·\s*/, ''), soc: num(t.soc), soh: num(t.soh), temp: num(t.temp), volt: num(volt.get(t.soc)) })) }));
+  // a home that named its battery level but no single battery still has one
+  if (inv.length && !inv.some(i => i.b.length) && num(site.socSensor) != null) { const at = inv.reduce((p, q) => Math.abs(q.batt) > Math.abs(p.batt) ? q : p, inv[0]); at.b.push({ n: 'Battery', soc: num(site.socSensor), soh: null, temp: null, volt: null }); }
+  const failed = new Set(A('sensor.nimbus_solver_battery_forecast').failed_load_entities || []), loads = [];
+  for (const l of TC._discoverLoads()) { const g = gone(l.live), one = { n: l.name, kw: g ? 0 : Math.max(0, kw(l.live) || 0), gone: g, fc: kw(l.forecast), late: failed.has(l.forecast), subs: [] }; if (l.sub && loads.length) loads[loads.length - 1].subs.push(one); else loads.push(one); }
+  for (const c of TC._discoverControllableLoads(attrs)) { const cmd = c.commanded_state && !gone(c.commanded_state) ? S[c.commanded_state].state : null, p = c.power_sensor ? kw(c.power_sensor) : null, d = num(c.delivered_today), t = num(c.target_today);
+    loads.push({ n: c.name, run: true, on: cmd === 'on', cmd, kw: p != null ? Math.max(0, p) : 0, known: p != null, gone: cmd == null, today: d == null ? '' : t == null ? f(d, 1) + ' kWh today' : f(d, 1) + ' of ' + f(t, 1) + ' kWh today', subs: [] }); }
+  const sb = site.switchboard, today = [['solar', sb.switchboard_solar_energy_daily_sensor, LC.sun], ['house', sb.switchboard_house_load_energy_daily_sensor, LC.ink], ['bought', sb.switchboard_import_energy_daily_sensor, LC.hot], ['sold', sb.switchboard_export_energy_daily_sensor, LC.ok], ['battery in', sb.switchboard_battery_charge_daily_sensor, LC.pri], ['battery out', sb.switchboard_battery_discharge_daily_sensor, LC.pri]].map(([n, id, c]) => [n, num(id), c]).filter(q => q[1] != null);
+  const p0 = m.p0, price = (k) => p0 && !isNaN(parseFloat(p0[k])) ? (parseFloat(p0[k]) * 100).toFixed(1) + CENT : null;
+  return { inv, loads, today, evs: m.evs.map(e => ({ n: e.name, kw: Math.abs(e.charge) > .05 ? e.charge : 0, soc: isNaN(e.socPct) ? null : e.socPct })), grid: site.gridSensor && !gone(site.gridSensor) ? (Math.abs(m.grid) > .02 ? m.grid : 0) : null, house: m.house, plan: p0 ? parseFloat(p0.load_kw) : NaN, buy: price('import_price'), sell: price('export_price') };
+}
+function topologyPlan(h, cw, room, k_){
+  const phone = cw < 820, R = [], hits = [], V = [0, 1], O = [1, 0], out = (i) => i.solar + Math.max(0, i.batt), sum = (a) => a.reduce((t, z) => t + z.h, 0);
+  const ln = (a, b, y) => [[a, y], [a + (b - a) / 3, y], [a + (b - a) * 2 / 3, y], [b, y]], sw = (a, b, ya, yb) => [[a, ya], [a + (b - a) * .55, ya], [b - (b - a) * .55, yb], [b, yb]], dn = (X, b, ya, yb) => [[X, ya], [X, yb], [X, yb], [b, yb]];
+  const link = (p, o0, o1, kw, c0, c1) => R.push({ p, o0, o1, kw, w: wireW(kw), c0, c1 }), rev = (p) => [...p].reverse();
+  const L = { phone, R, hits, inv: [], bat: [], str: [], load: [], ev: [], ports: [], ins: [], h };
+  const flow = (l) => l.run && l.on && !l.known ? .4 : l.kw, chgc = (i) => h.grid > .05 && i.solar < .05 ? LC.hot : LC.sun;
+  if (phone) {
+    const W = L.W = Math.max(350, Math.min(520, cw)), SX = L.SX = 32; L.hw = 13; L.CT = 92; let y = 128; const IX = L.IX = 136, SG = 38, BG = 44;
+    for (const i of h.inv) { const n = i.s.length, sh = n * SG, up = Math.max(50, sh / 2 + 6), Y = y + up, net = Math.max(0, out(i) - Math.max(0, -i.batt)), sx = W - 112;
+      i.s.forEach((z, k) => { const sy = Y + (k - (n - 1) / 2) * SG; link(sw(sx, IX + 46, sy, Y + (k - (n - 1) / 2) * 9), V, V, z.kw, LC.sun, LC.sun); L.str.push([z, sx, sy]); });
+      const short = i.batt < 0 && i.solar < -i.batt; link(short ? ln(SX + 26, IX - 44, Y) : ln(IX - 44, SX + 26, Y), V, V, short ? -i.batt - i.solar : net, short ? LC.pri2 : i.batt > i.solar ? LC.pri : LC.sun, short ? chgc(i) : LC.pri2); L.ins.push([Y, short ? 0 : net, 1]);
+      i.b.forEach((b, k) => { const by = Y + 64 + k * BG, e = Math.abs(i.batt) / i.b.length, P = dn(IX - 24, IX - 6, Y + 34, by); link(i.batt > 0 ? rev(P) : P, i.batt > 0 ? V : O, i.batt > 0 ? O : V, e, i.batt > 0 ? LC.pri : chgc(i), LC.pri); L.bat.push([b, IX + 2, by, 88, -Math.sign(i.batt)]); });
+      L.inv.push([i, Y, out(i)]); y = Y + Math.max(sh / 2 + 12, i.b.length ? 64 + i.b.length * BG - 12 : 46) + 14; }
+    y += 10; for (const l of h.loads) { const Y = y + 16, k = flow(l); link(ln(SX + 34, 92, Y), V, V, k, LC.pri2, l.run ? LC.ok : LC.vio); L.ports.push([Y, k, l.run ? LC.ok : LC.vio]); L.load.push([l, 92, Y, 110, W - 10]);
+      l.subs.forEach((u, q) => { const sy = Y + 30 + q * 28; link(dn(102, 122, Y + 7, sy), O, V, u.kw, LC.vio, LC.vio); L.load.push([u, 122, sy, 140, W - 10, true]); }); y = Y + 18 + l.subs.length * 28; }
+    for (const e of h.evs) { const Y = y + 26, P = ln(SX + 34, 92, Y); link(e.kw < 0 ? rev(P) : P, V, V, Math.abs(e.kw), LC.pri2, LC.pri2); L.ports.push([Y, Math.abs(e.kw), LC.pri2]); L.ev.push([e, 92, Y, 114, 84]); y = Y + 26; }
+    L.CB = y + 14; L.H = L.CB + 16;
+  } else {
+    const W = L.W = Math.max(1240, Math.min(1480, cw)) * (k_ || 1), SX = L.SX = Math.round(W * .515), IX = L.IX = Math.round(W * .258), BX = IX + 84, EX = L.EX = Math.round(W * .701), UX = EX + Math.round(W * .145); L.hw = 21; L.CT = 92; const T0 = 146, foot = 118;
+    const want = Math.max(620, room / (cw / W)), has = want - T0 - foot; let UG = 25, BG = 46, SG = 42, need = 0, A_, B_;
+    // a tall side closes up: first the circuits that are idle, then the rest
+    for (let q = 1; q >= 0; q -= .1) { UG = 20 + 5 * q; B_ = h.loads.map(l => ({ l, h: l.subs.length ? l.subs.length * UG + 34 + 2 * q : flow(l) > .004 || l.gone ? 27 + 5 * q : 17 + 15 * q })).concat(h.evs.map(e => ({ e, h: 48 }))); if (sum(B_) + B_.length * 3 <= has) break; }
+    for (let q = 1; q >= 0; q -= .25) { SG = 36 + 6 * q; BG = 43 + 3 * q; A_ = h.inv.map(i => { const sh = Math.max(2, i.s.length) * SG; const up = Math.max(sh / 2, 58); return { i, up, h: up + Math.max(sh / 2, i.b.length ? 42 + i.b.length * BG : 34) }; }); if (sum(A_) + A_.length * 18 <= has) break; }
+    need = T0 + foot + Math.max(sum(A_) + A_.length * 18, sum(B_) + B_.length * 3);
+    L.H = Math.max(want, need); L.CB = L.H - foot; const area = L.CB - 12 - T0, ga = (area - sum(A_)) / Math.max(1, A_.length), gb = Math.min(46, (area - sum(B_)) / Math.max(1, B_.length));
+    let y = T0 + ga / 2; for (const { i, up, h: hh } of A_) { const Y = y + up, n = i.s.length, net = Math.max(0, out(i) - Math.max(0, -i.batt)), short = i.batt < 0 && i.solar < -i.batt;
+      i.s.forEach((z, k) => { const sy = Y + (k - (n - 1) / 2) * SG; link(sw(150, IX - 44, sy, Y + (k - (n - 1) / 2) * 9), V, V, z.kw, LC.sun, LC.sun); L.str.push([z, 150, sy]); });
+      link(short ? ln(SX - 34, IX + 44, Y) : ln(IX + 44, SX - 34, Y), V, V, short ? -i.batt - i.solar : net, short ? LC.pri2 : i.batt > i.solar ? LC.pri : LC.sun, short ? chgc(i) : LC.pri2); L.ins.push([Y, short ? 0 : net, -1]);
+      i.b.forEach((b, k) => { const by = Y + 66 + k * BG, e = Math.abs(i.batt) / i.b.length, P = sw(IX + 44, BX - 9, Y + 12, by); link(i.batt > 0 ? rev(P) : P, V, V, e, i.batt > 0 ? LC.pri : chgc(i), LC.pri); L.bat.push([b, BX, by, 104, -Math.sign(i.batt)]); });
+      L.inv.push([i, Y, out(i)]); y += hh + ga; }
+    y = T0 + (area - sum(B_) - gb * (B_.length - 1)) / 2; for (const z of B_) { if (z.l) { const l = z.l, Y = y + (l.subs.length ? 27 : z.h / 2), k = flow(l), c = l.run ? LC.ok : LC.vio; link(ln(SX + 42, EX, Y), V, V, k, LC.pri2, c); L.ports.push([Y, k, c]); L.load.push([l, EX, Y, EX + 24, W - 40]);
+        l.subs.forEach((u, q) => { const sy = Y + 18 + q * UG; link(sw(EX + 13, UX, Y, sy), V, V, u.kw, LC.vio, LC.vio); L.load.push([u, UX, sy, UX + 20, W - 40, true]); }); }
+      else { const e = z.e, Y = y + z.h / 2, P = ln(SX + 42, EX, Y); link(e.kw < 0 ? rev(P) : P, V, V, Math.abs(e.kw), LC.pri2, LC.pri2); L.ports.push([Y, Math.abs(e.kw), LC.pri2]); L.ev.push([e, EX, Y, EX + 26, 92]); }
+      y += z.h + gb; }
+  }
+  if (h.grid != null) { const P = [[L.SX, L.CT - 4], [L.SX, 60], [L.SX, 30], [L.SX, -6]], c = h.grid < 0 ? LC.ok : LC.hot; link(h.grid < 0 ? P : rev(P), O, O, Math.abs(h.grid), c, c); }
+  return L;
+}
 function topology(){
   const root = $('topology'); dropStages('topology');
   root.innerHTML = '<article class="p c12"><div class="ph"><h2><span>01</span>Topology</h2><i>everything Nimbus found on this install, live</i></div><div class="pb">' +
-    '<p class="sbody" id="topoEmpty" hidden></p><div class="topow"><div class="topoin" id="topoIn"><canvas id="topoFx"></canvas></div></div>' +
-    '<div class="leg" style="margin-top:10px"><span><em style="background:' + LC.ok + '"></em>live</span><span><em style="background:' + LC.sun + '"></em>forecast failing</span><span><em style="background:' + LC.hot + '"></em>not answering</span>' +
-    '<span><em style="background:' + LC.sun + ';box-shadow:0 0 6px ' + LC.sun + '"></em>power flowing</span><span>grey: idle</span></div></div></article>';
-  if (!customElements.get('nimbus-topology-card')) { $('topoEmpty').hidden = false; $('topoEmpty').textContent = 'The topology card did not load.'; return; }
-  const TC = document.createElement('nimbus-topology-card');
-  try { TC.setConfig({}); TC.hass = hass; } catch (e) { $('topoEmpty').hidden = false; $('topoEmpty').textContent = 'The topology card could not draw: ' + e.message; return; }
-  const empty = TC.shadowRoot.getElementById('empty-state');
-  if (empty && empty.classList.contains('show')) { $('topoEmpty').hidden = false; $('topoEmpty').textContent = empty.textContent.replace(/\s+/g, ' ').trim(); }
-  const svg = TC.shadowRoot.getElementById('svg').cloneNode(true); svg.id = 'topoSvg'; $('topoIn').insertBefore(svg, $('topoFx'));
-  // totals that would touch the next one (a short window, big numbers) are set smaller, never cut
-  document.fonts.ready.then(() => { const row = [...svg.querySelectorAll('.stat-value')].map(e => ({ e, b: e.getBBox() })).filter(q => q.b.width).sort((p, q) => p.b.x - q.b.x);
-    row.forEach((q, i) => { const n = row.slice(i + 1).find(z => Math.abs(z.b.y - q.b.y) < 4); const room = n ? n.b.x - q.b.x - 10 : Infinity; if (q.b.width > room) q.e.style.fontSize = (17 * room / q.b.width).toFixed(1) + 'px'; }); });
-  // the card's own colours, in the Control Panel's language
-  const MAP = { '#d8d8d8': LC.ink2, '#3ac6e8': LC.ok, '#e0524a': LC.hot, '#f0a839': LC.sun, '#c9d94a': LC.pri2, '#4ac9e0': LC.pri, '#e05a5a': LC.hot, '#c874d1': LC.vio, '#6a2486': '#4b4fb8',
-    '#454549': LC.line2, '#f2f2f2': LC.ink, '#8a8a8a': LC.dim, '#ffd23f': LC.sun, '#3ecf5c': LC.ok, '#e0a83a': LC.sun, '#161619': '#050c0e', '#0c0c0e': LC.line, '#101013': '#03080a' };
-  const re = new RegExp(Object.keys(MAP).join('|'), 'gi'), sw = (v) => v && v.replace(re, (m) => MAP[m.toLowerCase()] || m);
-  svg.querySelectorAll('*').forEach(el => { for (const at of ['fill', 'stroke', 'style', 'stop-color']) { const v = el.getAttribute(at); if (v) el.setAttribute(at, sw(v)); } });
-  // square corners everywhere, like the panels (household, 30 Nov)
-  svg.querySelectorAll('rect').forEach(r_ => { r_.setAttribute('rx', 0); r_.setAttribute('ry', 0); });
-  // the health dots become small squares too
-  svg.querySelectorAll('circle[r="4"]').forEach(c => { const q = document.createElementNS('http://www.w3.org/2000/svg', 'rect'), cx_ = +c.getAttribute('cx'), cy_ = +c.getAttribute('cy'); q.setAttribute('x', cx_ - 3.2); q.setAttribute('y', cy_ - 3.2); q.setAttribute('width', 6.4); q.setAttribute('height', 6.4); q.setAttribute('fill', c.getAttribute('fill')); c.replaceWith(q); });
-  // boxes grow with their text (household, 30 Nov): about 10% bigger, and wider still wherever a name or a figure needs it -- nothing overlaps, nothing sticks out
-  { const FX = 1.1, PAD = 7, bb = (el) => { try { return el.getBBox(); } catch (e) { return { x: 0, y: 0, width: 0, height: 0 }; } };
-    const boxes = [...svg.querySelectorAll('g')].map(g => { const r_ = g.querySelector(':scope > rect'), ts = [...g.querySelectorAll(':scope > text')]; if (!r_ || !ts.length) return null;
-      const x0 = +r_.getAttribute('x'), y0 = +r_.getAttribute('y'), w = +r_.getAttribute('width'), h = +r_.getAttribute('height');
-      // only boxes that hold their own words (the inverter bars and the switchboard carry their names outside: left as they are)
-      if (!ts.every(t_ => { const b = bb(t_); if (!b.width) return true; const cx = b.x + b.width / 2, cy = b.y + b.height / 2; return cx > x0 && cx < x0 + w && cy > y0 && cy < y0 + h; })) return null;
-      const kind = g.dataset.kind || (h <= 24 ? 'tile' : 'box');   // the card says what it is; the names are the owner's
-      return { g, r: r_, x0, y0, w, h, kind }; }).filter(Boolean);
-    const lines = [...svg.querySelectorAll('line')], done = new Set();
-    const onEdge = (bx, lx, ly) => lx >= bx.x0 - 1.5 && lx <= bx.x0 + bx.w + 1.5 && ly >= bx.y0 - 1.5 && ly <= bx.y0 + bx.h + 1.5 && (Math.abs(lx - bx.x0) < 1.5 || Math.abs(lx - bx.x0 - bx.w) < 1.5 || Math.abs(ly - bx.y0) < 1.5 || Math.abs(ly - bx.y0 - bx.h) < 1.5);
-    // 1. every box about 10% bigger (a touch taller for the stacked ones), grown away from where its wire lands
-    for (const bx of boxes) { const FY = bx.kind === 'tile' ? 1.1 : 1.18, cy = bx.y0 + bx.h / 2;
-      const ax = bx.kind === 'tile' ? bx.x0 : bx.kind === 'string' ? bx.x0 + bx.w : bx.x0 + bx.w / 2, ay = bx.kind === 'grid' ? bx.y0 + bx.h : cy;
-      const T = (px, py) => [ax + (px - ax) * FX, ay + (py - ay) * FY];
-      for (const el of [...bx.g.children]) {
-        if (el.tagName === 'rect') { const [nx, ny] = T(+el.getAttribute('x'), +el.getAttribute('y')); el.setAttribute('x', nx); el.setAttribute('y', ny); el.setAttribute('width', +el.getAttribute('width') * FX); el.setAttribute('height', +el.getAttribute('height') * FY); }
-        else if (el.tagName === 'text') { const [nx, ny] = T(+el.getAttribute('x'), +el.getAttribute('y')); el.setAttribute('x', nx); el.setAttribute('y', ny); }
-        else { const b = bb(el), c = [b.x + b.width / 2, b.y + b.height / 2], [nx, ny] = T(c[0], c[1]); el.setAttribute('transform', ((el.getAttribute('transform') || '') + ' translate(' + (nx - c[0]) + ',' + (ny - c[1]) + ')').trim()); } }
-      for (const l of lines) { if (bx.g.contains(l)) continue; for (const e of ['1', '2']) { const lx = +l.getAttribute('x' + e), ly = +l.getAttribute('y' + e);
-        if (!done.has(l) && onEdge(bx, lx, ly)) { const [nx, ny] = T(lx, ly); l.setAttribute('x' + e, nx); l.setAttribute('y' + e, ny); l.dataset['f' + e] = 1; } } }
-      bx.x0 = +bx.r.getAttribute('x'); bx.y0 = +bx.r.getAttribute('y'); bx.w = +bx.r.getAttribute('width'); bx.h = +bx.r.getAttribute('height'); }
-    // 2. wider again where the words still do not fit: one width per kind, so each column stays even
-    const need = {}, gaps = {};
-    for (const bx of boxes) { const ts = [...bx.g.querySelectorAll(':scope > text')].map(t_ => ({ t: t_, b: bb(t_), a: t_.getAttribute('text-anchor') || 'start' })).filter(o => o.b.width);
-      if (bx.kind === 'tile') { ts.sort((p_, q_) => p_.b.x - q_.b.x); const gs = gaps[ts.length] || (gaps[ts.length] = []);
-        ts.forEach((o, i) => { gs[i] = Math.max(gs[i] || 0, i ? ts[i - 1].b.x + ts[i - 1].b.width + 10 - o.b.x : 0); });
-        const last = ts[ts.length - 1]; if (last) gs[ts.length] = Math.max(gs[ts.length] || 0, last.b.x + last.b.width + 5 - (bx.x0 + bx.w)); continue; }
-      let ex = 0; for (const o of ts) ex = Math.max(ex, o.a === 'middle' ? o.b.width + 2 * PAD - bx.w : (o.b.x + o.b.width + PAD - (bx.x0 + bx.w)) * (bx.kind === 'string' ? 1 : 2));
-      need[bx.kind] = Math.max(need[bx.kind] || 0, ex); }
-    for (const bx of boxes) {
-      if (bx.kind === 'tile') { const ts = [...bx.g.querySelectorAll(':scope > text')].filter(t_ => bb(t_).width).sort((p_, q_) => bb(p_).x - bb(q_).x), gs = gaps[ts.length] || []; let s_ = 0;
-        ts.forEach((t_, i) => { s_ += Math.max(0, gs[i] || 0); if (s_) t_.setAttribute('x', +t_.getAttribute('x') + s_); }); s_ += Math.max(0, gs[ts.length] || 0);
-        if (s_) bx.g.querySelectorAll(':scope > rect').forEach(r_ => { if (Math.abs(+r_.getAttribute('width') - bx.w) < .5) r_.setAttribute('width', bx.w + s_); }); continue; }
-      const ex = need[bx.kind] || 0; if (ex <= 0) continue;
-      const L = bx.kind === 'string' ? -ex : -ex / 2;   // strings grow to the left (their wire lands on the right), the rest grow both ways
-      const inner = [...bx.g.querySelectorAll(':scope > rect')].filter(r_ => r_ !== bx.r && Math.abs(+r_.getAttribute('width') - bx.w) > .5 && +r_.getAttribute('width') > 12), bw0 = Math.max(1, ...inner.map(r_ => +r_.getAttribute('width')));
-      for (const el of [...bx.g.children]) {
-        if (el.tagName === 'rect') { const w_ = +el.getAttribute('width'); if (Math.abs(w_ - bx.w) < .5) { el.setAttribute('x', bx.x0 + L); el.setAttribute('width', bx.w + ex); } else if (inner.includes(el)) { el.setAttribute('x', +el.getAttribute('x') + L); el.setAttribute('width', w_ * (bw0 + ex) / bw0); } else el.setAttribute('x', +el.getAttribute('x') + L); }
-        else if (el.tagName === 'text') { const a_ = el.getAttribute('text-anchor') || 'start'; el.setAttribute('x', +el.getAttribute('x') + (a_ === 'middle' ? L + ex / 2 : L)); }
-        else el.setAttribute('transform', ((el.getAttribute('transform') || '') + ' translate(' + L + ',0)').trim()); }
-      for (const l of lines) { if (bx.g.contains(l)) continue; for (const e of ['1', '2']) { const lx = +l.getAttribute('x' + e), ly = +l.getAttribute('y' + e); if (ly < bx.y0 - 1.5 || ly > bx.y0 + bx.h + 1.5) continue;
-        if (Math.abs(lx - bx.x0) < 1.5) l.setAttribute('x' + e, lx + L); else if (Math.abs(lx - bx.x0 - bx.w) < 1.5) l.setAttribute('x' + e, lx + L + ex); } } }
-    // the diagram widens to hold its longest names
-    const vb = (svg.getAttribute('viewBox') || '').split(/\s+/).map(Number), right = Math.max(0, ...boxes.map(bx => +bx.r.getAttribute('x') + +bx.r.getAttribute('width')));
-    if (vb.length === 4 && right + 16 > vb[2]) svg.setAttribute('viewBox', vb[0] + ' ' + vb[1] + ' ' + (right + 16) + ' ' + vb[3]);
-    // the day's totals across the top keep clear of each other
-    const sv = [...svg.querySelectorAll('text.stat-value')].sort((p_, q_) => +p_.getAttribute('x') - +q_.getAttribute('x'));
-    const lbl = (t_) => [...t_.parentNode.querySelectorAll(':scope > text.stat-label')].find(q_ => Math.abs(+q_.getAttribute('x') - +t_.getAttribute('x')) < 1);
-    for (let i = 1; i < sv.length; i++) { const prev = sv[i - 1];
-      const pr = Math.max(...[prev, lbl(prev)].filter(Boolean).map(t_ => { const b = bb(t_); return b.x + b.width; })), cx0 = +sv[i].getAttribute('x'), sh = pr + 24 - cx0; if (sh <= 0) continue;
-      for (const el of [...sv[i].parentNode.children]) { const b = bb(el); if (b.x < cx0 - 40) continue; if (el.tagName === 'text') el.setAttribute('x', +el.getAttribute('x') + sh); else el.setAttribute('transform', ((el.getAttribute('transform') || '') + ' translate(' + sh + ',0)').trim()); } } }
-  // the grid a touch higher and the rest of the diagram a touch lower, so the grid's link to the switchboard has room for its flow (household, 30 Nov)
-  { const sg = [...svg.children].find(c => c.tagName === 'g' && /translate\(0,/.test(c.getAttribute('transform') || ''));
-    const grid = sg && sg.querySelector('g[data-kind="grid"]');
-    if (sg && grid) { const DOWN = 34, UP = 8, m = (sg.getAttribute('transform') || '').match(/translate\(0,\s*([-\d.]+)\)/), ty = m ? +m[1] : 0, gr = grid.querySelector(':scope > rect');
-      const gx0 = +gr.getAttribute('x'), gy0 = +gr.getAttribute('y'), gw = +gr.getAttribute('width'), gh = +gr.getAttribute('height');
-      sg.setAttribute('transform', 'translate(0, ' + (ty + DOWN) + ')'); grid.setAttribute('transform', ((grid.getAttribute('transform') || '') + ' translate(0,' + (-(DOWN + UP)) + ')').trim());
-      sg.querySelectorAll('line').forEach(l => { for (const e of ['1', '2']) { const lx = +l.getAttribute('x' + e), ly = +l.getAttribute('y' + e); if (lx >= gx0 - 2 && lx <= gx0 + gw + 2 && ly >= gy0 - 4 && ly <= gy0 + gh + 4) l.setAttribute('y' + e, ly - (DOWN + UP)); } });
-      const vb = (svg.getAttribute('viewBox') || '').split(/\s+/).map(Number); if (vb.length === 4) svg.setAttribute('viewBox', vb[0] + ' ' + vb[1] + ' ' + vb[2] + ' ' + (vb[3] + DOWN));
-      svg.querySelectorAll(':scope > text').forEach(t_ => t_.setAttribute('y', +t_.getAttribute('y') + DOWN));
-      // the Grid box never rises past the top of the diagram: if it would, everything under the header steps down to make room
-      { const sr = svg.getBoundingClientRect(), v2 = svg.getAttribute('viewBox').split(/\s+/).map(Number), u = sr.height ? v2[3] / sr.height : 0, top = (gr.getBoundingClientRect().top - sr.top) * u, need = 10 - top;
-        if (u && need > 0) { const m2 = sg.getAttribute('transform').match(/translate\(0,\s*([-\d.]+)\)/); sg.setAttribute('transform', 'translate(0, ' + (+m2[1] + need) + ')'); svg.setAttribute('viewBox', v2[0] + ' ' + v2[1] + ' ' + v2[2] + ' ' + (v2[3] + need));
-          svg.querySelectorAll(':scope > text').forEach(t_ => t_.setAttribute('y', +t_.getAttribute('y') + need)); } } } }   // the "Powered by Nimbus" footer follows
-  // the solar strings sit further left of their inverters, so a lit string shows its flow too (household, 30 Nov)
-  { const DX = 60, strs = [...svg.querySelectorAll('g[data-kind="string"]')];
-    const edges = strs.map(g => { const r_ = g.querySelector(':scope > rect'); return { x: +r_.getAttribute('x') + +r_.getAttribute('width'), y0: +r_.getAttribute('y'), y1: +r_.getAttribute('y') + +r_.getAttribute('height') }; });
-    strs.forEach(g => g.setAttribute('transform', ((g.getAttribute('transform') || '') + ' translate(' + (-DX) + ',0)').trim()));
-    svg.querySelectorAll('line').forEach(l => { if (strs.some(g => g.contains(l))) return; for (const e of ['1', '2']) { const lx = +l.getAttribute('x' + e), ly = +l.getAttribute('y' + e); if (edges.some(d => Math.abs(lx - d.x) < 1.5 && ly >= d.y0 - 1 && ly <= d.y1 + 1)) l.setAttribute('x' + e, lx - DX); } }); }
-  // the switchboard's name, larger, under its bus bar
-  { const t_ = [...svg.querySelectorAll('text')].find(e => /^switchboard$/i.test((e.textContent || '').trim())), bus = t_ && t_.parentNode.querySelector(':scope > rect');
-    if (bus) { t_.setAttribute('y', +bus.getAttribute('y') + +bus.getAttribute('height') + 20); t_.style.fontSize = '15px'; t_.style.letterSpacing = '.04em';
-      const v3 = svg.getAttribute('viewBox').split(/\s+/).map(Number); svg.setAttribute('viewBox', v3[0] + ' ' + v3[1] + ' ' + v3[2] + ' ' + (v3[3] + 26)); svg.querySelectorAll(':scope > text').forEach(f_ => f_.setAttribute('y', +f_.getAttribute('y') + 26)); } }   // room for it at the bottom
-  // battery towers spread a little apart, left to right, so the flow between them shows (household, 30 Nov); their wires follow
-  { const towers = [...svg.querySelectorAll('g[data-kind="tower"]')];
-    const rows = new Map(); towers.forEach(g => { const r_ = g.querySelector(':scope > rect'), y = Math.round(+r_.getAttribute('y')); if (!rows.has(y)) rows.set(y, []); rows.get(y).push({ g, x: +r_.getAttribute('x'), w: +r_.getAttribute('width'), h: +r_.getAttribute('height'), y: +r_.getAttribute('y') }); });
-    const lines = [...svg.querySelectorAll('line')], D = 40;
-    for (const row of rows.values()) { if (row.length < 2) continue; row.sort((a_, b_) => a_.x - b_.x); const mid = (row.length - 1) / 2;
-      // each wire end moves once, with the tower it touched in the card's own layout (judged on the original positions)
-      const moves = []; row.forEach((tw, k) => { const dx = 34 + k * 2 * D;   /* the whole row moves right, clear of the inverter, and spreads: proper room for the flow */
-        const old = tw.g.getAttribute('transform') || ''; tw.g.setAttribute('transform', old + ' translate(' + dx + ',0)');
-        for (const l of lines) for (const e of ['1', '2']) { const lx = +l.getAttribute('x' + e), ly = +l.getAttribute('y' + e); if (lx >= tw.x - 2 && lx <= tw.x + tw.w + 2 && ly >= tw.y - 4 && ly <= tw.y + tw.h + 4 && !moves.some(m => m[0] === l && m[1] === e)) moves.push([l, e, lx + dx]); } });
-      for (const [l, e, nx_] of moves) l.setAttribute('x' + e, nx_); } }
-  // the battery chain stays square (household, 30 Nov): one straight drop from the inverter, then straight runs tower to tower, whatever moved above
-  { const tx = (g) => [...(g.getAttribute('transform') || '').matchAll(/translate\(\s*([-\d.]+)/g)].reduce((s_, m_) => s_ + +m_[1], 0);
-    const towers = [...svg.querySelectorAll('g[data-kind="tower"]')]
-      .map(g => { const r_ = g.querySelector(':scope > rect'), x0 = +r_.getAttribute('x') + tx(g), y0 = +r_.getAttribute('y'), h = +r_.getAttribute('height'); return { g, l: x0, r: x0 + +r_.getAttribute('width'), y0, cy: y0 + h / 2 }; });
-    const rows = new Map(); towers.forEach(tw => { const k = Math.round(tw.cy); if (!rows.has(k)) rows.set(k, []); rows.get(k).push(tw); });
-    const all = [...svg.querySelectorAll('line')].filter(l => !towers.some(tw => tw.g.contains(l)));
-    for (const row of rows.values()) { row.sort((p_, q_) => p_.l - q_.l); const cy = row[0].cy, lastR = row[row.length - 1].r, P = (l) => [+l.getAttribute('x1'), +l.getAttribute('y1'), +l.getAttribute('x2'), +l.getAttribute('y2')];
-      const drop = all.find(l => { const [x1, y1, x2, y2] = P(l); return (Math.abs(y1 - cy) < 2 && y2 < row[0].y0 - 4) || (Math.abs(y2 - cy) < 2 && y1 < row[0].y0 - 4); }); if (!drop) continue;
-      const [d1, e1, d2, e2] = P(drop), invX = e1 < e2 ? d1 : d2;
-      if (Math.abs(e1 - cy) < 2) drop.setAttribute('x1', invX); else drop.setAttribute('x2', invX);
-      const hz = all.filter(l => { const [x1, y1, x2, y2] = P(l); return l !== drop && Math.abs(y1 - cy) < 2 && Math.abs(y2 - cy) < 2 && Math.min(x1, x2) >= invX - 2 && Math.max(x1, x2) <= lastR + 2; }).sort((p_, q_) => Math.min(P(p_)[0], P(p_)[2]) - Math.min(P(q_)[0], P(q_)[2]));
-      if (hz.length !== row.length) continue;
-      hz.forEach((l, i) => { const from = i ? row[i - 1].r : invX, to = row[i].l, rev = +l.getAttribute('x1') > +l.getAttribute('x2');
-        l.setAttribute('x1', rev ? to : from); l.setAttribute('x2', rev ? from : to); l.setAttribute('y1', cy); l.setAttribute('y2', cy); }); } }
-  // live wires become Power Flow's web: fine straight threads that cross, a bright streak sliding along them; idle wires stay still lines
-  const wires = [];
-  svg.querySelectorAll('line.flow-line').forEach(l => { l.classList.remove('flow-line'); l.setAttribute('stroke-opacity', '0'); const col = l.getAttribute('stroke') || LC.sun; wires.push({ el: l, col }); });
-  svg.querySelectorAll('line').forEach(l => { const pg = l.parentNode && l.parentNode.querySelector(':scope > polygon'); if (pg) pg.remove(); });   // no arrows (household)
-  // the empty strip under the drawing goes, then it is made to fit the window; labels stay at 7 px or more
-  if (innerWidth > 1000) { svg.style.minWidth = '0'; const vb = svg.viewBox.baseVal, b = svg.getBBox(); if (b.height > 100 && b.y + b.height + 8 < vb.height) svg.setAttribute('viewBox', '0 0 ' + vb.width + ' ' + Math.ceil(b.y + b.height + 8));
-    fitDrawing($('topoIn'), (w) => 7 / 9.5 * vb.width / w); }
-  const fx = $('topoFx'), x = fx.getContext('2d'), inner = $('topoIn');
-  let sd = 29; const rnd = () => { sd = (sd * 16807) % 2147483647; return (sd - 1) / 2147483646; };
-  // exactly Power Flow's web: same thread count, spread, crossing threads, weights, glow and small travelling lights
-  const KW = 4;   // the card's wires carry no kW figure, so each live wire is drawn as a mid-size Power Flow link
-  wires.forEach(w_ => { const k = Math.max(3, Math.min(9, Math.round(2 + Math.sqrt(KW) * 2))); w_.th = Array.from({ length: k }, () => ({ oa: (rnd() - .5) * 2, ob: (rnd() - .5) * 2 }));
-    w_.cross = []; for (let j = 0; j < Math.round(k * .8); j++) { const a = Math.floor(rnd() * k), b = Math.floor(rnd() * k); if (a === b) continue; const t1 = .2 + rnd() * .6; w_.cross.push({ i: a, j: b, t1, t2: Math.max(.1, Math.min(.9, t1 + (rnd() - .5) * .25)) }); } });
-  const toPx = (el, px, py) => { const m = el.getCTM(), s_ = svg.getBoundingClientRect(), i_ = inner.getBoundingClientRect(); return [m.a * px + m.c * py + m.e + (s_.left - i_.left), m.b * px + m.d * py + m.f + (s_.top - i_.top)]; };
-  let W = 0, H = 0; const r = Math.min(devicePixelRatio || 1, 2);
-  // as wide as the drawing itself: on a phone it is wider than the page and scrolls sideways
-  const fit = () => { const w = Math.max(inner.clientWidth, Math.round(svg.getBoundingClientRect().width)), h = inner.clientHeight; if (w !== W || h !== H) { W = w; H = h; fx.style.width = w + 'px'; fx.width = w * r; fx.height = h * r; x.setTransform(r, 0, 0, r, 0, 0); } };
-  const dot = (X, Y, rad, col, a) => { const g = x.createRadialGradient(X, Y, 0, X, Y, rad); g.addColorStop(0, rgba(col, a)); g.addColorStop(.4, rgba(col, a * .45)); g.addColorStop(1, rgba(col, 0)); x.fillStyle = g; x.beginPath(); x.arc(X, Y, rad, 0, 6.2832); x.fill(); };
-  STAGES.topology.push({ frame(t){ fit(); x.clearRect(0, 0, W, H);
+    '<p class="sbody" id="topoEmpty" hidden></p><div class="topoin" id="topoIn" role="img" aria-label="Energy through the home: solar strings, inverters and batteries into the switchboard, and out to the circuits, the cars and the grid"><canvas id="topoFx"></canvas><div class="ov" id="topoOv"></div><div class="ltip" id="topoTip" hidden></div></div>' +
+    '<div class="leg" style="margin-top:10px"><span><em style="background:' + LC.vio + '"></em>using power</span><span><em style="background:' + LC.ok + '"></em>run by Nimbus</span><span><em style="background:' + LC.sun + '"></em>forecast failing</span><span><em style="background:' + LC.hot + '"></em>not answering</span><span>grey: idle</span></div></div></article>';
+  const say = (t) => { $('topoEmpty').hidden = false; $('topoEmpty').textContent = t; };
+  if (!customElements.get('nimbus-topology-card')) return say('The topology card did not load.');
+  const TC = document.createElement('nimbus-topology-card'); let h;
+  try { TC.setConfig({}); TC.hass = hass; h = topologyHome(TC); } catch (e) { return say('The topology could not be drawn: ' + e.message); }
+  const empty = TC.shadowRoot.getElementById('empty-state'); if (empty && empty.classList.contains('show')) say(empty.textContent.replace(/\s+/g, ' ').trim());
+  const box = $('topoIn'), cv = $('topoFx'), ov = $('topoOv'), tip = $('topoTip'), cw = box.clientWidth, below = 70, room = innerWidth > 1000 ? innerHeight - (box.getBoundingClientRect().top + scrollY) - below : 0;
+  let L = topologyPlan(h, cw, room); const over = room > 200 && !L.phone ? L.H * Math.min(1.25, cw / L.W) / room : 1; if (over > 1.01) L = topologyPlan(h, cw, room, Math.min(1.24, over));   // too tall for the window: drawn a little smaller, over the full width
+  const { W, H, phone, SX, hw, CT, CB } = L; let s = Math.min(1.25, cw / W); if (!phone && room > 200 && H * s > room) s = Math.max(s * .9, room / H);
+  const w = Math.round(W * s), hh = Math.round(H * s), r = Math.min(devicePixelRatio || 1, 2); box.style.width = w + 'px'; box.style.height = hh + 'px'; box.style.margin = '0 auto';
+  const mk = (c) => { c.width = w * r; c.height = hh * r; const q = c.getContext('2d'); q.setTransform(r * s, 0, 0, r * s, 0, 0); return q; }, live = mk(cv), still = document.createElement('canvas'), fixed = mk(still); let x = fixed;
+  const FT = (p, k) => (k || 500) + ' ' + p + 'px "JetBrains Mono", ui-monospace, monospace', SR = (p, k) => (k || 300) + ' ' + p + 'px Sora, sans-serif', mix = (a, b, t) => { const p = rgbOf(a), q = rgbOf(b); return p.map((v, i) => Math.round(v + (q[i] - v) * t)).join(','); };
+  const wide = (t, font) => { x.font = font; return x.measureText(t).width; }, cut = (t, font, max) => { if (wide(t, font) <= max) return t; while (t.length > 1 && wide(t + '…', font) > max) t = t.slice(0, -1); return t.trim() + '…'; };
+  const txt = (t, X, Y, font, c, al) => { x.font = font; x.textAlign = al || 'left'; x.lineJoin = 'round'; x.lineWidth = 5; x.strokeStyle = 'rgba(3,8,10,.82)'; x.strokeText(t, X, Y); x.fillStyle = c; x.fillText(t, X, Y); x.textAlign = 'left'; };
+  const fig = (v, X, Y, p, c, al) => { const a = kwN(v), u = kwU(v), n = wide(a, SR(p)), k = wide(u, FT(p * .42)) + 4, X0 = al === 'right' ? X - n - k : al === 'center' ? X - (n + k) / 2 : X; txt(a, X0, Y, SR(p), c); txt(u, X0 + n + 4, Y, FT(p * .42), LC.dim); return n + k; };
+  const glow = (c, b, fn) => { x.save(); x.shadowColor = c; x.shadowBlur = b * s * r; fn(); x.restore(); };
+  // a module: a fine outline all the way round, its corners brighter
+  const corners = (a, t, b, q, k, c, lw) => { x.save(); x.globalAlpha = .42; x.strokeStyle = c; x.lineWidth = 1; x.strokeRect(a, t, b - a, q - t); x.globalAlpha = .05; x.fillStyle = c; x.fillRect(a, t, b - a, q - t); x.restore(); x.strokeStyle = c; x.lineWidth = lw; x.beginPath(); x.moveTo(a + k, t); x.lineTo(a, t); x.lineTo(a, t + k); x.moveTo(b - k, t); x.lineTo(b, t); x.lineTo(b, t + k); x.moveTo(a + k, q); x.lineTo(a, q); x.lineTo(a, q - k); x.moveTo(b - k, q); x.lineTo(b, q); x.lineTo(b, q - k); x.stroke(); };
+  const tab = (X, Y, k, c, on) => { const t = Math.max(12, wireW(k) + 8); glow(c, on ? 10 : 0, () => { x.fillStyle = on ? c : rgba(LC.dim, .3); x.beginPath(); x.roundRect(X + 3, Y - t / 2, on ? 9 : 6, t, [0, Math.min(9, t / 2), Math.min(9, t / 2), 0]); x.fill(); }); };
+  const hit = (n, X, Y, a, b, rows) => L.hits.push({ n, X, Y, a, b, rows }), pc = (v) => v == null ? '—' : f(v, 0) + '%', GC = h.grid == null || !h.grid ? LC.dim : h.grid < 0 ? LC.ok : LC.hot;
 
-    for (const wv of wires) { const l = wv.el, A = toPx(l, +l.getAttribute('x1'), +l.getAttribute('y1')), B = toPx(l, +l.getAttribute('x2'), +l.getAttribute('y2')), dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy); if (L < 4) continue;
-      const nx = -dy / L, ny = dx / L, sp = 5 + Math.sqrt(KW) * 3, S = wv.th.map(q => [[A[0] + nx * q.oa * sp, A[1] + ny * q.oa * sp], [B[0] + nx * q.ob * sp, B[1] + ny * q.ob * sp]]);
-      x.save(); x.lineCap = 'round'; x.shadowColor = rgba(wv.col, .8); x.shadowBlur = 6;
-      x.lineWidth = 1; x.strokeStyle = rgba(wv.col, .34); x.beginPath(); for (const [a_, b_] of S) { x.moveTo(...a_); x.lineTo(...b_); } x.stroke();
-      x.lineWidth = .7; x.strokeStyle = rgba(wv.col, .2); x.beginPath(); for (const c of wv.cross) { const p = S[c.i], q = S[c.j]; x.moveTo(p[0][0] + (p[1][0] - p[0][0]) * c.t1, p[0][1] + (p[1][1] - p[0][1]) * c.t1); x.lineTo(q[0][0] + (q[1][0] - q[0][0]) * c.t2, q[0][1] + (q[1][1] - q[0][1]) * c.t2); } x.stroke(); x.restore();
-      const n = Math.max(2, Math.min(14, Math.round(2 + KW * .6))), spd = (.00022 + Math.min(.0009, KW * .00003)) * 300 / Math.max(80, L); x.globalCompositeOperation = 'lighter';
-      for (let k = 0; k < n; k++) { const tt = REDUCE ? k / n : ((t * 1000 * spd * (1 + (k % 3) * .12) + k / n) % 1), st_ = S[k % S.length], X = st_[0][0] + (st_[1][0] - st_[0][0]) * tt, Y = st_[0][1] + (st_[1][1] - st_[0][1]) * tt;
-        dot(X, Y, 2.2 + Math.sqrt(KW) * .5, wv.col, .95 * Math.min(1, tt * 8, (1 - tt) * 8)); }
-      x.globalCompositeOperation = 'source-over'; } } });
+  // ---- what stands still: frames, ports, words. Drawn once, laid over the moving part.
+  function standing(){
+    for (const [z, X, y] of L.str) { const t = wireW(z.kw) + 12, d = phone ? -1 : 1, c = z.gone ? LC.hot : z.kw > .02 ? LC.sun : rgba(LC.sun, .4); glow(LC.sun, z.kw > .02 ? 9 : 0, () => { x.strokeStyle = c; x.lineWidth = 2; x.beginPath(); x.moveTo(X + d * 5, y - t / 2); x.lineTo(X, y - t / 2); x.lineTo(X, y + t / 2); x.lineTo(X + d * 5, y + t / 2); x.stroke(); });
+      const tx = phone ? X + 18 : 112, al = phone ? 'left' : 'right', col = z.kw > .02 ? LC.ink : LC.dim; txt(cut(z.n, FT(11, 600), phone ? W - tx - 4 : 106), tx, y - 3, FT(11, 600), z.gone ? LC.hot : z.kw > .02 ? LC.sun : LC.dim, al); if (z.gone) txt('no answer', tx, y + 13, FT(9.5), LC.hot, al); else fig(z.kw, tx, y + 15, 16, col, al);
+      hit(z.n, phone ? X - 6 : 20, y - 18, phone ? W - X : 136, 36, [[LC.sun, 'Making', z.gone ? 'no answer' : kwT(z.kw)]]); }
+    for (const [i, Y, k] of L.inv) { const X = L.IX, on = k > .02 || i.batt; glow(LC.sun, on ? 24 : 0, () => { const g = x.createLinearGradient(0, Y - 27, 0, Y + 27); g.addColorStop(0, rgba(LC.sun, .05)); g.addColorStop(.5, rgba(LC.sun, on ? .24 : .06)); g.addColorStop(1, rgba(LC.sun, .05)); x.fillStyle = g; x.fillRect(X - 34, Y - 27, 68, 54); });
+      glow(LC.sun, on ? 12 : 0, () => corners(X - 39, Y - 32, X + 39, Y + 32, 13, on ? '#ffe9b8' : rgba(LC.sun, .45), 2.2)); const max = (phone ? (i.s.length > 2 ? W - 122 : W - 8) : SX - 45) - (X - 39) - 78, n = cut(i.n, FT(12.5, 600), max), o = wide(n, FT(12.5, 600)); txt(n, X - 39, Y - 42, FT(12.5, 600), LC.sun); fig(k, X - 27 + o, Y - 41, 20, on ? LC.ink : LC.dim);
+      hit(i.n, X - 40, Y - 34, 80, 68, [[LC.sun, 'Solar', kwT(i.solar)], [LC.pri, 'Battery', i.batt > 0 ? kwT(i.batt) + ' out' : i.batt < 0 ? kwT(i.batt) + ' in' : 'idle'], [null, 'Strings · batteries', i.s.length + ' · ' + i.b.length]]); }
+    for (const [b, X, y, n, d] of L.bat) { glow(LC.pri, d ? 8 : 0, () => corners(X - 5, y - 19, X + n + 5, y + 19, 8, rgba(LC.pri, d ? 1 : .55), 1.5)); const tx = X + n + 16, end = phone ? W - 6 : SX - 38, o = wide(pc(b.soc), SR(21, 400)); txt(pc(b.soc), tx, y + 2, SR(21, 400), LC.ink); if (d) txt(d > 0 ? 'charging' : 'giving', tx + o + 8, y - 7, FT(9), LC.ink2); if (b.temp != null) txt(f(b.temp, 0) + '°C', tx + o + 8, y + 4, FT(9), LC.dim);
+      txt(cut(b.n, FT(10.5, 600), end - tx), tx, y + 17, FT(10.5, 600), LC.pri);
+      hit(b.n, X - 6, y - 20, n + 110, 40, [[LC.pri, 'Charge', b.soc == null ? '—' : f(b.soc, 1) + '%'], [null, d > 0 ? 'Charging' : d < 0 ? 'Giving' : 'Idle', ''], [null, 'Health', pc(b.soh)], [null, 'Temperature', b.temp == null ? '—' : f(b.temp, 1) + '°C'], [null, 'Voltage', b.volt == null ? '—' : f(b.volt, 0) + ' V']]); }
+    for (const [l, X, y, tx, end, sub] of L.load) { const k = l.run && l.on && !l.known ? .4 : l.kw, on = l.kw > .004 || (l.run && l.on), c = l.gone ? LC.hot : l.late ? LC.sun : l.run ? LC.ok : LC.vio; tab(X, y, k, c, on || l.gone); const nc = l.gone ? LC.hot : on ? (sub ? LC.ink2 : LC.ink) : rgba(LC.dim, .8), v = l.gone ? 'no answer' : l.run && !l.known ? (l.on ? 'on' : 'off') : on ? null : 'idle';
+      const big = !sub && l.kw >= 1, F_ = FT(phone ? 13 : sub ? 10.5 : 11.5, 600), fc = !phone && !sub && !l.subs.length ? (l.run ? l.today : l.fc != null ? 'forecast ' + kwT(l.fc) : '') : '';
+      if (phone || sub) { const vw = v ? wide(v, FT(10.5)) : 58; txt(cut(l.n, F_, end - tx - vw - 10), tx, y + 4, F_, nc); if (v) txt(v, end, y + 4, FT(10.5), l.gone ? LC.hot : l.on ? LC.ok : rgba(LC.dim, .8), 'right'); else fig(l.kw, end, y + 5, sub ? 14 : 19, LC.ink2, 'right'); }
+      else if (l.subs.length) { const o = wide(l.n, F_); txt(l.n, tx - 14, y - wireW(k) / 2 - 11, F_, nc); if (v) txt(v, tx - 4 + o, y - wireW(k) / 2 - 11, FT(10), nc); else fig(l.kw, tx - 4 + o, y - wireW(k) / 2 - 10, 17, LC.ink); }
+      else { const fw = fc ? wide(fc, FT(9.5)) + 14 : 0; if (v) txt(v, tx, y + 4, FT(10.5), l.gone ? LC.hot : l.on ? LC.ok : rgba(LC.dim, .8)); else fig(l.kw, tx, y + (big ? 8 : 5), big ? 24 : 16, LC.ink); txt(cut(l.n, F_, end - tx - 82 - fw), tx + 82, y + 4, F_, nc); if (fc) txt(fc, end, y + 4, FT(9.5), rgba(LC.dim, .9), 'right'); }
+      hit(l.n, X, y - 13, end - X, 26, [[c, 'Using', l.gone ? 'no answer' : v || kwT(l.kw)]].concat(l.fc != null ? [[null, 'Forecast now', kwT(l.fc)]] : []).concat(l.late ? [[LC.sun, 'Its forecast failed', 'last plan']] : []).concat(l.run ? [[LC.ok, 'Run by Nimbus', l.cmd || '—'], [null, 'Today', l.today || '—']] : [])); }
+    for (const [e, X, y, cx, n] of L.ev) { tab(X, y, Math.abs(e.kw), LC.pri2, !!e.kw); glow(LC.pri2, e.kw ? 8 : 0, () => corners(cx - 5, y - 19, cx + n + 5, y + 19, 8, rgba(LC.pri2, e.kw ? 1 : .5), 1.5)); const tx = cx + n + 16, o = wide(pc(e.soc), SR(19, 400)) + 10, end = phone ? W - 6 : W - 30; txt(pc(e.soc), tx, y + (phone ? -1 : 2), SR(19, 400), LC.ink);
+      const line = e.kw > 0 ? 'charging ' + kwT(e.kw) : e.kw < 0 ? 'giving ' + kwT(e.kw) : 'idle'; txt(cut(e.n, FT(11.5, 600), end - tx - o), tx + o, y - 2, FT(11.5, 600), LC.pri2); txt(line, phone ? tx : tx + o, y + 15, FT(10), LC.dim);
+      hit(e.n, cx - 6, y - 20, n + 120, 40, [[LC.pri2, 'Charge', pc(e.soc)], [null, e.kw > 0 ? 'Charging' : e.kw < 0 ? 'Supplying' : 'Idle', e.kw ? kwT(e.kw) : '']]); }
+    // the core's housing: a rail each side, open where an inverter feeds it, and a port for every circuit
+    glow(LC.pri, 10, () => { x.fillStyle = '#dffcff'; for (const d of [-1, 1]) { const X = d > 0 ? SX + hw + 6 : SX - hw - 8.4; let y0 = CT; for (const [y, k] of L.ins.filter(q => q[2] === d).sort((a, b) => a[0] - b[0])) { const g = Math.max(8, wireW(k) / 2 + 9); x.fillRect(X, y0, 2.4, Math.max(0, y - g - y0)); y0 = y + g; x.strokeStyle = '#dffcff'; x.lineWidth = 2.2; for (const q of [-1, 1]) { x.beginPath(); x.moveTo(X + 1.2, y + q * g); x.lineTo(X + 1.2 + d * 9, y + q * (g + 9)); x.stroke(); } } x.fillRect(X, y0, 2.4, CB - y0); } });
+    if (!phone) { x.fillStyle = rgba(LC.ink2, .35); for (let y = CT + 14, k = 0; y < CB - 6; y += 20, k++) if (!L.ins.some(q => Math.abs(q[0] - y) < 28)) x.fillRect(SX - hw - 17, y, k % 5 ? 4 : 8, 1.4); }
+    for (const [y, c] of [[CT, GC], [CB, LC.vio]]) glow(c, 16, () => { x.fillStyle = c; x.beginPath(); x.roundRect(SX - hw - 15, y - 3, 2 * hw + 30, 6, 3); x.fill(); });
+    for (const [y, k, c] of L.ports) { const t = Math.max(10, wireW(k) + 7), a = SX + hw + 8, e = Math.min(6, t / 3); glow(c, k > 0 ? 13 : 0, () => { x.fillStyle = k > 0 ? 'rgb(' + mix(c, '#ffffff', .72) + ')' : rgba(LC.dim, .4); x.beginPath(); x.moveTo(a, y - t / 2); x.lineTo(a + 7, y - t / 2); x.lineTo(a + 13, y - t / 2 + e); x.lineTo(a + 13, y + t / 2 - e); x.lineTo(a + 7, y + t / 2); x.lineTo(a, y + t / 2); x.fill(); }); }
+    // the figures round it
+    const gl = h.grid == null ? 'GRID · NO METER' : h.grid < 0 ? 'SELLING' + (h.sell ? ' AT ' + h.sell : '') : h.grid > 0 ? 'BUYING' + (h.buy ? ' AT ' + h.buy : '') : 'GRID IDLE', prices = h.buy && h.sell ? 'buy ' + h.buy + ' · sell ' + h.sell : '', plan = isNaN(h.plan) ? '' : ' · plan ' + kwT(h.plan);
+    if (phone) { fig(Math.abs(h.grid || 0), 62, 32, 22, GC); txt(gl, 62, 49, FT(10.5, 600), GC); fig(h.house || 0, W - 10, 34, 30, '#ffffff', 'right'); txt('house' + plan, W - 10, 50, FT(10), LC.ink2, 'right'); const n = Math.max(1, h.today.length), st_ = (W - 70) / n; h.today.forEach(([q, v, c], k) => { txt(f(v, 1), 62 + k * st_, 80, SR(14), c); txt(q.replace('battery ', 'batt '), 62 + k * st_, 93, FT(8.5), LC.dim); }); }
+    else { fig(Math.abs(h.grid || 0), SX + 56, 50, 26, GC); txt(h.grid ? 'GRID · ' + gl : gl, SX + 56, 69, FT(11, 600), GC); if (prices) txt(prices, SX + 56, 84, FT(9.5), LC.dim);
+      fig(h.house || 0, SX, CB + 60, 48, '#ffffff', 'center'); txt('HOUSE NOW' + plan, SX, CB + 83, FT(11, 600), LC.ink2, 'center'); if (h.today.length) { txt('TODAY, kWh', 28, 30, FT(9.5, 600), LC.dim); const st_ = Math.min(104, (SX - 90) / h.today.length); h.today.forEach(([q, v, c], k) => { txt(f(v, 1), 28 + k * st_, 57, SR(21), c); txt(q, 28 + k * st_, 73, FT(9.5), LC.dim); }); }
+      const seg = (X, end, A_) => { const t = A_.reduce((p, q) => p + q[0], 0), k = (end - X - 4 * (A_.length - 1)) / t; for (const [n, c] of A_) { x.fillStyle = c; x.fillRect(X, 94, n * k, 4); X += n * k + 4; } }; x.fillStyle = rgba(LC.sun, .75); x.beginPath(); x.moveTo(28, 118); x.lineTo(28, 108); x.arcTo(28, 94, 42, 94, 14); x.lineTo(90, 94); x.lineTo(90, 98); x.lineTo(45, 98); x.arcTo(33, 98, 33, 110, 12); x.lineTo(33, 118); x.fill();
+      seg(94, SX - 76, [[15, rgba(LC.pri, .5)], [3, rgba(LC.vio, .75)], [9, rgba(LC.pri, .25)], [17, rgba(LC.sun, .32)], [4, rgba(GC, .65)]]); seg(SX + 76, W - 40, [[4, rgba(GC, .65)], [12, rgba(LC.pri, .25)], [3, rgba(LC.sun, .55)], [22, rgba(LC.vio, .4)], [14, rgba(LC.pri, .45)]]); }
+    hit('Grid', SX - 24, 4, phone ? 150 : 250, 84, [[GC, h.grid < 0 ? 'Selling' : h.grid > 0 ? 'Buying' : 'Idle', h.grid ? kwT(h.grid) : '']].concat(h.buy ? [[LC.hot, 'Buy', h.buy]] : []).concat(h.sell ? [[LC.ok, 'Sell', h.sell]] : []));
+  }
+
+  // ---- what moves
+  let sd = 7; const rnd = () => (sd = sd * 16807 % 2147483647) / 2147483647, bz = (p, t) => { const m = 1 - t, a = m * m * m, b = 3 * m * m * t, c = 3 * m * t * t, d = t * t * t; return [a * p[0][0] + b * p[1][0] + c * p[2][0] + d * p[3][0], a * p[0][1] + b * p[1][1] + c * p[2][1] + d * p[3][1]]; };
+  for (const [i, q] of L.R.entries()) { sd = 7 + i * 97; const n = q.kw > 0 ? Math.round(3 + q.w * .5) : 0, len = q.len = Math.hypot(q.p[3][0] - q.p[0][0], q.p[3][1] - q.p[0][1]) || 1; q.th = Array.from({ length: n }, (_, j) => ({ u: n > 1 ? j / (n - 1) - .5 : 0, p: j * 2.4 + rnd() * 2, f: .32 + rnd() * .25 }));
+    // the pace goes in steps, so a small change in power doesn't make every gleam jump
+    const v = (46 + 11 * Math.round(2 * Math.sqrt(q.kw))) / len, m = q.kw > 0 ? Math.max(1, Math.round(len / 210 * (.7 + Math.sqrt(q.kw) * .35))) : 0; q.dots = Array.from({ length: m }, (_, j) => ({ t: (j + rnd() * .5) / m, u: (rnd() - .5) * .8, v }));
+    const g = (k) => { const [a, , , d] = q.p, z = live.createLinearGradient(a[0], a[1], d[0], d[1]); z.addColorStop(0, rgba(q.c0, k)); z.addColorStop(1, rgba(q.c1, k)); return z; }; q.g = [g(.035), g(.07), g(.5)]; }
+  const path = (p) => { x.beginPath(); x.moveTo(...p[0]); x.bezierCurveTo(...p[1], ...p[2], ...p[3]); x.stroke(); };
+  function thread(q, T){ if (!q.kw) { x.strokeStyle = rgba(LC.dim, .3); x.lineWidth = .8; path(q.p); return; } const [a, b, c, d] = q.p, o0 = q.o0, o1 = q.o1;
+    x.lineWidth = q.w * 2.2 + 8; x.strokeStyle = q.g[0]; path(q.p); x.lineWidth = q.w + 3; x.strokeStyle = q.g[1]; path(q.p); x.strokeStyle = q.g[2]; x.lineWidth = .85;
+    for (const t of q.th) { const o = t.u * q.w, e = o + Math.sin(T * t.f + t.p) * q.w * .22, g = o + Math.cos(T * t.f * .9 + t.p) * q.w * .22; path([[a[0] + o0[0] * o, a[1] + o0[1] * o], [b[0] + o0[0] * e, b[1] + o0[1] * e], [c[0] + o1[0] * g, c[1] + o1[1] * g], [d[0] + o1[0] * o, d[1] + o1[1] * o]]); }
+    for (const z of q.dots) { const t = (z.t + T * z.v) % 1, t0 = Math.max(0, t - Math.min(.45, 92 / q.len)), al = Math.min(1, t * 6, (1 - t) * 6), o = z.u * q.w, at = (n) => { const P = bz(q.p, n); return [P[0] + (o0[0] * (1 - n) + o1[0] * n) * o, P[1] + (o0[1] * (1 - n) + o1[1] * n) * o]; }, S_ = Array.from({ length: 11 }, (_, i) => at(t0 + (t - t0) * i / 10));
+      for (const [lw, c, k] of [[3.6, t < .5 ? q.c0 : q.c1, .5], [1.3, '#ffffff', .95]]) { const g = x.createLinearGradient(...S_[0], ...S_[10]); g.addColorStop(0, rgba(c, 0)); g.addColorStop(.55, rgba(c, .3 * k * al)); g.addColorStop(1, rgba(c, k * al)); x.strokeStyle = g; x.lineWidth = lw; x.beginPath(); S_.forEach((P, i) => i ? x.lineTo(...P) : x.moveTo(...P)); x.stroke(); } } }
+  const src = L.ins.filter(q => q[1] > 0).map(q => [q[0], q[1]]).concat(h.grid > 0 ? [[CT, h.grid]] : []).concat(h.evs.some(e => e.kw < 0) ? L.ev.filter(q => q[0].kw < 0).map(q => [q[2], -q[0].kw]) : []), tot = src.reduce((t, q) => t + q[1], 0), mid = tot ? src.reduce((t, q) => t + q[0] * q[1], 0) / tot : (CT + CB) / 2, cells = Math.floor((CB - CT) / 10);
+  const heart = Array.from({ length: cells + 1 }, (_, k) => { const y = CT + 8 + k * (CB - CT - 16) / cells, d = (y - mid) / (y < mid ? Math.max(1, mid - CT) : Math.max(1, CB - mid)), e = Math.abs(d); return { y, e, hot: Math.max(0, ...src.map(([p, n]) => Math.exp(-Math.pow((y - p) / (18 + wireW(n) * 1.3), 2)) * (.55 + .45 * n / tot))), c: d < 0 ? mix(LC.pri, GC === LC.dim ? LC.pri : GC, Math.max(0, (e - .35) / .65)) : mix(LC.pri, LC.vio, Math.max(0, (e - .3) / .7)) }; });
+  const halo = src.map(([y, n]) => { const q = (90 + Math.sqrt(n) * 42) * (phone ? .6 : 1), g = live.createRadialGradient(SX, y, 0, SX, y, q); g.addColorStop(0, 'rgba(140,245,255,' + (.2 + .28 * n / tot) + ')'); g.addColorStop(.4, 'rgba(63,200,240,.08)'); g.addColorStop(1, 'rgba(63,227,240,0)'); return [y, q, g]; });
+  function core(T){ for (const [y, q, g] of halo) { x.fillStyle = g; x.fillRect(SX - q, y - q, 2 * q, 2 * q); }
+    for (const { y, e, hot, c } of heart) { const ph = ((T * .9 - e * 1.6) % 1 + 1) % 1, p = tot ? Math.pow(Math.max(0, 1 - ph * 1.7), 2) : 0, m = Math.max(p * .8, hot), a = Math.min(1, .24 + .76 * m), z = hw * .6;
+      if (m > .15) { x.fillStyle = 'rgba(' + c + ',' + .16 * m + ')'; x.fillRect(SX - hw - 5, y - 7, 2 * hw + 10, 14); } x.fillStyle = 'rgba(' + c + ',' + a * .62 + ')'; x.fillRect(SX - hw, y - 3.3, 2 * hw, 6.6); if (m > .2) { x.fillStyle = 'rgba(238,255,255,' + a * .5 + ')'; x.fillRect(SX - z, y - 3.3, 2 * z, 6.6); x.fillRect(SX - z * .5, y - 3.3, z, 6.6); } } }
+  function rays(T){ for (const [z, X, y] of L.str) { if (z.kw <= .02) continue; const t = wireW(z.kw) + 12, d = phone ? 1 : -1; for (let k = 0; k < 9; k++) { const u = k / 8 - .5, q = (4 + Math.min(16, z.kw * 3.2)) * (1 - Math.abs(u) * 1.1) * (.7 + .3 * Math.sin(T * 1.7 + k * 1.9)) * (phone ? .5 : 1); x.strokeStyle = rgba(LC.sun, .75 - Math.abs(u) * .8); x.lineWidth = 1; x.beginPath(); x.moveTo(X + d * 5, y + u * t); x.lineTo(X + d * (5 + q), y + u * t * 1.3); x.stroke(); } } }
+  function plates(T){ for (const [i, Y, k] of L.inv) { const on = k > .02 || i.batt; for (let j = 0; j < 7; j++) { const p = on ? Math.max(0, 1 - Math.abs((T * 4 + Y) % 9 - j) / 1.8) : 0, q = 22 - Math.abs(j - 3) * 1.6, X = L.IX - 27 + j * 8.2; if (p > .1) { x.fillStyle = rgba(LC.sun, .22 * p); x.fillRect(X - 3, Y - q - 3, 10.4, 2 * q + 6); } x.fillStyle = p > .35 ? 'rgba(255,246,222,' + (.6 + .4 * p) + ')' : rgba(LC.sun, on ? .6 : .2); x.fillRect(X, Y - q, 4.4, 2 * q); } } }
+  function cell(X, Y, n, soc, c, T, d){ const N = Math.round(n / 5.2), q = n / N, lit = (soc || 0) / 100 * N; for (let k = 0; k < N; k++) { const on = k < Math.floor(lit), nx = k === Math.floor(lit) && d > 0, z = ((d * T * 9) % (N + 7) + N + 7) % (N + 7), run = d ? Math.max(0, 1 - Math.abs(z - k) / 2.4) : 0; x.fillStyle = on ? rgba(c, .55 + .45 * run) : nx ? rgba(c, .2 + .45 * (.5 + .5 * Math.sin(T * 4))) : rgba(c, .1); x.fillRect(X + k * q + 1, Y - 14, Math.max(1.4, q - 2), 28); } }
+  function draw(T){ x = live; x.clearRect(0, 0, W, H); x.globalCompositeOperation = 'lighter'; for (const q of L.R) thread(q, T); rays(T); core(T); x.globalCompositeOperation = 'source-over'; plates(T); for (const [b, X, y, n, d] of L.bat) cell(X, y, n, b.soc, LC.pri, T, d); for (const [e, , y, X, n] of L.ev) cell(X, y, n, e.soc, LC.pri2, T, Math.sign(e.kw)); x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.drawImage(still, 0, 0); x.restore(); }
+  const stand = () => { x = fixed; x.clearRect(0, 0, W, H); L.hits.length = 0; standing(); };
+  stand(); STAGES.topology.push({ frame: draw }); draw(REDUCE ? 0 : performance.now() / 1000);
+  if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => { if (cv.isConnected) { stand(); if (REDUCE) draw(0); } });
+  ov.innerHTML = L.hits.map((q, i) => '<button type="button" class="hit sq" data-n="' + i + '" aria-label="' + esc(q.n) + '" style="left:' + (q.X * s).toFixed(1) + 'px;top:' + (q.Y * s).toFixed(1) + 'px;width:' + (q.a * s).toFixed(1) + 'px;height:' + (q.b * s).toFixed(1) + 'px"></button>').join('');
+  ov.querySelectorAll('.hit').forEach(b => { const show = () => { const q = L.hits[+b.dataset.n]; if (!q) return; tip.innerHTML = '<b>' + esc(q.n) + '</b>' + tipRows(q.rows); placeTip(tip, box, Math.min(W - 40, q.X + Math.min(q.a, 150)) * s, (q.Y + q.b / 2) * s); }, hide = () => { tip.hidden = true; }; b.addEventListener('pointerenter', show); b.addEventListener('focus', show); b.addEventListener('click', show); b.addEventListener('pointerleave', hide); b.addEventListener('blur', hide); });
 }
 
 /* =================== SCORECARD =================== */
@@ -1855,7 +1838,7 @@ async function readFor(v){
       for (const id of ids) solverHist[id] = ((a || {})[id] || []).map(q => ({ s: q.mean, t: new Date(q.start).toISOString() })).concat(S[id] ? [{ s: S[id].state, t: new Date().toISOString() }] : []); readFor.stats = Date.now(); };
     return Promise.all([readHist(hist, [batt], 13), readHist(solverHist, [P + 'current_soc_pct', P + 'current_import_price', ...batteryLevels().map(b => b.id)], 13), readHist(solverHist, [P + 'battery_forecast'], 13, true), stats()]); } }
 // How often a view is drawn again while it is on screen, in seconds; what changes little waits for its own data (WATCH).
-const EVERY = { 'power-flow': 5, 'control-panel': 10, topology: 10, forecaster: 60, solver: 60, solar: 60 };
+const EVERY = { 'power-flow': 5, 'control-panel': 10, topology: 5, forecaster: 60, solver: 60, solar: 60 };
 const WATCH = { scorecard: ['sensor.nimbus_night_record', 'sensor.nimbus_price_learning', 'switch.nimbus_solver_price_learning_live', 'switch.nimbus_solver_price_learning_enabled', 'number.nimbus_solver_price_learning_days'], regret: [], help: [], matrix: ['sensor.nimbus_solver_lp_status'] };
 let drawnAt = 0, drawing = false, seen = [];
 const current = () => views[location.hash.slice(1)] ? location.hash.slice(1) : 'forecaster';
