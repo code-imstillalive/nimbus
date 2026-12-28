@@ -28,6 +28,7 @@ grows further.
 
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 import shutil
@@ -439,7 +440,7 @@ def test_row_html_emits_source_time_and_column_classes():
                 "-e",
                 (
                     f"{body} console.log(JSON.stringify([[], [{plain}], [{plain},{fee}],"
-                    f" [{plain},{moved}], [{fee},{moved}]].map({name})))"
+                    f" [{plain},{moved}], [{fee},{moved}]].map((p) => {name}(p))))"
                 ),
             ],
             capture_output=True,
@@ -447,6 +448,27 @@ def test_row_html_emits_source_time_and_column_classes():
             check=True,
         ).stdout.strip()
         assert out == '[["Fees","Cons"],["Fees","Cons"],["Cons"],["Fees"],[]]'
+        # P2P goes by its settings (nimbus-issues 48): a home with none loses
+        # the column in any country; one still unread, or any set, keeps it.
+        rate = "solver_p2p_block_{}_rate_kw"
+        none = {rate.format(n): 0 for n in (1, 2, 3)} | {"solver_p2p_bonus_price": 0}
+        homes = [
+            {},
+            none,
+            none | {rate.format(2): 5},
+            none | {rate.format(1): None},
+            none | {"solver_p2p_bonus_price": 0.1},
+            none | {"solver_p2p_matched_rate_forecast_sensor": "sensor.x"},
+        ]
+        matched = f"{name}([{{p2p_rate: .3}}], {json.dumps(none)})"
+        script = (
+            f"{body} console.log(JSON.stringify([...{json.dumps(homes)}"
+            f".map((s) => {name}([], s)), {matched}].map((c) => c.includes('P2P'))))"
+        )
+        shown = subprocess.run(
+            ["node", "-e", script], capture_output=True, text=True, check=True
+        )
+        assert json.loads(shown.stdout) == [False, True, *[False] * 5]
     # The Total row has a cell for every column.
     total = src[src.index('<tr class="total-row">') :]
     total = total[: total.index("</tr>")]
