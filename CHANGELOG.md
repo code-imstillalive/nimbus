@@ -8,6 +8,26 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.154.0] - 2026-12-28
+
+**Lightstream's Power Flow and Topology are drawn anew, Lightstream fits a phone, and scoring yesterday no longer holds up the plan.**
+
+- **Lightstream, Power Flow and Topology** are now one drawing, seen two ways. The switchboard is a tall core with a brick lit wherever something plugs in; strings, inverters, batteries, circuits, cars and the grid are flat, crisp shapes around it, joined by thin lines with small lights moving the way the power goes. What works is bright, what is idle is dimmed. One inverter charging another's battery is seen crossing the switchboard, and every working battery shows its power (≈ where only the inverter's total is measured). Both arrange themselves for any number of them. Hover or tap for the details: battery health, voltage and temperature, forecasts, and what a load run by Nimbus has had today.
+- **Power Flow** also shows the plan's next changes with their times, and *off plan* says what the battery was planned to do.
+- **Lightstream on a phone:** Power Flow and Topology have upright drawings of their own. The Matrix shows all its buttons and lets the page scroll.
+- **Lightstream, Matrix:** names no longer lie on each other in a home with many circuits, and *Hide panels* folds its top away.
+- **Scoring yesterday runs beside the plan.** It replays the day in about a hundred small plans, and on a slow machine the plan and Home Assistant stood still for minutes. It now runs in a small process of its own at the lowest priority, about 45 MB while it runs. On the test machine Home Assistant answered as fast as before; two of the four plans made meanwhile took about 15 seconds in place of 7. The figures are the same ([#2891](https://github.com/code-imstillalive/nimbus/issues/2891)).
+- **The plan's last step gets a second try.** When the step that chooses between equally good plans fails, it is tried once more a different way, so the battery is not switched about without need. One old error no longer keeps the status on *Needs attention* until a restart: it clears after an hour without another ([#2903](https://github.com/code-imstillalive/nimbus/pull/2903)).
+- **One late plan no longer scores yesterday again.**
+- **The daily reports read a price in its sensor's unit.** With a price in `ct/kWh` the plan was right, but the day was scored at a hundred times the price ([#2872](https://github.com/code-imstillalive/nimbus/issues/2872)). Days already scored keep their figures until you run the action `nimbus_load.rescore_history` once.
+- **A winter's night no longer lasts through the next day** in the Scorecard: the night is the dark stretch, with up to two hours of light at each end ([#2895](https://github.com/code-imstillalive/nimbus/issues/2895)).
+- **Battery Reserve Hourly Cost (new, off).** What each kWh under your Battery Reserve costs the plan for every hour it stays there: a short dip for a price spike is cheap, a long one isn't. Solver tab, *Reserve and price spikes*. Asked for by Mark Purcell.
+- **New install:** where Nimbus finds the owner's meters but not the battery's level or the house's power, setup asks, and offers the sensors of the same integrations.
+- The four faults in scoring, prices and nights were found by noosso, with thanks.
+- Install shapes (#2394): Lightstream: every install that added it. Scoring: every install, felt on slow machines. The prices: sensors in a hundredth of a currency, or per MWh. The night: homes whose winter sun doesn't cover the house. The hourly cost: nobody until it is set. The setup question: new installs. Mark Purcell's, the reference household's and the testers' installs: unseen live.
+- Also here: the 15 golden rules agreed by both maintainers (`docs/golden-rules.md`).
+- Internal: tests 1020 -> 1020 (named parts in existing tests).
+
 ## [0.153.0] - 2026-12-27
 
 **Nimbus in two looks: Standard, and Lightstream, one full-screen page.**
@@ -26,6 +46,15 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - Mark Purcell's review follows the release (household's decision, 27 Dec).
 - Third-party files, with their licences beside them: three.js r128 (MIT), JetBrains Mono and Sora (SIL Open Font License 1.1).
 - Internal: tests 1020 -> 1020 (named parts in existing tests).
+
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at 6017f332** (installed untagged and restarted at about 17:46 AEST, 27 Dec; read through 17:48).
+  - 127 of the 131 Nimbus entities carrying a version read 0.153.0; the other four are the daily reports. Plan `optimal`, all 152 settings unchanged, no Nimbus ERROR line and no Nimbus repair. The cards and the page it serves are the released files.
+  - **Every button in Lightstream pressed.** Arm, the five modes and *Solve now* for real, on the test box's own helpers; every other one caught before it was sent and read: 87 controls on the Solver tab, the three risk sliders, the Scorecard's settings, Help's update check. A mode and an arm changed outside the page showed in it in about half a second.
+  - **All ten tabs drawn on its live figures,** without an error. The Standard button opened the matching tab. A slow screen (10 frames a second) opened Standard after 14 seconds with a message; a browser without 3D at once.
+  - **Load:** 49 minutes with the page open and 41 with it closed: processor 7.3 and 6.7 %, no change in memory. A longer run is under way.
+  - All the Solver tab's fixed-height cards fit their boxes; no tab but Solver and Help changed, and the Scorecard card.
+  - Not exercised: Lightstream inside Home Assistant's own window was looked at by the household, not by an automatic check; two real batteries of different kinds; a real tablet or phone (a phone's width was tried in a desktop browser).
+- Consumer check: no entity id changes and no new entity. One new card type, `custom:nimbus-lightstream-card`, and a page served under `/nimbus_load/lightstream/`. For the changed Solver and Help tabs use Help, *Check for updates*, *Add updated tabs beside mine*.
 
 ## [0.152.0] - 2026-12-27
 
