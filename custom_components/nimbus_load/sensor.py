@@ -3401,6 +3401,30 @@ class NimbusHealthReportSensor(SensorEntity):
         }
 
 
+def _errors_in_the_last_hour(health_state: Any) -> int:
+    """The Health Report's errors less than an hour old.
+
+    The report keeps every error until a restart, and the status counted all
+    of them: one failed step at 10:37 read "Needs attention" until the next
+    restart, almost a day later, with every plan since a good one (household,
+    28 Dec 2026). Now a quiet hour clears it; the report keeps the error.
+    A report without the list counts as its number, as before."""
+    errors = health_state.attributes.get("recent_errors")
+    if errors is None:
+        try:
+            return int(health_state.state)
+        except (TypeError, ValueError):
+            return 0
+    since = datetime.now(UTC) - timedelta(hours=1)
+    fresh = 0
+    for item in errors:
+        try:
+            fresh += datetime.fromisoformat(str(item["timestamp"])) >= since
+        except (KeyError, TypeError, ValueError):
+            fresh += 1  # an error of unknown age still counts
+    return fresh
+
+
 class NimbusStatusSensor(SensorEntity):
     """nimbus issue #450 (Mark Purcell, sub-issue of #448): a single,
     plain-language "is this working?" answer in front of the 13+ other
@@ -3496,15 +3520,12 @@ class NimbusStatusSensor(SensorEntity):
                         "has been recorded."
                     ),
                 )
-            try:
-                error_count = int(health_state.state)
-            except (TypeError, ValueError):
-                error_count = 0
+            error_count = _errors_in_the_last_hour(health_state)
             if error_count > 0:
                 return (
                     "Needs attention",
                     (
-                        f"{error_count} recent error(s) logged -- see "
+                        f"{error_count} error(s) logged in the last hour -- see "
                         "Health Report for detail."
                     ),
                 )

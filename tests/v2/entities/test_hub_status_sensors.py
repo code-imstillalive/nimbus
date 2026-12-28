@@ -35,6 +35,15 @@ def _status(states):
     return s
 
 
+def _errors(*hours_ago):
+    now = datetime.now(UTC)
+    items = [
+        {"timestamp": (now - timedelta(hours=h)).isoformat(), "message": "x"}
+        for h in hours_ago
+    ]
+    return _state(str(len(items)), recent_errors=items)
+
+
 CONFIGURED = {"sensor.nimbus_solver_config": _state("configured")}
 
 
@@ -68,7 +77,19 @@ def test_the_status_is_the_first_thing_wrong_or_working_well():
         (
             {**CONFIGURED, "sensor.nimbus_health_report": _state("3")},
             "Needs attention",
-            "3 recent error(s)",
+            "3 error(s) logged in the last hour",
+        ),
+        # 28 Dec 2026, a real home: one failed step at 10:37 kept the status
+        # on "Needs attention" until a restart the next day.
+        (
+            {**CONFIGURED, "sensor.nimbus_health_report": _errors(0.5, 5, 23)},
+            "Needs attention",
+            "1 error(s) logged in the last hour",
+        ),
+        (
+            {**CONFIGURED, "sensor.nimbus_health_report": _errors(1.1, 23)},
+            "Working well",
+            "No known issues",
         ),
         (
             {
