@@ -63,7 +63,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, NoReturn
 
 import highspy
 import numpy as np
@@ -1938,44 +1938,55 @@ def _ensure_optimal_value(
         msg = f"{phase} used its {PHASE2_SECONDARY_BUDGET_SECONDS:g} s budget"
         raise _Phase2BudgetSpent(msg)
     if status != highspy.HighsModelStatus.kOptimal:
-        info = h.getInfo()
-        # nimbus issue #773: capture the real instance. Two synthetic
-        # reproductions have already failed to match production's shape,
-        # so the next step is reading the actual model rather than
-        # generating another approximation of it.
-        dump_path = _dump_failing_model(h, f"fail_{phase}")
-        if dump_path is not None:
-            _LOGGER.warning(
-                "Nimbus #773: wrote the failing model to %s -- this is the "
-                "real instance two synthetic reproductions could not "
-                "match. Attach it to nimbus issue #773. %s",
-                dump_path,
-                _dump_location_note(),
-            )
-        (_LOGGER.debug if _diagnostics_quiet() else _LOGGER.error)(
-            "Nimbus #773 diag: lex/calibration phase %r failed to reach "
-            "optimal (status=%r, n_vars=%s, n_binary=%s, mip_node_count=%s, "
-            "mip_gap=%s, mip_dual_bound=%s, primal_solution_status=%s, "
-            "max_primal_infeasibility=%s, num_primal_infeasibilities=%s, "
-            "simplex_iterations=%s)",
-            phase,
-            h.modelStatusToString(status),
-            problem.n_variables if problem is not None else None,
-            len(binary_cols) if binary_cols is not None else None,
-            info.mip_node_count,
-            info.mip_gap,
-            info.mip_dual_bound,
-            info.primal_solution_status,
-            info.max_primal_infeasibility,
-            info.num_primal_infeasibilities,
-            info.simplex_iteration_count,
-        )
-        msg = (
-            "LPProblem.solve(options=...): an internal lex/calibration "
-            f"phase failed to reach optimal (status={h.modelStatusToString(status)!r})"
-        )
-        raise ValueError(msg)
+        _raise_failed_phase(h, status, phase, problem, binary_cols)
     return float(h.getObjectiveValue())
+
+
+def _raise_failed_phase(
+    h: highspy.Highs,
+    status: Any,
+    phase: str,
+    problem: LPProblem | None,
+    binary_cols: list[int] | None,
+) -> NoReturn:
+    """Log what HiGHS knew when `phase` ended without an optimum, and raise."""
+    info = h.getInfo()
+    # nimbus issue #773: capture the real instance. Two synthetic
+    # reproductions have already failed to match production's shape,
+    # so the next step is reading the actual model rather than
+    # generating another approximation of it.
+    dump_path = _dump_failing_model(h, f"fail_{phase}")
+    if dump_path is not None:
+        _LOGGER.warning(
+            "Nimbus #773: wrote the failing model to %s -- this is the "
+            "real instance two synthetic reproductions could not "
+            "match. Attach it to nimbus issue #773. %s",
+            dump_path,
+            _dump_location_note(),
+        )
+    (_LOGGER.debug if _diagnostics_quiet() else _LOGGER.error)(
+        "Nimbus #773 diag: lex/calibration phase %r failed to reach "
+        "optimal (status=%r, n_vars=%s, n_binary=%s, mip_node_count=%s, "
+        "mip_gap=%s, mip_dual_bound=%s, primal_solution_status=%s, "
+        "max_primal_infeasibility=%s, num_primal_infeasibilities=%s, "
+        "simplex_iterations=%s)",
+        phase,
+        h.modelStatusToString(status),
+        problem.n_variables if problem is not None else None,
+        len(binary_cols) if binary_cols is not None else None,
+        info.mip_node_count,
+        info.mip_gap,
+        info.mip_dual_bound,
+        info.primal_solution_status,
+        info.max_primal_infeasibility,
+        info.num_primal_infeasibilities,
+        info.simplex_iteration_count,
+    )
+    msg = (
+        "LPProblem.solve(options=...): an internal lex/calibration "
+        f"phase failed to reach optimal (status={h.modelStatusToString(status)!r})"
+    )
+    raise ValueError(msg)
 
 
 @contextlib.contextmanager
@@ -2192,6 +2203,54 @@ def _widen_row_upper(h: Any, row: int, extra: float) -> bool:
     except Exception:  # a retry must never break a solve
         _LOGGER.debug("Nimbus #2545: could not widen row %d", row, exc_info=True)
         return False
+
+
+def _lp_tie_break(h: highspy.Highs, problem: LPProblem, bound_row: int | None) -> float:
+    """Phase 2 for a plan without on/off choices, with the second try a plan
+    with them has had since #2545.
+
+    The primary-bound row leaves a feasible but extremely thin region, and
+    HiGHS now and then ends there with `Unknown` or a tiny violation. One such
+    end dropped every tie-break for five minutes and left an error on the
+    status chip (a real home, 28 Dec 2026: 0 binaries, 249 iterations). Now
+    the row is opened by `_LEX_PINNED_RETRY_ABS_SLACK` and the step run again;
+    a solve still `Unknown` gets the interior-point retry (#1360). A step
+    that ran out of time is not tried again. Only a failure after all that is
+    logged, dumped and raised, exactly as before."""
+    phase = "phase2_secondary"
+
+    def attempt() -> float | None:
+        with _quiet_diagnostics():
+            try:
+                return _ensure_optimal_value(h, phase=phase, problem=problem)
+            except ValueError:
+                return None
+
+    value = attempt()
+    if value is not None:
+        return value
+    status = h.getModelStatus()
+    if (
+        status != highspy.HighsModelStatus.kTimeLimit
+        and bound_row is not None
+        and _widen_row_upper(h, bound_row, _LEX_PINNED_RETRY_ABS_SLACK)
+    ):
+        value = attempt()
+        if value is not None:
+            _LOGGER.debug(
+                "Nimbus: the tie-break reached optimal on its second try, "
+                "with the primary bound opened by $%g",
+                _LEX_PINNED_RETRY_ABS_SLACK,
+            )
+            return value
+        status = h.getModelStatus()
+    if status == highspy.HighsModelStatus.kUnknown:
+        status = _retry_unknown_with_ipm(h, "tie-break interior-point re-solve")
+        if status == highspy.HighsModelStatus.kOptimal:
+            if not _diagnostics_quiet():
+                UNKNOWN_RETRIES["recovered"] += 1
+            return float(h.getObjectiveValue())
+    _raise_failed_phase(h, status, phase, problem, [])
 
 
 def _best_pinned_tie_break(
@@ -2967,12 +3026,15 @@ def _solve_with_options(
         budget = _Phase2Budget(h)
 
     try:
-        secondary_value = _ensure_optimal_value(
-            h,
-            phase="phase2_secondary",
-            problem=problem,
-            binary_cols=binary_cols,
-        )
+        if binary_cols:
+            secondary_value = _ensure_optimal_value(
+                h,
+                phase="phase2_secondary",
+                problem=problem,
+                binary_cols=binary_cols,
+            )
+        else:
+            secondary_value = _lp_tie_break(h, problem, primary_bound_row)
     except _Phase2BudgetSpent:
         # Budget spent: finish the tie-break as an LP on the better of
         # phase 1's switch choices and the best phase 2 had found. Both
