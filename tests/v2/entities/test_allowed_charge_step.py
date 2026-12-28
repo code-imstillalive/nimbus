@@ -186,6 +186,20 @@ def _the_sensor_counts_a_discharge_and_holds_through_a_dropout(monkeypatch):
     put("sensor.battery", -1)  # the same room, but charging now
     s._on_change(None)
     assert len(writes) == 4 and s._attr_native_value == 13.0
+    # nimbus-issues #41: a car outside the house meter whose sensor gives no
+    # number counts as 0 kW, and is named.
+    car = {
+        sensor.CONF_BATTERY_PARTICIPANT_POWER_SENSOR: "sensor.car",
+        sensor.CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE: True,
+    }
+    kind = sensor.SUBENTRY_TYPE_BATTERY_PARTICIPANT
+    entry.subentries = {"c": SimpleNamespace(subentry_type=kind, data=car)}
+    for reading, kw, silent in (("unavailable", 0.0, ["sensor.car"]), (7, 7.0, [])):
+        put("sensor.car", reading)
+        s._on_change(None)
+        said = s._attr_extra_state_attributes
+        assert said["cars_outside_house_meter_kw"] == kw
+        assert said["cars_outside_not_reading"] == silent
     put(limit, 0)  # switched off is not a dropout: no cap at once
     s._recompute()
     assert (s._attr_available, s._attr_native_value) == (True, None)

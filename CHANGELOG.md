@@ -10,6 +10,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 - **Nimbus tabs that update themselves.** A new dashboard takes the standard tabs from the installed release each time it opens, so after an update you only refresh the page. Add it from **Settings → Dashboards → + Add Dashboard → Nimbus**, or press **Self-updating tabs** on the Help tab. Its cards can't be moved or edited; Home Assistant's *Take control* turns it into an ordinary dashboard, which then stops updating itself. Dashboards you already have are not changed, and Nimbus itself still writes none.
 - **An unknown region names its fix.** With no region or postcode, `sensor.nimbus_flex_telemetry` now says to set **Site postcode** in Configure; it only described the phone. Reported by Mark Purcell.
+- **The allowed charge names a car it can't see.** A car charging outside the house meter counts as 0 kW while its power sensor gives no number. `cars_outside_not_reading` on the allowed-charge sensor now lists such cars. Asked for by Mark Purcell.
 
 ## [0.156.0] - 2026-12-29
 
