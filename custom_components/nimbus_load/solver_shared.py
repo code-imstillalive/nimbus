@@ -113,6 +113,7 @@ import json
 import logging
 import math
 import os
+import threading
 import time
 import urllib.error
 from collections.abc import Callable
@@ -1013,7 +1014,25 @@ def resolve_real_entity_id(entity_id: str) -> str:
     return _ENTITY_REAL_IDS.get(entity_id, entity_id)
 
 
+#: Held for one whole post: the reports post from a thread of their own, and
+#: `repost()` must never put an older report over the one just posted.
+_POST_LOCK = threading.RLock()
+
+
+def repost(entity_id: str) -> None:
+    """Post again what was last posted, so the sensor stays available."""
+    with _POST_LOCK:
+        held = _LAST_POSTED.get(entity_id)
+        if held is not None:
+            ha_post_state(entity_id, held[0], held[1])
+
+
 def ha_post_state(entity_id: str, state, attributes: dict) -> bool:
+    with _POST_LOCK:
+        return _post_state(entity_id, state, attributes)
+
+
+def _post_state(entity_id: str, state, attributes: dict) -> bool:
     """False only when native mode deliberately drops the post (the real
     entity is mid-setup/unload, see below); True otherwise. A caller that
     remembers "already published" must not remember a dropped post

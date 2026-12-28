@@ -31,9 +31,10 @@ except ImportError:  # pragma: no cover - standalone/cron path
 
 
 try:
-    from .. import price_intervals
+    from .. import price_intervals, report_helper
 except ImportError:  # pragma: no cover - standalone/cron path
     import price_intervals  # type: ignore[no-redef]
+    import report_helper  # type: ignore[no-redef]
 try:
     from .. import solver_shared
 except ImportError:  # pragma: no cover - standalone/cron path
@@ -242,7 +243,8 @@ def compute_efficiency_backtest_report(cfg: dict, now: datetime) -> dict | None:
     # get a doubled candidate.
     configured_pct = sw._cfg_num(cfg, "solver_efficiency_percent", 90.0)
     swept = tuple(sorted({*sw.EFFICIENCY_CANDIDATES_PERCENT, round(configured_pct, 2)}))
-    results = sw.run_efficiency_sensitivity_sweep(
+    results = report_helper.run(
+        sw.run_efficiency_sensitivity_sweep,
         periods=periods,
         grid=grid_cfg,
         base_battery=base_battery,

@@ -24,9 +24,10 @@ from datetime import datetime, timedelta
 import numpy as np
 
 try:
-    from .. import price_intervals
+    from .. import price_intervals, report_helper
 except ImportError:  # pragma: no cover - standalone/cron path
     import price_intervals  # type: ignore[no-redef]
+    import report_helper  # type: ignore[no-redef]
 try:
     from ..solver import backtest, elements
 except ImportError:  # pragma: no cover - standalone/cron path
@@ -193,7 +194,8 @@ def compute_settings_change_backtest(
         if inputs
         else round(24.0 / sw.TIER2_PERIOD_HOURS)
     )
-    out = backtest.compare_settings_over_days(
+    out = report_helper.run(
+        backtest.compare_settings_over_days,
         days=inputs,
         live_battery=_battery(cfg, n),
         candidate_battery=_battery(proposed, n),

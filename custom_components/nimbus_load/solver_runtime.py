@@ -81,7 +81,7 @@ from datetime import datetime
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
-from . import solver_shared
+from . import report_helper, solver_shared
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -622,6 +622,9 @@ def _ensure_ready(hass: HomeAssistant):
     from . import solver_plan as _sp
 
     _sp.STOCHASTIC_SHADOW_IN_BACKGROUND = True
+    # nimbus #2891: so do the daily reports, their maths in a helper process.
+    _sw.DAILY_REPORTS_IN_BACKGROUND = True
+    report_helper.ENABLED = True
     from .solver_inputs import price_learning
 
     price_learning.ENABLED = True

@@ -88,9 +88,10 @@ _PRIOR_READ_DEGRADED = (PRIOR_READ_UNAVAILABLE, PRIOR_READ_UNREACHABLE)
 
 
 try:
-    from .. import price_intervals
+    from .. import price_intervals, report_helper
 except ImportError:  # pragma: no cover - standalone/cron path
     import price_intervals  # type: ignore[no-redef]
+    import report_helper  # type: ignore[no-redef]
 try:
     from ..solver_inputs import price_blend
 except ImportError:  # pragma: no cover - standalone/cron path
@@ -1239,7 +1240,8 @@ def _compute_report_for_window(
             oracle_controllable_loads = None
 
     try:
-        report = sw.compute_quality_report(
+        report = report_helper.run(
+            sw.compute_quality_report,
             periods=periods,
             grid_residual=grid_residual,
             grid_oracle=grid_oracle,

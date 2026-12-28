@@ -37,7 +37,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 
-from . import solver_runtime
+from . import report_helper, solver_runtime
 from .const import (
     CONF_CONTROLLABLE_LOAD_KIND,
     CONF_CONTROLLABLE_LOAD_NAME,
@@ -610,9 +610,10 @@ async def _async_handle_compute_quality_report(
 
     def _blocking() -> dict | None:
         cfg = solver_shared.fetch_solver_config()
-        return solver_writer._compute_report_for_window(
-            cfg, start, end, allow_partial=allow_partial
-        )
+        with report_helper.helper():
+            return solver_writer._compute_report_for_window(
+                cfg, start, end, allow_partial=allow_partial
+            )
 
     # 5 Nov 2026: the Regret tab's three cards each ask for their day on
     # every render (a page load, and every save in the dashboard editor),
@@ -788,9 +789,10 @@ async def _async_handle_rescore_history(hass: HomeAssistant, call: ServiceCall) 
 
     def _blocking() -> dict:
         cfg = solver_shared.fetch_solver_config()
-        return solver_writer.rescore_quality_history(
-            cfg, dt_util.now(), days, only_dates=only_dates
-        )
+        with report_helper.helper():
+            return solver_writer.rescore_quality_history(
+                cfg, dt_util.now(), days, only_dates=only_dates
+            )
 
     try:
         return await hass.async_add_executor_job(_blocking)
@@ -838,9 +840,10 @@ async def _async_handle_backtest_settings_change(
 
     def _blocking() -> dict:
         cfg = solver_shared.fetch_solver_config()
-        return settings_backtest.compute_settings_change_backtest(
-            cfg, now, changes, days
-        )
+        with report_helper.helper():
+            return settings_backtest.compute_settings_change_backtest(
+                cfg, now, changes, days
+            )
 
     try:
         return await hass.async_add_executor_job(_blocking)

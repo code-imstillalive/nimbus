@@ -38,7 +38,14 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.loader import async_get_integration
 
-from . import frontend, health, participant_watch, services, solver_runtime
+from . import (
+    frontend,
+    health,
+    participant_watch,
+    report_helper,
+    services,
+    solver_runtime,
+)
 from .const import (
     CONF_LOAD_SENSOR,
     CONF_SIGNAL_ROLE,
@@ -442,7 +449,12 @@ async def _async_report_orphaned_forecast_entities(
         )
 
 
-def _run_once_started(hass: HomeAssistant, entry: NimbusConfigEntry, job) -> None:
+def _run_once_started(
+    hass: HomeAssistant,
+    entry: NimbusConfigEntry,
+    job,
+    event_type: str = "homeassistant_started",
+) -> None:
     """Run `job(event)` once, on HA's "homeassistant_started", with an unload
     hook that is safe whether or not the event has fired (nimbus #1688).
 
@@ -463,7 +475,7 @@ def _run_once_started(hass: HomeAssistant, entry: NimbusConfigEntry, job) -> Non
         fired = True
         await job(event)
 
-    unsub = hass.bus.async_listen_once("homeassistant_started", _run)
+    unsub = hass.bus.async_listen_once(event_type, _run)
 
     def _cancel_if_pending() -> None:
         if not fired:
@@ -754,6 +766,13 @@ async def _async_setup_entry_impl(
     await settings_history.async_record(hass, entry)
 
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
+
+    # A restart does not unload integrations, so the daily reports' helper
+    # process is ended by the stop event (EVENT_HOMEASSISTANT_STOP).
+    async def _end_report_helper(_event) -> None:
+        report_helper.stop_all()
+
+    _run_once_started(hass, entry, _end_report_helper, "homeassistant_stop")
 
     # No dashboard is created or written at setup (HACS review,
     # hacs/default#12099; household 26 Oct 2026). The standard tabs are
@@ -1211,6 +1230,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: NimbusConfigEntry) -> b
     # #365 (Mark), item 4: wait for a solve already on its worker thread, so it finishes
     # against a fully set-up entry before platforms are torn down.
     await solver_runtime.wait_for_in_flight_solve()
+    report_helper.stop_all()
 
     # nimbus issue #1657 gate 2: write the decision inputs still held in
     # memory (up to five minutes of them) before the entry goes. Never raises.
