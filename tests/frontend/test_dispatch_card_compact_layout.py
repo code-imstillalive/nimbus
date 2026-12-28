@@ -30,6 +30,8 @@ from __future__ import annotations
 
 import pathlib
 import re
+import shutil
+import subprocess
 from collections.abc import Iterable
 
 import pytest
@@ -411,3 +413,43 @@ def test_row_html_emits_source_time_and_column_classes():
     assert "gridSignClass" in src, (
         "row rendering must derive gridSignClass from the row's grid value"
     )
+
+    # test_unused_price_columns_are_named (Mark Purcell, 28 Dec 2026): Fees and
+    # Cons are hidden while no period of the plan has one, in both looks, and
+    # are back as soon as one has.
+    if shutil.which("node") is None:
+        return
+    page = CARD_JS.parent / "lightstream" / "index.html"
+    for path, name in (
+        (CARD_JS, "nimbusDispatchUnusedColumns"),
+        (page, "unusedColumns"),
+    ):
+        text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+        start = text.index(f"function {name}(")
+        body = text[start : text.index("\n}\n", start) + 3]
+        plain = "{import_price: .3, import_price_raw: .3}"
+        fee = "{import_price: .35, import_price_raw: .3}"
+        moved = (
+            "{import_price: .32, import_price_raw: .3, "
+            "import_price_source: 'consolidated', consolidated_import_price: .32}"
+        )
+        out = subprocess.run(
+            [
+                "node",
+                "-e",
+                (
+                    f"{body} console.log(JSON.stringify([[], [{plain}], [{plain},{fee}],"
+                    f" [{plain},{moved}], [{fee},{moved}]].map({name})))"
+                ),
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        assert out == '[["Fees","Cons"],["Fees","Cons"],["Cons"],["Fees"],[]]'
+    # The Total row has a cell for every column.
+    total = src[src.index('<tr class="total-row">') :]
+    total = total[: total.index("</tr>")]
+    head = src[src.index('<th class="time-col col-time">') :]
+    head = head[: head.index("</tr></thead>")]
+    assert total.count("<td") + 1 == head.count("<th ")
