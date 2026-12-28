@@ -107,7 +107,20 @@ def test_card_is_registered_with_a_matching_tag():
     )
     for found in ("_discoverLoads", "_discoverControllableLoads"):
         assert f"TC.{found}(" in drawing and f"  {found}(" in topology, found
-    assert "failed_load_entities" in drawing and "'no answer'" in drawing
+    assert "failed_load_entities" in drawing and "'no answer'" in page
+    # Power Flow and Topology are one drawing seen two ways (household, 28 Dec
+    # 2026): both ask the one renderer, fed by the one description of the home.
+    assert page.count("function coreStage(") == 1
+    flow = page.split("function powerFlow(", 1)[1].split("\n}\n", 1)[0]
+    assert "coreStage(box, powerPlan(h," in flow and "topologyHome(TC)" in flow
+    assert "coreStage(box, L," in drawing
+    # One inverter charging another's battery crosses the switchboard in the
+    # colour of its source, and both plugs have their brick (28 Dec 2026).
+    assert page.count("fromCore = coreFeed(h)") == 2
+    assert page.count(", short ? -i.batt - i.solar : 0])") == 4
+    assert "L.ins.filter(q => q[4] > .02).map(q => ({ y: q[0]" in page
+    # Without a grid meter there is no grid figure, not a zero.
+    assert page.count("if (h.grid != null) fig(Math.abs(h.grid),") == 4
     size = sum(f.stat().st_size for f in page_dir.rglob("*") if f.is_file())
     assert size < 1_500_000, f"Lightstream has grown to {size} bytes"
 
