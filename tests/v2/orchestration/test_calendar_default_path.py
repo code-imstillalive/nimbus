@@ -20,6 +20,7 @@ install_ha_stubs()
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from custom_components.nimbus_load import const
 from custom_components.nimbus_load.solver_inputs import extra_batteries
+from custom_components.nimbus_load.solver_inputs.calendar_trips import TripEvent
 
 _EXTRA_BATTERIES_SRC = Path(extra_batteries.__file__).read_text(encoding="utf-8")
 
@@ -84,6 +85,8 @@ class TestNoCalendarMeansNoCall(unittest.TestCase):
             self.hass = hass
             self._LOGGER = logging.getLogger("nimbus.test.1290")
             self.calendar_calls: list[tuple] = []
+            self.trips: list = []
+            self.built: list = []
             #: Set when build_extra_batteries() raised, so a failure is visible
             #: rather than swallowed. Inspected by the positive control's own
             #: assertion message when it fails.
@@ -91,7 +94,7 @@ class TestNoCalendarMeansNoCall(unittest.TestCase):
 
         def fetch_calendar_trips(self, *args):
             self.calendar_calls.append(args)
-            return []
+            return self.trips
 
         # Everything else the participant path touches on its way to the
         # calendar guard. Added one at a time, driven by the positive control
@@ -124,10 +127,11 @@ class TestNoCalendarMeansNoCall(unittest.TestCase):
         data.update(overrides)
         return data
 
-    def _drive(self, participant_data: dict):
+    def _drive(self, participant_data: dict, trips: tuple = ()):
         """Run build_extra_batteries() with a real grid and a stubbed writer."""
         sub = self._FakeSubentry(participant_data)
         writer = self._FakeWriter(self._FakeHass([self._FakeEntry([sub])]))
+        writer.trips = list(trips)
         start = datetime(2026, 9, 27, 0, 0, tzinfo=timezone(timedelta(hours=10)))
         periods = SimpleNamespace(
             n_periods=4,
@@ -139,7 +143,7 @@ class TestNoCalendarMeansNoCall(unittest.TestCase):
         native = patch.object(extra_batteries.solver_shared.NATIVE, "hass", writer.hass)
         native.start()
         try:
-            extra_batteries.build_extra_batteries(periods)
+            writer.built = extra_batteries.build_extra_batteries(periods)
         except Exception as exc:  # noqa: BLE001
             # Broad on purpose: the participant path continues well past the
             # calendar guard and can fail on a stub this small, and what this
@@ -175,6 +179,34 @@ class TestNoCalendarMeansNoCall(unittest.TestCase):
             f"build_extra_batteries() raised: {writer.failed_with!r}",
         )
         self.assertEqual(writer.calendar_calls[0][0], "calendar.ev_trips")
+
+        # test_trip_energy_is_off_until_switched_on (#2914): two trips, 01:00
+        # and 03:00. Off: the soonest one's target and nothing else, as before.
+        start = datetime(2026, 9, 27, 0, 0, tzinfo=timezone(timedelta(hours=10)))
+        trips = tuple(
+            TripEvent(start + timedelta(hours=a), start + timedelta(hours=b), text)
+            for a, b, text in ((1, 2.5, "50 km"), (3, 4, "10 km"))
+        )
+        calendar = {const.CONF_BATTERY_PARTICIPANT_TRIP_CALENDAR_ENTITY: "calendar.ev"}
+        switched_on = {**calendar, const.CONF_BATTERY_PARTICIPANT_TRIP_ENERGY: True}
+        writer = self._drive(self._participant(**calendar), trips)
+        self.assertIsNone(writer.failed_with)
+        (off,) = writer.built
+        self.assertEqual(off.must_have_soc_by_period_index, 1)
+        self.assertAlmostEqual(off.must_have_soc_kwh, 9.0)
+        self.assertIsNone(off.trip_energy_kwh_by_period)
+        self.assertIsNone(off.later_departure_targets)
+        self.assertIsNone(off.unavailable_period_indices)
+        writer = self._drive(self._participant(**switched_on), trips)
+        self.assertIsNone(writer.failed_with)
+        (on,) = writer.built
+        self.assertEqual(on.must_have_soc_by_period_index, 1)
+        self.assertEqual(on.later_departure_targets, ((3, 1.8),))
+        self.assertEqual(on.unavailable_period_indices, frozenset({2}))
+        self.assertAlmostEqual(on.trip_energy_kwh_by_period[2], 9.0)
+        # Switched on with an empty calendar: nothing changes.
+        (none,) = self._drive(self._participant(**switched_on)).built
+        self.assertEqual(none, self._drive(self._participant(**calendar)).built[0])
 
         # test_the_guard_also_requires_a_real_period_grid: `periods is not None and periods.period_starts` is the guard's
         writer = self._FakeWriter(self._FakeHass([]))

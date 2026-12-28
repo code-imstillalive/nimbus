@@ -1200,6 +1200,7 @@ def _settings_key(batteries: list, grid: Any) -> tuple:
                 r(b.max_discharge_kw),
                 r(b.shared_charger_max_kw),
                 r(b.must_have_soc_kwh),
+                r(sum(b.trip_energy_kwh_by_period or ())),
                 r(b.reserve_kwh),
                 r(b.charge_by_kwh),
                 r(b.period0_pin_net_kw),
