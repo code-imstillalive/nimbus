@@ -63,6 +63,8 @@ class NimbusLightstreamCard extends HTMLElement {
         // the same tab over there: at its own path, or at the "-new" one an updated tab was kept at; else the dashboard's first
         card._hass.callWS({ type: "lovelace/config", url_path: to === "/lovelace" ? null : to.slice(1) }).then((config) => {
           const have = ((config && config.views) || []).map((v) => v.path);
+          // self-updating tabs are made on opening, each at its own path
+          if (config && config.strategy) return go(path);
           go([path + "-new", path].find((p) => path && have.includes(p)));
         }, () => go(""));
         return true;

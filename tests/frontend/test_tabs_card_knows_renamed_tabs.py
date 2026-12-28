@@ -97,6 +97,69 @@ def test_renamed_and_pathless_tabs_are_the_households_own():
     # so a tab added a minute earlier and renamed reads up to date.
     assert got["control-panel"]["mine"] == 6 and got["control-panel"]["same"] is True
 
+    # test_the_self_updating_dashboard (household, 29 Dec 2026): it holds no
+    # tabs, hands over the release's own on opening, and never writes.
+    harness = """
+    globalThis.HTMLElement = class {}; const defs = {};
+    globalThis.window = globalThis; window.addEventListener = () => {};
+    globalThis.customElements = { get: (n) => defs[n], define: (n, k) => { defs[n] = k; } };
+    require("vm").runInThisContext(require("fs").readFileSync(process.argv[1], "utf8"));
+    const S = defs["ll-strategy-dashboard-nimbus"], Card = defs["nimbus-tabs-card"];
+    const tabs = [{ title: "Solver", path: "solver", sections: [7] },
+      { title: "Help", path: "help", sections: [{ cards: [{ type: "custom:nimbus-tabs-card" }] }] }];
+    const own = { strategy: { type: "custom:nimbus" } };
+    const home = (boards, sent) => ({ callWS: async (m) => {
+      sent.push(m);
+      if (m.type === "call_service") return { response: { views: tabs } };
+      if (m.type === "lovelace/dashboards/list") return Object.keys(boards).map((url_path) => ({ url_path }));
+      if (m.type === "lovelace/config") return boards[m.url_path];
+    } });
+    const press = async (boards) => {
+      const sent = [], card = Object.create(Card.prototype), went = [];
+      Object.assign(card, { _hass: home(boards, sent), _config: {}, _render() {}, _go: (p) => went.push(p) });
+      await card._selfUpdating();
+      return { went, wrote: sent.filter((m) => /create|save/.test(m.type)) };
+    };
+    (async () => {
+      const read = [], ready = { services: { nimbus_load: { get_dashboard: {} } } };
+      const made = await S.generate({}, home({}, read));
+      const down = await S.generate({}, { callWS: async () => { throw new Error("Service not found"); } });
+      const card = Object.create(Card.prototype), sent = [];
+      Object.assign(card, { _hass: home({ mine: own }, sent), _config: {}, _render() {}, _urlPath: () => "mine" });
+      await card._check(); await card._apply();
+      console.log(JSON.stringify({ made, read: read.map((m) => m.type), down, tabs,
+        again: [S.shouldRegenerate({}, { services: {} }, ready), S.shouldRegenerate({}, ready, ready)],
+        first: await press({ mine: { views: tabs } }), second: await press({ mine: { views: tabs }, there: own }),
+        writes: sent.filter((m) => /create|save/.test(m.type)), listed: window.customStrategies }));
+      process.exit(0);
+    })();
+    """
+    run = subprocess.run(
+        ["node", "-e", harness, str(CARD)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+        timeout=30,
+    )
+    auto = json.loads(run.stdout)
+    solver, help_tab = auto["made"]["views"]
+    assert solver == auto["tabs"][0], "the release's tab, unchanged"
+    assert help_tab["sections"][0]["cards"][0]["self_updating"] is True
+    assert auto["read"] == ["call_service"], "reads, never writes"
+    assert "could not be read" in json.dumps(auto["down"]["views"])
+    # Drawn again when Nimbus arrives, not on every change in the registry.
+    assert auto["again"] == [True, False]
+    # The first press makes a dashboard of its own; the next only opens it.
+    create, save = auto["first"]["wrote"]
+    assert create["url_path"] == save["url_path"] == "nimbus-standard"
+    assert save["config"] == {"strategy": {"type": "custom:nimbus"}}
+    assert auto["first"]["went"] == ["/nimbus-standard"]
+    assert auto["second"] == {"went": ["/there"], "wrote": []}
+    # On that dashboard "Check for updates" has nothing to add, so saves nothing.
+    assert auto["writes"] == []
+    assert auto["listed"][0]["strategyType"] == "dashboard"
+
     # test_the_control_panel_hides_p2p_abroad_unless_used (nimbus #2872)
     text = (CARD.parent / "nimbus-dispatch-card-v4.js").read_text(encoding="utf-8")
     assert "(this._noP2p ? '' : '<span><span class=\"dot\"" in text  # the legend

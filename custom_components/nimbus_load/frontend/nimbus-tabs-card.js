@@ -32,6 +32,12 @@
 //      card, once, on their click (household, 27 Dec 2026). It knows the
 //      dashboard it was made from, so each mode has a way to the other.
 //
+//   4. "Self-updating tabs": makes a dashboard of its own, once, on their
+//      click, that holds no tabs, only `strategy: { type: "custom:nimbus" }`.
+//      Home Assistant asks the strategy below for the tabs each time that
+//      dashboard opens, and it hands over the installed release's (household,
+//      29 Dec 2026). Tabs they already have are not changed.
+//
 // Storage-mode dashboards only (a YAML dashboard can't be saved this way;
 // the card says so).
 
@@ -86,6 +92,21 @@ function nimbusTabsFind(views, tab) {
   return { mine, offered, offerPath };
 }
 
+function nimbusTabsSelfUpdating(config) {
+  return !!(config && config.strategy && config.strategy.type === "custom:nimbus");
+}
+
+async function nimbusTabsStandard(hass) {
+  const res = await hass.callWS({
+    type: "call_service",
+    domain: "nimbus_load",
+    service: "get_dashboard",
+    service_data: {},
+    return_response: true,
+  });
+  return ((res && res.response) || {}).views || [];
+}
+
 class NimbusTabsCard extends HTMLElement {
   static getStubConfig() {
     return {};
@@ -127,15 +148,12 @@ class NimbusTabsCard extends HTMLElement {
   async _load() {
     const urlPath = this._urlPath();
     const config = await this._hass.callWS({ type: "lovelace/config", url_path: urlPath });
-    const res = await this._hass.callWS({
-      type: "call_service",
-      domain: "nimbus_load",
-      service: "get_dashboard",
-      service_data: {},
-      return_response: true,
-    });
-    const standard = ((res && res.response) || {}).views || [];
-    return { urlPath, config, standard };
+    // Shown from Lightstream, the card can't be told by its own config.
+    if (nimbusTabsSelfUpdating(config)) {
+      this._config = { ...this._config, self_updating: true };
+      return { urlPath, config, standard: [] };
+    }
+    return { urlPath, config, standard: await nimbusTabsStandard(this._hass) };
   }
 
   async _check() {
@@ -156,7 +174,7 @@ class NimbusTabsCard extends HTMLElement {
       });
       this._plan = items;
       const todo = items.filter((i) => i.status === "changed" || i.status === "missing").length;
-      this._message = todo
+      this._message = this._config.self_updating ? "" : todo
         ? `${todo} tab${todo === 1 ? "" : "s"} can be added beside yours.`
         : "Your Nimbus tabs are up to date.";
     } catch (e) {
@@ -226,14 +244,42 @@ class NimbusTabsCard extends HTMLElement {
     this._render();
   }
 
-  // The dashboard that holds the Lightstream card, whatever it is called.
-  async _findLightstream() {
+  // The first dashboard whose config passes `test`, whatever it is called.
+  async _findDashboard(test) {
     const list = await this._hass.callWS({ type: "lovelace/dashboards/list" });
     for (const d of list || []) {
       const config = await this._hass.callWS({ type: "lovelace/config", url_path: d.url_path }).catch(() => null);
-      if (config && JSON.stringify(config).includes("custom:nimbus-lightstream-card")) return d.url_path;
+      if (config && test(config)) return d.url_path;
     }
     return null;
+  }
+
+  async _selfUpdating() {
+    this._busy = true;
+    this._message = "Opening the self-updating tabs...";
+    this._render();
+    try {
+      let path = await this._findDashboard(nimbusTabsSelfUpdating);
+      if (!path) {
+        path = "nimbus-standard";
+        await this._hass.callWS({
+          type: "lovelace/dashboards/create",
+          url_path: path, ...NimbusDashboardStrategy.getCreateSuggestions(),
+          show_in_sidebar: true, require_admin: false, mode: "storage",
+        });
+        await this._hass.callWS({
+          type: "lovelace/config/save",
+          url_path: path,
+          config: { strategy: { type: "custom:nimbus" } },
+        });
+      }
+      this._go("/" + path);
+      return;
+    } catch (e) {
+      this._message = "Could not open the self-updating tabs: " + ((e && e.message) || e) + " (adding a dashboard needs an admin).";
+    }
+    this._busy = false;
+    this._render();
   }
 
   async _lightstream() {
@@ -241,7 +287,7 @@ class NimbusTabsCard extends HTMLElement {
     this._message = "Opening Lightstream...";
     this._render();
     try {
-      let path = await this._findLightstream();
+      let path = await this._findDashboard((c) => JSON.stringify(c).includes("custom:nimbus-lightstream-card"));
       if (!path) {
         path = "nimbus-lightstream";
         await this._hass.callWS({
@@ -274,6 +320,7 @@ class NimbusTabsCard extends HTMLElement {
     const rows = (this._plan || [])
       .map((i) => `<li><b>${nimbusTabsEscape(i.title)}</b>: ${label[i.status]}</li>`)
       .join("");
+    const auto = this._config.self_updating;
     const todo = (this._plan || []).some((i) => i.status === "changed" || i.status === "missing");
     this.shadowRoot.innerHTML = `
       <style>
@@ -284,13 +331,16 @@ class NimbusTabsCard extends HTMLElement {
       </style>
       <ha-card header="Nimbus tabs">
         <div class="card-content">
-          <p>Compare this dashboard's tabs with the installed Nimbus release. Updated tabs are added beside yours; yours are never changed.</p>
+          <p>${auto
+            ? "These tabs come from the installed Nimbus release each time this page opens. After an update, refresh the page; there is nothing to add."
+            : "Compare this dashboard's tabs with the installed Nimbus release. Updated tabs are added beside yours; yours are never changed."}</p>
           ${rows ? `<ul>${rows}</ul>` : ""}
           ${this._message ? `<p><i>${nimbusTabsEscape(this._message)}</i></p>` : ""}
         </div>
         <div class="card-actions">
-          <button id="check" ${this._busy ? "disabled" : ""}>Check for updates</button>
+          ${auto ? "" : `<button id="check" ${this._busy ? "disabled" : ""}>Check for updates</button>`}
           ${todo ? `<button id="apply" ${this._busy ? "disabled" : ""}>Add updated tabs beside mine</button>` : ""}
+          ${auto ? "" : `<button id="auto" title="The same tabs on a dashboard that updates itself with each release. The first time, this adds a dashboard of its own; yours is not changed." ${this._busy ? "disabled" : ""}>Self-updating tabs</button>`}
           <button id="lightstream" title="The same Nimbus on one full-screen page. The first time, this adds a dashboard of its own; yours is not changed." ${this._busy ? "disabled" : ""}>Lightstream</button>
         </div>
       </ha-card>`;
@@ -298,8 +348,43 @@ class NimbusTabsCard extends HTMLElement {
     if (check) check.addEventListener("click", () => this._check());
     const apply = this.shadowRoot.getElementById("apply");
     if (apply) apply.addEventListener("click", () => this._apply());
+    const own = this.shadowRoot.getElementById("auto");
+    if (own) own.addEventListener("click", () => this._selfUpdating());
     const lightstream = this.shadowRoot.getElementById("lightstream");
     if (lightstream) lightstream.addEventListener("click", () => this._lightstream());
+  }
+}
+
+// A Home Assistant dashboard strategy: the standard tabs, asked for each time
+// the dashboard opens. It reads and never writes.
+class NimbusDashboardStrategy extends HTMLElement {
+  static async generate(_config, hass) {
+    let views = [], why = "Nimbus may still be starting.";
+    try {
+      views = await nimbusTabsStandard(hass);
+    } catch (e) {
+      why = String((e && e.message) || e);
+    }
+    if (!views.length) {
+      return { views: [{ title: "Nimbus", path: "nimbus", cards: [{
+        type: "markdown",
+        content: "**The Nimbus tabs could not be read.** They come back by themselves once Nimbus is running; or refresh the page.\n\n" + why,
+      }] }] };
+    }
+    // The Tabs card on the Help tab: here there is nothing to check or add.
+    return { views: JSON.parse(JSON.stringify(views), (_k, v) =>
+      (v && v.type === "custom:nimbus-tabs-card" ? { ...v, self_updating: true } : v)) };
+  }
+
+  // Not on every registry change, which would redraw the tab being read. Only
+  // when Nimbus arrives while the dashboard is open (Home Assistant starting).
+  static shouldRegenerate(_config, before, now) {
+    const has = (h) => !!(h && h.services && h.services.nimbus_load && h.services.nimbus_load.get_dashboard);
+    return !has(before) && has(now);
+  }
+
+  static getCreateSuggestions() {
+    return { title: "Nimbus Standard", icon: "mdi:view-dashboard-outline" };
   }
 }
 
@@ -325,6 +410,16 @@ function nimbusRegisterCard(name, cls) {
 }
 
 nimbusRegisterCard("nimbus-tabs-card", NimbusTabsCard);
+nimbusRegisterCard("ll-strategy-dashboard-nimbus", NimbusDashboardStrategy);
+
+// Home Assistant's own Add Dashboard list.
+window.customStrategies = window.customStrategies || [];
+window.customStrategies.push({
+  type: "nimbus",
+  strategyType: "dashboard",
+  name: "Nimbus",
+  description: "All the Nimbus tabs, filled in for this home. They update themselves with each Nimbus release.",
+});
 
 window.customCards = window.customCards || [];
 window.customCards.push({
