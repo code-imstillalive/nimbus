@@ -716,10 +716,12 @@ class TopologyCard extends HTMLElement {
 
   // Thin outlined box: small vector icon + label top row, big value
   // centered, optional extra sub-lines stacked at the bottom.
+  // `kind` says what the box is, for a page that restyles this drawing: the
+  // words in it are the owner's own and say nothing about it.
   _box(x, y, w, h, opts) {
-    const { iconKind, label, valueText, subLines, color, healthy, active } = opts;
+    const { iconKind, label, valueText, subLines, color, healthy, active, kind } = opts;
     const strokeColor = healthy === false ? COLORS.unavailable : color;
-    const group = svgEl("g", {});
+    const group = svgEl("g", kind ? { "data-kind": kind } : {});
     group.appendChild(svgEl("rect", {
       x: x - w / 2, y: y - h / 2, width: w, height: h, rx: 10,
       fill: "#161619", stroke: strokeColor, "stroke-width": 1.8,
@@ -793,7 +795,7 @@ class TopologyCard extends HTMLElement {
     // flowing -- `active` is passed down from the per-inverter real signal.
     const color = !healthy ? COLORS.unavailable : active ? COLORS.battery : COLORS.textDim;
 
-    const group = svgEl("g", {});
+    const group = svgEl("g", { "data-kind": "tower" });
     group.appendChild(svgEl("rect", {
       x: x - w / 2, y: y - h / 2, width: w, height: h, rx: 10,
       fill: "#161619", stroke: color, "stroke-width": 1.8,
@@ -1207,6 +1209,7 @@ class TopologyCard extends HTMLElement {
         // present; falls back to the legacy static config's own
         // MPPT-number-derived label otherwise.
         const node = this._box(px, tapY, pvW, pvH, {
+          kind: "string",
           iconKind: "sun", label: str.label || `MPPT${str.mppt}`, valueText: val.text,
           color: isActive ? COLORS.solar : COLORS.textDim, healthy: val.healthy, active: isActive,
         });
@@ -1500,6 +1503,7 @@ class TopologyCard extends HTMLElement {
     const importing = meterVal.healthy && !Number.isNaN(meterW) && meterW > 5;
     const gridActive = exporting || importing;
     const gmNode = this._box(busX, gmY, gmW, gmH, {
+      kind: "grid",
       iconKind: "bolt", label: "Grid", valueText: meterVal.text, subLines: gmSub,
       color: exporting ? COLORS.gridSell : COLORS.gridNode, healthy: meterVal.healthy,
       active: gridActive,
