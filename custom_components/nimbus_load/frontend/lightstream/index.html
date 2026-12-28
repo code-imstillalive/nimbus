@@ -1158,7 +1158,7 @@ function solverRest(){
         for (const [, v, col] of parts) { const da = 6.2832 * v / tot; x.strokeStyle = col; x.globalAlpha = .85; x.beginPath(); x.arc(100, 100, 74, a + gap / 2, a + da - gap / 2); x.stroke(); a += da; }
         x.globalAlpha = 1; x.textAlign = 'center'; x.fillStyle = LC.ink; x.font = '300 24px Sora, sans-serif'; x.fillText(tot.toFixed(0), 100, 104); x.fillStyle = LC.dim; x.font = '10px JetBrains Mono, monospace'; x.fillText('kWh moved', 100, 122); } }
     { const x = ringCv('sGlance', 180), rows = window._sGlance || [];
-      if (x) rows.forEach(([, v, col], k) => { const r = 78 - k * 20; x.lineCap = 'round'; x.lineWidth = 12; x.strokeStyle = LC.line; x.beginPath(); x.arc(90, 90, r, 0, 6.2832); x.stroke();
+      const step = ringStep(rows.length); if (x) rows.forEach(([, v, col], k) => { const r = 78 - k * step; x.lineCap = 'round'; x.lineWidth = step * .6; x.strokeStyle = LC.line; x.beginPath(); x.arc(90, 90, r, 0, 6.2832); x.stroke();
         if (v != null) { x.strokeStyle = col; x.beginPath(); x.arc(90, 90, r, -Math.PI / 2, -Math.PI / 2 + 6.2832 * Math.max(.005, Math.min(1, v / 100))); x.stroke(); } }); }
     document.querySelectorAll('[data-sset]').forEach(b => b.onclick = () => { const id = b.dataset.sset;
       if (id.startsWith('switch.')) hass.callService('switch', 'toggle', { entity_id: id }); else if (HOST) HOST.moreInfo(id); else toast('Preview only: ' + id + ' was not changed'); });
@@ -1190,6 +1190,8 @@ function causeBars(id, days, SR, unit, stacked){
   leg.querySelectorAll('button').forEach(b => b.onclick = () => { const k = +b.dataset.i; on[k] = !on[k]; b.setAttribute('aria-pressed', on[k]); draw(null); }); draw(null); }
 
 // every battery Nimbus plans, once there is more than one: its level, and the level its own plan gives it
+// The gap from ring to ring in At a glance: 20 px, and less from the fifth ring on, so the innermost always keeps a radius of 14 or more.
+function ringStep(n){ return Math.min(20, 64 / Math.max(1, n - 1)); }
 function batteryLevels(){ const named = {}; for (const c of Object.values(SOLVER_CARDS)) for (const q of c.rows) if (q.e && q.n) named[q.e] = q.n;
   return Object.keys(S).filter(id => /^sensor\.nimbus_solver_battery_\d+_soc_pct$/.test(id) && !['unavailable', 'unknown'].includes(S[id].state)).sort((a, b) => parseInt(a.match(/\d+/)[0]) - parseInt(b.match(/\d+/)[0]))
     .map((id, i) => ({ id, name: named[id] || (S[id].attributes || {}).friendly_name || 'SoC ' + (i + 1), col: [LC.ok, '#ff8a4c', LC.vio, '#ff8a9b'][i % 4], now: parseFloat(S[id].state), ahead: ((S[id].attributes || {}).forecast || []).map(q => [+new Date(q.time) + (q.hours || 0) * 3600e3, q.soc_pct]) })); }

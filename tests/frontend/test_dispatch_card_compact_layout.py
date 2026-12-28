@@ -469,6 +469,20 @@ def test_row_html_emits_source_time_and_column_classes():
             ["node", "-e", script], capture_output=True, text=True, check=True
         )
         assert json.loads(shown.stdout) == [False, True, *[False] * 5]
+    # test_the_rings_fit_any_number (Mark Purcell, 28 Dec 2026): the fifth ring
+    # of At a glance had a radius of -2, and Lightstream's Solver tab was gone.
+    line = re.search(
+        r"^function ringStep\(.*$", page.read_text(encoding="utf-8"), re.MULTILINE
+    )
+    assert line and "const r = 78 - k * step;" in page.read_text(encoding="utf-8")
+    script = f"{line[0]} console.log(JSON.stringify([1, 2, 4, 5, 12].map(ringStep)))"
+    steps = json.loads(
+        subprocess.run(
+            ["node", "-e", script], capture_output=True, text=True, check=True
+        ).stdout
+    )
+    assert steps[:3] == [20, 20, 20]
+    assert 78 - 4 * steps[3] >= 14 and 78 - 11 * steps[4] >= 14
     # The Total row has a cell for every column.
     total = src[src.index('<tr class="total-row">') :]
     total = total[: total.index("</tr>")]
