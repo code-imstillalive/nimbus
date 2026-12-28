@@ -298,6 +298,18 @@ class TestABiggerTripCostsMoreCharge(unittest.TestCase):
         )
         np.testing.assert_allclose(_ev_soc(long)[:4], [7.0, 6.0, 6.0, 6.0], atol=1e-5)
 
+        # What the car charges on the way is no cost to the house: a longer
+        # trip on an empty car costs what a shorter one does.
+        costs = [
+            _solve(
+                None,
+                trip_energy_kwh_by_period=[kwh],
+                unavailable_period_indices=set(range(_N)),
+            ).total_cost
+            for kwh in (4.0, 54.0)
+        ]
+        self.assertAlmostEqual(costs[0], costs[1], places=4)
+
         # Already under its minimum when it leaves: it stays where it is.
         low = _solve(
             None,

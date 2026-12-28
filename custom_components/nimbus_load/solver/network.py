@@ -5200,7 +5200,11 @@ def _build_plan_once(
             for b in batteries
         )
         + sum(departure_target_shortfall_kwh.values())
-        + sum(
+    )
+    # #2914: what holds a long trip at the car's minimum. Not money, and not a
+    # limit broken either: such a car charges on the way. Left out of the total.
+    trip_penalty = soft_soc_penalty_per_kwh * float(
+        sum(
             weight * float(p.value_of(result, var))
             for var, weight in trip_penalties.items()
         )
@@ -5946,6 +5950,7 @@ def _build_plan_once(
             # carries showed as dollars "left at end" on the Solver tab.
             else float(result.objective)
             - block_short_penalty_rate * float(np.sum(p2p_block_short_arr * hours))
+            - trip_penalty
         ),
         soc_penalty_cost=soc_penalty_cost,
         iterations=result.iterations,
