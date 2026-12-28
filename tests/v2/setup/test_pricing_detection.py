@@ -81,6 +81,7 @@ class World:
                 get=self.states.get, async_all=lambda domain=None: []
             ),
             services=SimpleNamespace(async_call=call),
+            config=SimpleNamespace(latitude=-27.47, longitude=153.03),
         )
 
 
