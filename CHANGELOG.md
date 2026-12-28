@@ -18,6 +18,14 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **The forecast table hides price columns with nothing in them.** *Fees* and *Cons* are left out while no period of the plan has one, and are back with the first plan that does. *P2P* is left out where it isn't set up, in Australia too: a block with a rate, a bonus price or a P2P sensor brings it back, also while nothing is matched. *show* beside the table's legend brings them up at any time. In the Control Panel and in Lightstream. The table's *Total* row was one cell short, so its P2P stood under *Sell*; it no longer is.
 - The Solver tab in Lightstream and the empty columns were found by Mark Purcell, with thanks.
 - Install shapes (#2394): the rings: homes with three or more planned batteries and cars. The columns: every install without separate fees, without price consolidation or without P2P; P2P set up keeps its column. The order: homes with several batteries whose names carry a number. Mark Purcell's, the reference household's and the testers' installs: unseen live.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at 7c416c1e** (the same files, installed untagged and restarted at 16:28 AEST, 28 Dec; read through 16:50).
+  - 127 of the 131 Nimbus entities carrying a version read 0.155.0; the other four are the daily reports. Plan `optimal` after the restart, all 67 Solver numbers unchanged, no Nimbus ERROR line and no Nimbus repair.
+  - **Lightstream's Solver tab:** with made-up batteries on the build before, 5 and 11 rings gave the reported message and an empty tab; on this build it opens with 4, 5 and 11. All ten Lightstream tabs opened at a PC's width without an error.
+  - **The forecast table:** *Fees* hidden and *P2P* kept on the box's own setup; with every P2P setting emptied (made-up) *P2P* is hidden too. In the Control Panel.
+  - All the Solver tab's fixed-height cards fit their boxes, and the last-night block ends on one line with two and with seven nights.
+  - **Plan times on this box:** about 40 seconds a plan for most of the afternoon, against its usual 6 to 14. It began at 15:30 on an earlier build, without a restart, and the same spells were there on 22, 26 and 27 Dec. A step of the plan meets its 10-second stop several times over; the plans are `optimal`. No solver code changed since 0.154.0. What sets a spell off is still open.
+  - Not exercised on devhub: batteries added in another order than their names (covered by a test); a real home with three or more planned batteries and cars; a real phone.
+- Consumer check: no setting, entity or attribute is added, moved or renamed. For the changed Solver tab use Help, *Check for updates*, *Add updated tabs beside mine*. Lightstream and the Control Panel's table need only a refresh of the page.
 - Internal: tests 1020 -> 1020 (named parts in existing tests).
 
 ## [0.154.0] - 2026-12-28
