@@ -97,6 +97,19 @@ def test_card_is_registered_with_a_matching_tag():
     shown = matrix.rindex("@media (max-width:760px){.dock{")
     hidden = matrix.rindex(".dock button:not(.all){display:none}")
     assert hidden < shown and ".dock button:not(.all){display:block}" in matrix[shown:]
+    # What a box is comes from the card, never from its owner's words: a home whose
+    # batteries aren't called "Tower" had them on top of each other (28 Dec 2026).
+    topology = (PKG / "frontend" / "nimbus-topology-card.js").read_text(
+        encoding="utf-8"
+    )
+    kinds = set(re.findall(r'data-kind="(\w+)"\]', page))
+    assert kinds == {"string", "tower", "grid"}
+    for kind in kinds:
+        assert f'kind: "{kind}"' in topology or f'"data-kind": "{kind}"' in topology, (
+            kind
+        )
+    drawing = page[page.index("function topology()") : page.index("function scorecard")]
+    assert not re.search(r"/\^?(?:string|tower|grid)\b", drawing)
     size = sum(f.stat().st_size for f in page_dir.rglob("*") if f.is_file())
     assert size < 1_500_000, f"Lightstream has grown to {size} bytes"
 

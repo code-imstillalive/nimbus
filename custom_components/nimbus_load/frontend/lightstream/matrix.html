@@ -221,12 +221,14 @@ body.gl .now .np{display:none}
 .now{display:none!important}
 .key{top:auto;bottom:calc(66px + env(safe-area-inset-bottom,0px))}
 
-@media (max-width:1200px){.bandg{grid-template-columns:minmax(180px,.8fr) minmax(300px,1.2fr) minmax(280px,1.2fr)}.bandg .c4{display:none}}
+@media (max-width:1200px){.bandg{grid-template-columns:minmax(150px,.7fr) minmax(290px,1.6fr) minmax(260px,1.1fr) minmax(180px,.9fr);gap:10px}}
+@media (max-width:1000px){.bandg{grid-template-columns:minmax(180px,.8fr) minmax(300px,1.2fr) minmax(280px,1.2fr)}.bandg .c4{display:none}}
+@media (min-width:761px) and (max-width:1300px){.top{letter-spacing:.06em;gap:4px 14px}}
 @media (max-width:760px){.bandg{grid-template-columns:1fr;gap:4px;padding:4px 10px 6px}.bandg .pfv{height:180px}.bandg .c1n,.bandg .fl,.bandg .pcard .note,.bandg .c4,.bandg .lbl{display:none}
   .bandg .c1 .big{font-size:18px}.pc.band{top:calc(env(safe-area-inset-top,0px) + 58px)}.key{bottom:calc(50px + env(safe-area-inset-bottom,0px))}}
 .pc.band{bottom:auto!important;max-height:none}
 @media (min-width:761px){.pc.band{transform:none}}
-@media (min-width:761px) and (max-width:1200px){.bandg .c4{display:block;grid-column:1 / -1}.bandg .c4 .ins{margin-top:4px}}
+@media (min-width:761px) and (max-width:1000px){.bandg .c4{display:block;grid-column:1 / -1}.bandg .c4 .ins{margin-top:4px}}
 @media (max-width:760px){.pc.band{top:calc(env(safe-area-inset-top,0px) + 74px)}.ll{font-size:7.5px;letter-spacing:.1em;opacity:.7}.pl{font-size:10px}}
 
 /* connected input bubbles on the open ring */
@@ -285,6 +287,12 @@ body.gl .now .np{display:none}
 /* a phone: every button on top, then the band, then a river with room of its own; the page scrolls (fitStage sets the heights) */
 @media (max-width:760px){.dock{position:fixed;bottom:auto;justify-content:flex-start;padding-top:8px;padding-bottom:8px;background:#000}.dock button:not(.all){display:block}.dock button{padding:7px 10px}.key{bottom:12px}.sat,.slk{display:none!important}}
 
+/* the panels fold away to one line, so the river has the screen (a tester, 28 Dec 2026) */
+#foldB{margin-left:12px;font:500 10px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink);background:#02060a;border:1px solid var(--jarvis);padding:3px 10px;cursor:pointer}#foldB:hover{box-shadow:0 0 10px rgba(47,141,255,.35)}#foldA{display:none;color:var(--jarvis);letter-spacing:.04em;text-transform:none}
+body.fold .top,body.fold .bandg,body.fold .balt,body.fold #bandT{display:none}body.fold #foldA{display:inline}
+/* the buttons are read over the names that run under them, and a low river keeps its notes off */
+.dock button{background:#02060a}body.low .hint,body.low .key{display:none}
+
 #ledger td,#ledger th{padding:3px 7px}#ledger tr.tot td{border-top:1px solid var(--line2)}
 
 #gl{background:#000}
@@ -302,7 +310,7 @@ body.gl .now .np{display:none}
 <div class="hud now"><span id="nT"></span><span id="nA"></span><span id="nS" class="np"></span><span id="nP" class="np"></span></div>
 <div class="hud key"><span><b id="tN"></b> particles · 1 = 0.02 kWh</span><span style="color:var(--sun)">● solar</span><span style="color:var(--jarvis)">● battery</span><span style="color:var(--hot)">● sold to grid</span><span style="color:var(--pri2)">● from grid</span><span>◯ each ring = one plan period</span></div>
 <aside class="p glass pc band" id="pc" aria-live="polite">
-  <div class="h"><span class="n" id="bandN">05</span><span id="bandT">period · how much, where</span><i id="pdI"></i><span class="tinfo" id="tabInfo" hidden></span><button type="button" class="pg" id="tabBack" hidden>↺ power flow</button><button id="pinB" class="pin" type="button" hidden></button><button type="button" class="x" id="pcX" hidden aria-label="Close this period">✕</button></div>
+  <div class="h"><span class="n" id="bandN">05</span><span id="bandT">period · how much, where</span><b id="foldA"></b><i id="pdI"></i><span class="tinfo" id="tabInfo" hidden></span><button type="button" class="pg" id="tabBack" hidden>↺ power flow</button><button id="pinB" class="pin" type="button" hidden></button><button type="button" class="pg" id="foldB" aria-controls="pc"></button><button type="button" class="x" id="pcX" hidden aria-label="Close this period">✕</button></div>
   <div class="bandg">
     <div class="c1"><div class="lbl">plan action</div><div class="big" id="pdAct"></div><div class="dim c1n">follows the river · click a period, scroll or use ← → to choose one</div></div>
     <div class="cv pfv"><canvas id="cPF" role="img" aria-label="Power flow for the open period: solar, grid, house and battery, with buy and sell price dials"></canvas></div>
@@ -764,7 +772,7 @@ function frame(ts){if(LOST)return;const dt=Math.min(.05,(ts-prevTs)/1000||.016);
   if(FUT){const fi=Math.min(P.length-1,FOCUS+44);FUT.position.set(axX(fi)*.8,-6,zOf(FOCUS)-260);}
   labels();COMP.render();}
 // HUD line for the period at the gate
-const _sf3=setFocus;setFocus=function(i){_sf3(i);const p=P[i],a=act(p);$('nT').textContent=dd(p.t)+' '+hh(p.t);const e=$('nA');e.textContent=actText(p);e.className='a-'+a;
+const _sf3=setFocus;setFocus=function(i){_sf3(i);const p=P[i],a=act(p);$('nT').textContent=dd(p.t)+' '+hh(p.t);const e=$('nA');e.textContent=actText(p);e.className='a-'+a;$('foldA').textContent=actText(p);
   $('nS').textContent='soc '+p.soc.toFixed(1)+'%';$('nP').textContent='buy '+(p.ip*100).toFixed(1)+MY.c+' · sell '+(p.ep*100).toFixed(1)+MY.c;};
 function onPin(i){document.body.classList.toggle('pinned',i!==null);if(REDUCE&&R)frame(performance.now());}
 // move through time: wheel, swipe, arrow keys (shared), click a label to open it
@@ -791,9 +799,13 @@ function showTab(id){if(TAB===id){tabT=performance.now();return;}showPF();const 
   $('tabBack').hidden=false;$('tabInfo').hidden=false;markDock(id);drawCharts();socChart($('cSoc'),'--pri','--hot',FOCUS);tabTick();}
 function tabTick(){if(!TAB)return;const left=Math.max(0,(TAB_MS-(performance.now()-tabT))/1000);if(left<=0){showPF();return;}$('tabInfo').textContent='power flow returns in '+Math.floor(left/60)+':'+String(Math.floor(left%60)).padStart(2,'0');}
 setInterval(tabTick,500);$('tabBack').addEventListener('click',showPF);
-document.querySelectorAll('.dock [data-go]').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.go==='pf')showPF();else showTab(b.dataset.go);}));
+// one press gives the river the whole screen, the next brings the panels back; this browser remembers it
+function setFold(on,keep){document.body.classList.toggle('fold',on);const b=$('foldB');b.textContent=on?'Show panels ▾':'Hide panels ▴';b.setAttribute('aria-expanded',String(!on));if(keep)try{localStorage.setItem('nimbus-matrix-fold',on?'1':'');}catch(e){}}
+$('foldB').addEventListener('click',()=>{setFold(!document.body.classList.contains('fold'),true);fitStage();if(!document.body.classList.contains('fold')){PFG=null;setFocus(FOCUS);}});
+document.querySelectorAll('.dock [data-go]').forEach(b=>b.addEventListener('click',()=>{if(document.body.classList.contains('fold')){setFold(false,true);fitStage();}if(b.dataset.go==='pf')showPF();else showTab(b.dataset.go);}));
 addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(!DR.hidden){DR.hidden=true;fitStage();e.stopImmediatePropagation();}else if(TAB){showPF();e.stopImmediatePropagation();}},true);
 // start
+let folded=false;try{folded=!!localStorage.getItem('nimbus-matrix-fold');}catch(e){}setFold(folded);
 const OK=build();
 const TOPH=document.querySelector('.hud.top');
 const DOCK=document.querySelector('.dock'),PHONE=matchMedia('(max-width:760px)'),LOW=matchMedia('(max-height:600px) and (pointer:coarse)'),RIVER=430;
@@ -802,6 +814,7 @@ function fitStage(){const under=e=>Math.round(e.getBoundingClientRect().bottom);
   // on a phone the frame is as tall as what it holds, so nothing is squeezed and the page around it scrolls
   let fr=null;try{fr=window.frameElement;}catch(e){}const tall=!!fr&&(PHONE.matches||LOW.matches);STG.style.bottom=tall?'auto':'';STG.style.height=tall?RIVER+'px':'';
   if(fr)fr.style.height=tall?Math.round(DR.hidden?under(PC)+RIVER:DR.scrollTop+under(DR.querySelector('.dgrid'))+60)+'px':fr.dataset.h||fr.style.height;
+  document.body.classList.toggle('low',STG.clientHeight<340&&!tall);
   if(R)size();}
 if('ResizeObserver' in window){const ro=new ResizeObserver(fitStage);ro.observe(PC);ro.observe(TOPH);ro.observe(DOCK);}addEventListener('resize',fitStage);fitStage();
 // if the browser takes the 3D view away (too many 3D pages, a graphics reset), say so and bring it back, never a white page

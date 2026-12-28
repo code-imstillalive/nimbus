@@ -612,11 +612,41 @@ function pullCircuits(lay, k){
   lay.H += 30;
   return lay;
 }
+const circuitLines = (c) => c.subs ? c.subs.map(d => d.name + ' ' + kwT(d.kw)).concat('other ' + kwT(c.other)) : [];
+// The circuits under House keep their fan, but each takes the width its own words need, so no name lies on another; more than one row where they
+// do not fit in one. And a battery's name keeps clear of the solar ring above it. The sizes are the ones draw() writes in; `s` is its scale.
+function roomForNames(lay, m, s){
+  const pos = {}; for (const id in lay.pos) pos[id] = { ...lay.pos[id] };
+  const W = lay.W, tiny = s < .6, z = Math.min(1.1, Math.max(.85, s)), gap = Math.max(.75, s), CH = .61;   // CH: the width of a letter against its size
+  const ls = Math.max(8.5, 9.5 * z), hs = pos.house;
+  const C = m.circuits.map((c, i) => { const p = pos['cir' + i]; if (!p) return null; const r = 12 + Math.sqrt(c.kw) * 9, sub = tiny ? [] : circuitLines(c);
+    const words = Math.max((tiny ? c.name.replace(/^battery\s+/i, '').replace(/\s*\(.*\)$/, '') : c.name).length * CH * ls, ...sub.map(t => t.length * CH * 9));
+    return { p, r, w: Math.max(words / s, 2 * r + 10) + 14 / s, low: r + (18 * gap + ls * .7 + (sub.length ? 13 + sub.length * 12 : 6)) / s }; }).filter(Boolean).sort((a, b) => a.p.x - b.p.x);
+  let H = lay.H;
+  // a phone's drawing is taller: the prices get a line of their own above the solar rings, and the rows stand further apart
+  if (tiny) { for (const id in pos) pos[id].y = pos[id].y * 1.3 + 34 / s; H = Math.round(H * 1.3 + 34 / s); }
+  if (C.length){
+    const need = C.reduce((t, c) => t + c.w, 0), rows = Math.ceil(need / (W - 8)); let y0 = 0, low = 0;
+    for (let k = 0; k < rows; k++){ const row = C.filter((_, i) => i % rows === k), sum = row.reduce((t, c) => t + c.w, 0); if (!row.length) continue;
+      let x = Math.max(4, Math.min(W - 4 - sum, hs.x - sum / 2));
+      for (const c of row){ c.p.x = x + c.w / 2; x += c.w; if (rows > 1) c.p.y = Math.max(hs.y + hs.r + 62, y0 + c.r + 8); low = Math.max(low, c.p.y + c.low); }
+      y0 = low; }
+    H = Math.max(hs.y + hs.r + 40, Math.ceil(low + 10));
+  }
+  const sr = m.site.strings.map((_, j) => pos['str' + j]).filter(Boolean), ts = Math.max(8.5, 10.5 * z);
+  for (const side of [0, 1]){ const tw = m.site.towers.map((t, j) => ({ p: pos['tow' + j], n: t.title.length + 6 })).filter(t => t.p && (t.p.x > W / 2) === !!side); let dy = 0;
+    for (const t of tw){ const hw = (t.n * CH * ts / 2 + 3) / s, cx = Math.max(hw, Math.min(W - hw, t.p.x)), top = t.p.y - t.p.r - (26 * gap + ts) / s;
+      for (const q of sr) if (Math.abs(q.x - cx) < hw + q.r) dy = Math.max(dy, q.y + q.r + 8 - top);
+      m.invs.forEach((v, k) => { const q = pos['inv' + k]; if (!q) return; const iw = ((v.name.length + (tiny ? 0 : 11)) * CH * ts / 2 + 3) / s, base = q.y - q.r - 26 * gap / s, mine = top + ts / s;
+        if (Math.abs(q.x - cx) < hw + iw && Math.abs(mine - base) < 1.4 * ts / s) dy = Math.max(dy, base + 1.4 * ts / s - mine); }); }
+    if (dy > 0) for (const t of tw) t.p.y += dy; }
+  return { W, H, pos };
+}
 /* =================== POWER FLOW =================== */
 function powerFlow(){
   const root = $('power-flow'); dropStages('power-flow');
   if (!S['sensor.nimbus_solver_config']) { root.innerHTML = '<article class="p c12"><div class="pb">Nimbus is not set up yet.</div></article>'; return; }
-  const m = FL._model(), lay = pullCircuits(FL._layout(m), .66), pos = lay.pos, W = lay.W, H = lay.H;
+  const m = FL._model(), lay = pullCircuits(FL._layout(m), .66), W = lay.W; let { pos, H } = lay;
   const ts = m.p0 ? new Date(m.p0.time) : new Date(NOW);
   const fcSolar = m.p0 ? parseFloat(m.p0.solar_kw) || 0 : 0, pct = fcSolar > 0.5 ? Math.round(m.solarTotal / fcSolar * 100) : null;
   const sb = m.site.switchboard, tiles = [['Solar made', sb.switchboard_solar_energy_daily_sensor, LC.sun], ['House used', sb.switchboard_house_load_energy_daily_sensor, LC.ink], ['Imported', sb.switchboard_import_energy_daily_sensor, LC.hot], ['Exported', sb.switchboard_export_energy_daily_sensor, LC.ok], ['Battery in', sb.switchboard_battery_charge_daily_sensor, LC.pri], ['Battery out', sb.switchboard_battery_discharge_daily_sensor, LC.pri]].filter(([, id]) => id && !isNaN(FL._num(id)));
@@ -640,9 +670,9 @@ function powerFlow(){
       const rows = tbody.querySelectorAll('tr:not(.tot)').length; if (sub) sub.textContent = (extra().length ? 'now onward' : 'now until midnight') + ' · ' + rows + ' periods'; } };
   if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => requestAnimationFrame(fitTable));
   const host = $('pfStage'), ov = $('pfOv'), tip = $('pfTip');
-  let w = host.clientWidth, s = w / W, h = Math.round(H * s); host.style.height = h + 'px';
+  let w = host.clientWidth, s = w / W, h; const room = () => { ({ pos, H } = roomForNames(lay, m, s)); h = Math.round(H * s); host.style.height = h + 'px'; }; room();
   { const L_ = root.querySelector('.pfl'); L_.style.alignSelf = 'start'; const over = innerWidth > 1000 ? L_.getBoundingClientRect().bottom + scrollY + (parseFloat(getComputedStyle(document.body).paddingBottom) || 0) + 2 - innerHeight : 0, k = (h - over) / h;
-    if (over > 0 && s * k >= .55) { w = Math.floor(w * k); s = w / W; h = Math.round(H * s); host.style.height = h + 'px'; host.style.width = w + 'px'; host.style.margin = '0 auto'; } L_.style.alignSelf = ''; }
+    if (over > 0 && s * k >= .55) { w = Math.floor(w * k); s = w / W; room(); host.style.width = w + 'px'; host.style.margin = '0 auto'; } L_.style.alignSelf = ''; }
   const nameOf = (id) => id === 'grid' ? 'Grid' : id === 'house' ? 'House' : /^inv/.test(id) ? (m.invs[+id.slice(3)] || {}).name : /^tow/.test(id) ? (m.site.towers[+id.slice(3)] || {}).title : /^str/.test(id) ? (m.site.strings[+id.slice(3)] || {}).label : /^ev/.test(id) ? (m.evs[+id.slice(2)] || {}).name : /^cir/.test(id) ? (m.circuits[+id.slice(3)] || {}).name : id;
   // Control Panel colours: solar gold, battery cyan, import red, export green, house white
   const flowCol = (fl) => fl.to === 'grid' ? LC.ok : ({ solar: LC.sun, battery: LC.pri, grid: LC.hot, ev: LC.pri2, house: LC.ink2 })[fl.colour] || LC.ink2;
@@ -668,7 +698,7 @@ function powerFlow(){
     N.push({ id: 'ev' + k, under: true, ...p, col: LC.pri2, gauge: isNaN(e.socPct) ? null : e.socPct, live: Math.abs(e.charge) > 0.05, name: e.name, sub: e.charge > 0.05 ? 'charging ' + kwT(e.charge) : e.charge < -0.05 ? 'supplying ' + kwT(e.charge) : 'idle',
       val: isNaN(e.socPct) ? '—' : String(Math.round(e.socPct)), unit: '%', tip: [[LC.pri2, 'Charge', isNaN(e.socPct) ? '—' : Math.round(e.socPct) + '%'], [null, e.charge > 0.05 ? 'Charging' : e.charge < -0.05 ? 'Supplying' : 'Idle', Math.abs(e.charge) > 0.05 ? kwT(e.charge) : '']] }); });
   m.circuits.forEach((c, i) => { const p = pos['cir' + i]; if (!p) return; const r = 12 + Math.sqrt(c.kw) * 9;
-    const lines = (c.subs || []).map(d => d.name + ' ' + kwT(d.kw)); if (c.subs) lines.push('other ' + kwT(c.other));
+    const lines = circuitLines(c);
     N.push({ id: 'cir' + i, x: p.x, y: p.y, r, col: LC.dim, small: true, live: c.kw > 0.05, name: c.name, sub: lines.join('\n'), val: kwN(c.kw), unit: kwU(c.kw),
       tip: [[LC.ink2, 'Using', kwT(c.kw)]].concat((c.subs || []).map(d => [null, d.name, kwT(d.kw)])).concat(c.subs ? [[null, 'other', kwT(c.other)]] : []) }); });
   // flows: a thin line, and small lights moving along it at a pace set by the kW
@@ -715,6 +745,7 @@ function powerFlow(){
     for (const p of FLT) { const t = REDUCE ? 0 : ts, a = p.a + t * p.w, r = p.r + Math.sin(t * p.f + p.ph) * p.bob, tw = .7 + .3 * Math.sin(t * 2.3 + p.ph * 3);
       dot(p.X + Math.cos(a) * r, p.Y + Math.sin(a) * r, p.sz * 2.2, p.col, p.al * tw); }
     x.globalCompositeOperation = 'source-over'; }
+  const crowded = m.site.strings.some((z, j) => { const q = pos['str' + j]; return q && Math.abs(q.x * s - w / 2) < q.r * s + 40; });
   const p0 = m.p0, PXMAX = Math.max(10, Math.ceil(Math.max(...(m.plan || []).map(r => Math.max(parseFloat(r.import_price) || 0, parseFloat(r.export_price) || 0))) * 100 / 10) * 10);
   function dial(X, Y, r, v, lab, col){ const a0 = Math.PI, fr = Math.max(0, Math.min(1, v / PXMAX));
     x.lineCap = 'round'; x.lineWidth = 4; x.strokeStyle = LC.line2; x.beginPath(); x.arc(X, Y, r, a0, a0 + Math.PI); x.stroke();
@@ -762,7 +793,10 @@ function powerFlow(){
       fld(12, 'left', 'BUY NOW', (parseFloat(p0.import_price) || 0) * 100, LC.hot); fld(w - 12, 'right', 'SELL NOW', (parseFloat(p0.export_price) || 0) * 100, LC.pri);
       // what the grid is actually paying or charging right now, between the two prices
       const bonus = (parseFloat(p0.bonus_price) || 0) * 100, sell = (parseFloat(p0.export_price) || 0) * 100;
-      if (m.grid < -0.05) fld(w / 2, 'center', bonus > 1 ? 'SELLING · P2P' : 'SELLING', bonus > 1 ? sell + bonus : sell, bonus > 1 ? LC.sun : LC.ok);
+      // between the solar rings where there is room, else under Grid's own ring
+      if (crowded && Math.abs(m.grid) > 0.05) { const g = pos.grid, out = m.grid < 0; x.textAlign = 'center'; x.font = FT(tiny ? 8.5 : 10, 600);
+        halo((out ? (bonus > 1 ? 'selling · P2P ' : 'selling ') + (bonus > 1 ? sell + bonus : sell).toFixed(1) : 'buying ' + ((parseFloat(p0.import_price) || 0) * 100).toFixed(1)) + CENT, g.x * s, (g.y + g.r) * s + 16, out ? (bonus > 1 ? LC.sun : LC.ok) : LC.hot); x.textAlign = 'left'; }
+      else if (m.grid < -0.05) fld(w / 2, 'center', bonus > 1 ? 'SELLING · P2P' : 'SELLING', bonus > 1 ? sell + bonus : sell, bonus > 1 ? LC.sun : LC.ok);
       else if (m.grid > 0.05) fld(w / 2, 'center', 'BUYING', (parseFloat(p0.import_price) || 0) * 100, LC.hot); }
   }
   if (!document.fonts || document.fonts.status === 'loaded') fitTable();   // before the screen paints: no twitch at a refresh
@@ -1569,8 +1603,7 @@ function topology(){
       const x0 = +r_.getAttribute('x'), y0 = +r_.getAttribute('y'), w = +r_.getAttribute('width'), h = +r_.getAttribute('height');
       // only boxes that hold their own words (the inverter bars and the switchboard carry their names outside: left as they are)
       if (!ts.every(t_ => { const b = bb(t_); if (!b.width) return true; const cx = b.x + b.width / 2, cy = b.y + b.height / 2; return cx > x0 && cx < x0 + w && cy > y0 && cy < y0 + h; })) return null;
-      const txt = ts.map(t_ => t_.textContent.trim()).join(' ');
-      const kind = /^string\b/i.test(txt) ? 'string' : /tower/i.test(txt) ? 'tower' : /^grid\b/i.test(txt) ? 'grid' : h <= 24 ? 'tile' : 'box';
+      const kind = g.dataset.kind || (h <= 24 ? 'tile' : 'box');   // the card says what it is; the names are the owner's
       return { g, r: r_, x0, y0, w, h, kind }; }).filter(Boolean);
     const lines = [...svg.querySelectorAll('line')], done = new Set();
     const onEdge = (bx, lx, ly) => lx >= bx.x0 - 1.5 && lx <= bx.x0 + bx.w + 1.5 && ly >= bx.y0 - 1.5 && ly <= bx.y0 + bx.h + 1.5 && (Math.abs(lx - bx.x0) < 1.5 || Math.abs(lx - bx.x0 - bx.w) < 1.5 || Math.abs(ly - bx.y0) < 1.5 || Math.abs(ly - bx.y0 - bx.h) < 1.5);
@@ -1617,7 +1650,7 @@ function topology(){
       for (const el of [...sv[i].parentNode.children]) { const b = bb(el); if (b.x < cx0 - 40) continue; if (el.tagName === 'text') el.setAttribute('x', +el.getAttribute('x') + sh); else el.setAttribute('transform', ((el.getAttribute('transform') || '') + ' translate(' + sh + ',0)').trim()); } } }
   // the grid a touch higher and the rest of the diagram a touch lower, so the grid's link to the switchboard has room for its flow (household, 30 Nov)
   { const sg = [...svg.children].find(c => c.tagName === 'g' && /translate\(0,/.test(c.getAttribute('transform') || ''));
-    const grid = sg && [...sg.querySelectorAll('g')].find(g => [...g.querySelectorAll(':scope > text')].some(t_ => /^grid\b/i.test((t_.textContent || '').trim())) && g.querySelector(':scope > rect'));
+    const grid = sg && sg.querySelector('g[data-kind="grid"]');
     if (sg && grid) { const DOWN = 34, UP = 8, m = (sg.getAttribute('transform') || '').match(/translate\(0,\s*([-\d.]+)\)/), ty = m ? +m[1] : 0, gr = grid.querySelector(':scope > rect');
       const gx0 = +gr.getAttribute('x'), gy0 = +gr.getAttribute('y'), gw = +gr.getAttribute('width'), gh = +gr.getAttribute('height');
       sg.setAttribute('transform', 'translate(0, ' + (ty + DOWN) + ')'); grid.setAttribute('transform', ((grid.getAttribute('transform') || '') + ' translate(0,' + (-(DOWN + UP)) + ')').trim());
@@ -1629,7 +1662,7 @@ function topology(){
         if (u && need > 0) { const m2 = sg.getAttribute('transform').match(/translate\(0,\s*([-\d.]+)\)/); sg.setAttribute('transform', 'translate(0, ' + (+m2[1] + need) + ')'); svg.setAttribute('viewBox', v2[0] + ' ' + v2[1] + ' ' + v2[2] + ' ' + (v2[3] + need));
           svg.querySelectorAll(':scope > text').forEach(t_ => t_.setAttribute('y', +t_.getAttribute('y') + need)); } } } }   // the "Powered by Nimbus" footer follows
   // the solar strings sit further left of their inverters, so a lit string shows its flow too (household, 30 Nov)
-  { const DX = 60, strs = [...svg.querySelectorAll('g')].filter(g => [...g.querySelectorAll(':scope > text')].some(t_ => /^string\b/i.test((t_.textContent || '').trim())) && g.querySelector(':scope > rect'));
+  { const DX = 60, strs = [...svg.querySelectorAll('g[data-kind="string"]')];
     const edges = strs.map(g => { const r_ = g.querySelector(':scope > rect'); return { x: +r_.getAttribute('x') + +r_.getAttribute('width'), y0: +r_.getAttribute('y'), y1: +r_.getAttribute('y') + +r_.getAttribute('height') }; });
     strs.forEach(g => g.setAttribute('transform', ((g.getAttribute('transform') || '') + ' translate(' + (-DX) + ',0)').trim()));
     svg.querySelectorAll('line').forEach(l => { if (strs.some(g => g.contains(l))) return; for (const e of ['1', '2']) { const lx = +l.getAttribute('x' + e), ly = +l.getAttribute('y' + e); if (edges.some(d => Math.abs(lx - d.x) < 1.5 && ly >= d.y0 - 1 && ly <= d.y1 + 1)) l.setAttribute('x' + e, lx - DX); } }); }
@@ -1638,7 +1671,7 @@ function topology(){
     if (bus) { t_.setAttribute('y', +bus.getAttribute('y') + +bus.getAttribute('height') + 20); t_.style.fontSize = '15px'; t_.style.letterSpacing = '.04em';
       const v3 = svg.getAttribute('viewBox').split(/\s+/).map(Number); svg.setAttribute('viewBox', v3[0] + ' ' + v3[1] + ' ' + v3[2] + ' ' + (v3[3] + 26)); svg.querySelectorAll(':scope > text').forEach(f_ => f_.setAttribute('y', +f_.getAttribute('y') + 26)); } }   // room for it at the bottom
   // battery towers spread a little apart, left to right, so the flow between them shows (household, 30 Nov); their wires follow
-  { const towers = [...svg.querySelectorAll('g')].filter(g => [...g.querySelectorAll(':scope > text')].some(t_ => /tower/i.test(t_.textContent || '')) && g.querySelector(':scope > rect'));
+  { const towers = [...svg.querySelectorAll('g[data-kind="tower"]')];
     const rows = new Map(); towers.forEach(g => { const r_ = g.querySelector(':scope > rect'), y = Math.round(+r_.getAttribute('y')); if (!rows.has(y)) rows.set(y, []); rows.get(y).push({ g, x: +r_.getAttribute('x'), w: +r_.getAttribute('width'), h: +r_.getAttribute('height'), y: +r_.getAttribute('y') }); });
     const lines = [...svg.querySelectorAll('line')], D = 40;
     for (const row of rows.values()) { if (row.length < 2) continue; row.sort((a_, b_) => a_.x - b_.x); const mid = (row.length - 1) / 2;
@@ -1649,7 +1682,7 @@ function topology(){
       for (const [l, e, nx_] of moves) l.setAttribute('x' + e, nx_); } }
   // the battery chain stays square (household, 30 Nov): one straight drop from the inverter, then straight runs tower to tower, whatever moved above
   { const tx = (g) => [...(g.getAttribute('transform') || '').matchAll(/translate\(\s*([-\d.]+)/g)].reduce((s_, m_) => s_ + +m_[1], 0);
-    const towers = [...svg.querySelectorAll('g')].filter(g => [...g.querySelectorAll(':scope > text')].some(t_ => /tower/i.test(t_.textContent || '')) && g.querySelector(':scope > rect'))
+    const towers = [...svg.querySelectorAll('g[data-kind="tower"]')]
       .map(g => { const r_ = g.querySelector(':scope > rect'), x0 = +r_.getAttribute('x') + tx(g), y0 = +r_.getAttribute('y'), h = +r_.getAttribute('height'); return { g, l: x0, r: x0 + +r_.getAttribute('width'), y0, cy: y0 + h / 2 }; });
     const rows = new Map(); towers.forEach(tw => { const k = Math.round(tw.cy); if (!rows.has(k)) rows.set(k, []); rows.get(k).push(tw); });
     const all = [...svg.querySelectorAll('line')].filter(l => !towers.some(tw => tw.g.contains(l)));
