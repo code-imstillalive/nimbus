@@ -958,6 +958,7 @@ async def async_discover(hass: Any, entry: Any) -> dict[str, Any]:
                 "differences": rediscovery.differences,
                 "questions": rediscovery.questions,
                 "findings": rediscovery.findings,
+                "linked": rediscovery.linked,
             }
         )
     return out
@@ -1103,7 +1104,7 @@ async def async_confirm(
         )
         if refused:
             return {"ok": False, "code": "choice_refused", "refused": refused}
-        if not changed:
+        if not changed and document == state["document"]:
             return {"ok": False, "code": "nothing_to_confirm"}
         invalid, flags = await _async_validate(hass, document, changed)
         if invalid:

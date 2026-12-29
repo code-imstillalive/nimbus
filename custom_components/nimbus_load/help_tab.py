@@ -3232,6 +3232,10 @@ WIZARD_STEPS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ("options", "step", "device_setup_review"),
     ),
     (
+        "Configure → Device setup → Is this what you already have?",
+        ("options", "step", "device_setup_match"),
+    ),
+    (
         "Configure → Device setup → Edit a source (device)",
         ("options", "step", "device_setup_edit"),
     ),
