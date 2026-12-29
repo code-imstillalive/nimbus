@@ -391,6 +391,7 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
             CONF_BATTERY_PARTICIPANT_SHARED_CHARGER_MAX_KW,
             CONF_BATTERY_PARTICIPANT_SOC_SENSOR,
             CONF_BATTERY_PARTICIPANT_TRIP_CALENDAR_ENTITY,
+            CONF_BATTERY_PARTICIPANT_TRIP_ENERGY,
             DEFAULT_PARTICIPANT_KWH_PER_100KM,
             DOMAIN,
             SUBENTRY_TYPE_BATTERY_PARTICIPANT,
@@ -419,6 +420,7 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
             CONF_BATTERY_PARTICIPANT_SHARED_CHARGER_MAX_KW,
             CONF_BATTERY_PARTICIPANT_SOC_SENSOR,
             CONF_BATTERY_PARTICIPANT_TRIP_CALENDAR_ENTITY,
+            CONF_BATTERY_PARTICIPANT_TRIP_ENERGY,
             DEFAULT_PARTICIPANT_KWH_PER_100KM,
             DOMAIN,
             SUBENTRY_TYPE_BATTERY_PARTICIPANT,
@@ -779,8 +781,15 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
         # partial-config warning that block emits is still the right thing to say
         # about a half-configured fixed pair, independent of any calendar.
         trip_calendar = data.get(CONF_BATTERY_PARTICIPANT_TRIP_CALENDAR_ENTITY)
+        trip_plan: dict[str, Any] = {}
+        trip_away: frozenset[int] = frozenset()
         if trip_calendar and periods is not None and periods.period_starts:
-            from .calendar_trips import resolve_trip_deadline
+            from .calendar_trips import (
+                resolve_trip_deadline,
+                resolve_trip_drive,
+                resolve_trip_windows,
+                trip_must_have_soc_kwh,
+            )
 
             period_starts = list(periods.period_starts)
             # The horizon's real end: the last period's start plus its own real
@@ -804,19 +813,57 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
             # resolution layer already accepts `already_driven_km_by_start` and
             # is tested for it, so the honest gap is a stored departure reading,
             # not the mechanism.
-            resolved = resolve_trip_deadline(
-                trips,
-                period_starts,
-                kwh_per_100km=float(
-                    data.get(CONF_BATTERY_PARTICIPANT_KWH_PER_100KM)
-                    or DEFAULT_PARTICIPANT_KWH_PER_100KM
-                ),
-                horizon_end=horizon_end,
-                min_soc_kwh=min_soc_kwh,
-                max_soc_kwh=max_soc_kwh,
+            kwh_per_100km = float(
+                data.get(CONF_BATTERY_PARTICIPANT_KWH_PER_100KM)
+                or DEFAULT_PARTICIPANT_KWH_PER_100KM
             )
-            if resolved is not None:
-                must_have_soc_by_period_index, must_have_soc_kwh = resolved
+            if data.get(CONF_BATTERY_PARTICIPANT_TRIP_ENERGY):
+                # #2914: every trip gets its own target, and its energy leaves
+                # the battery while the car is away.
+                # The car has to be charged when the period it leaves in
+                # begins: it counts as away from there.
+                targets = [
+                    (
+                        leaves - 1,
+                        trip_must_have_soc_kwh(
+                            min_soc_kwh, trip_kwh, max_soc_kwh=max_soc_kwh
+                        ),
+                    )
+                    for _earliest, leaves, trip_kwh in resolve_trip_windows(
+                        trips,
+                        period_starts,
+                        kwh_per_100km=kwh_per_100km,
+                        horizon_end=horizon_end,
+                    )
+                ]
+                if targets:
+                    must_have_soc_by_period_index, must_have_soc_kwh = targets[0]
+                    trip_plan["later_departure_targets"] = tuple(targets[1:]) or None
+                drive = resolve_trip_drive(
+                    trips,
+                    period_starts,
+                    kwh_per_100km=kwh_per_100km,
+                    horizon_end=horizon_end,
+                    # Only a sensor can know it; without one `available` is
+                    # simply True.
+                    known_home=available
+                    and (
+                        bool(available_entity) or ev_availability.model_configured(data)
+                    ),
+                )
+                if drive is not None:
+                    trip_plan["trip_energy_kwh_by_period"], trip_away = drive
+            else:
+                resolved = resolve_trip_deadline(
+                    trips,
+                    period_starts,
+                    kwh_per_100km=kwh_per_100km,
+                    horizon_end=horizon_end,
+                    min_soc_kwh=min_soc_kwh,
+                    max_soc_kwh=max_soc_kwh,
+                )
+                if resolved is not None:
+                    must_have_soc_by_period_index, must_have_soc_kwh = resolved
         # nimbus issue #563 item 3: passed straight through to
         # BatteryConfig -- the actual LP constraint lives in network.py.
         shared_charger_group = (
@@ -903,9 +950,14 @@ def build_extra_batteries(periods: elements.PeriodGrid | None = None) -> list:
             ev_limits[key] = limits
             available = True
             unavailable_until_period_index = None
+            # #2914: its owner's own forecast says when the car can be used,
+            # so it also overrides the trip's hours.
+            trip_away = frozenset()
         batteries.append(
             elements.BatteryConfig(
                 **ev_limits,
+                **trip_plan,
+                unavailable_period_indices=trip_away or None,
                 name=name,
                 capacity_kwh=capacity_kwh,
                 initial_soc_kwh=initial_soc_kwh,
