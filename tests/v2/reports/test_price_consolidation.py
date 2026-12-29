@@ -345,6 +345,26 @@ def test_main_live_moves_every_future_period_and_not_the_settled_one(freezer):
     assert all(r["import_price"] == pytest.approx(0.40) for r in rows[1:])
     assert all(r["import_price_source"] == "consolidated" for r in rows[1:])
     assert all(r["export_price"] == pytest.approx(0.05) for r in rows)
+    assert not any("import_price_before_fees" in r for r in rows)
+
+    # Mark Purcell, 29 Dec 2026: past the first source's own rows, the second
+    # source's price is not a fee. Every row's price less the home's own fee is
+    # the price before fees, said wherever the raw price is not that.
+    real = price_blend.blend_price_with_secondary_sources
+
+    def first_source_ends(primary, cfg, keys, grid_times, primary_real_mask=None):
+        mask = [i < 5 for i in range(len(primary))]
+        return real(primary, cfg, keys, grid_times, primary_real_mask=mask)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(price_blend, "blend_price_with_secondary_sources", first_source_ends)
+        rows = _main({"solver_flat_fee_rate": 0.02}, disabled=True)["forecast"]
+    assert {r["import_price_source"] for r in rows} == {"primary", "secondary"}
+    for r in rows:
+        second = r["import_price_source"] == "secondary"
+        assert ("import_price_before_fees" in r) is second
+        before = r.get("import_price_before_fees", r["import_price_raw"])
+        assert r["import_price"] - before == pytest.approx(0.02)
 
 
 def test_the_live_switch_is_declared_off_and_reaches_the_config(monkeypatch):

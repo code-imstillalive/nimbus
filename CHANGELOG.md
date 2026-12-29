@@ -8,6 +8,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **Fees shows fees only.** Past the first price source's own rows a second source sets the price, and the forecast tables showed the difference between the two as *Fees*, on a home with none. The plan now says what each such row cost before fees (`import_price_before_fees`), and *Buy* and *Fees* in the Control Panel, the Solver tab and Lightstream go by it. The *Fees* and *Cons* columns are hidden when none of the rows shown has one; before, one anywhere in the plan kept them. The plan itself is unchanged. Found by Mark Purcell.
+
 ## [0.157.0] - 2026-12-29
 
 **Tabs that update themselves, and device setup asks before it adds what the home already has.**
