@@ -4,7 +4,7 @@ Fifteen principles that hold for every Nimbus site, whatever its tariff, hardwar
 
 **How the rules change.** Either maintainer may propose a new rule, a change or a removal, as a PR to this file with the reason. It takes effect once the other agrees, with a new version and the reason in the history at the end.
 
-**Status of this version (0.1).** Agreed by both maintainers on 27 Dec 2026. The principles are Mark Purcell's (Forgejo nimbus-issues #22, 6 Dec 2026). The site owner's additions were posted there on 6 Dec and settled on 9 Dec; Mark agreed to every one as written. They are marked *(added)*, so it stays clear whose sentence is whose.
+**Status of this version (0.2).** Version 0.1 was agreed by both maintainers on 27 Dec 2026; 0.2 changes one wording in principle 14, as Mark Purcell asked on 29 Dec. The principles are Mark Purcell's (Forgejo nimbus-issues #22, 6 Dec 2026). The site owner's additions were posted there on 6 Dec and settled on 9 Dec; Mark agreed to every one as written. They are marked *(added)*, so it stays clear whose sentence is whose.
 
 One site's values (its prices, targets, cars, entities, P2P blocks) are settings or that site's own configuration, never a rule.
 
@@ -167,7 +167,7 @@ Nothing in the code names a household, brand, inverter or entity. Nimbus suggest
 *(added, the owner's decisions of 9 Dec)*
 - "Brands appear only as integrations Nimbus can recognise, never as a default or an assumption."
 - Code comments carry no names, sites or entity names; the date and issue number stay ("a tester, 4 Dec 2026, #2748"), so a line can still be traced.
-- "Diagnostics and shared records never carry personal data (email addresses, street address, location, account details, tokens). Entity IDs and names stay, and the download says plainly that it contains them and should be read before sharing."
+- "Diagnostics and shared records never carry personal data (email addresses, street address and coordinates, meter identifiers (NMI and meter serial numbers), retailer account numbers, and tokens). Entity IDs and names stay, and the download says plainly that it contains them and should be read before sharing."
 
 **Today.** Known sources are recognised by integration domain and unique id, never by entity id (`known_sources.py`). No entity id literals in code. Diagnostics scrub email addresses.
 
@@ -215,3 +215,4 @@ Each also checks: the event is resolved at its own interval; event periods publi
 | Version | Date | Change |
 |---|---|---|
 | 0.1 | 27 Dec 2026 | First version, agreed by both maintainers: Mark Purcell's 15 principles (nimbus-issues #22, 6 Dec 2026), the owner's added sentences (6 and 9 Dec; agreed as written by Mark on 27 Dec), the state at 0.132.0, tests and open items. |
+| 0.2 | 29 Dec 2026 | Principle 14: "location, account details" in the list of personal data becomes street address and coordinates, meter identifiers (NMI and meter serial numbers) and retailer account numbers. Mark Purcell's wording: "location" was too loose. |
