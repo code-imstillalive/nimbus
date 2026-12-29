@@ -16251,7 +16251,7 @@
       "friendly_name": "Nimbus Flex Telemetry",
       "generated_at": "2026-09-06T20:00:00+10:00",
       "last_record_interval": null,
-      "reason": "region None is not one of ['NSW1', 'QLD1', 'SA1', 'TAS1', 'VIC1'] -- Nimbus resolves it from the Companion App's own geocoded-location sensor (see sensor_discovery.resolve_geocoded_region_and_prefix for the exact naming rule); exactly one usable such sensor is needed",
+      "reason": "region None is not one of ['NSW1', 'QLD1', 'SA1', 'TAS1', 'VIC1'] -- set Site postcode in Configure. With none set, Nimbus reads it from the Companion App's geocoded location, which needs exactly one phone at or near home that has it",
       "reason_code": "region_unresolved"
      },
      "entity_id": "sensor.nimbus_flex_telemetry",
@@ -32589,7 +32589,7 @@
       "friendly_name": "Nimbus Flex Telemetry",
       "generated_at": "2026-09-06T20:05:00+10:00",
       "last_record_interval": null,
-      "reason": "region None is not one of ['NSW1', 'QLD1', 'SA1', 'TAS1', 'VIC1'] -- Nimbus resolves it from the Companion App's own geocoded-location sensor (see sensor_discovery.resolve_geocoded_region_and_prefix for the exact naming rule); exactly one usable such sensor is needed",
+      "reason": "region None is not one of ['NSW1', 'QLD1', 'SA1', 'TAS1', 'VIC1'] -- set Site postcode in Configure. With none set, Nimbus reads it from the Companion App's geocoded location, which needs exactly one phone at or near home that has it",
       "reason_code": "region_unresolved"
      },
      "entity_id": "sensor.nimbus_flex_telemetry",
