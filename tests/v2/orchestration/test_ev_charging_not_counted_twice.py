@@ -34,6 +34,7 @@ HOUSE = "sensor.whole_house"
 EV_POWER = "sensor.ev_charger_power"
 EV2_POWER = "sensor.ev2_charger_power"
 METERING = "battery_participant_charger_metering"
+CHARGER = "battery_participant_metered_charger_sensor"
 
 
 def _site(monkeypatch, participants):
@@ -127,6 +128,20 @@ CAR = {
         # small DC charge that fits under the meter is still taken off;
         # Outside is the setting for such a site.
         (("2.0", "kW"), ("1.4", "kW"), CAR, 0.6),
+        # nimbus-issues #43: one car, two chargers. The charger inside the
+        # meter reads 0 while the car takes 1.4 kW from the one outside...
+        (("2.0", "kW"), ("1.4", "kW"), {**CAR, CHARGER: "sensor.idle"}, 2.0),
+        # ... and is what comes off when it charges, away or not, once for
+        # two cars that share it.
+        (
+            ("13.0", "kW"),
+            ("0", "kW"),
+            [
+                {**CAR, CHARGER: EV2_POWER, METERING: "outside"},
+                {**CAR, CHARGER: EV2_POWER},
+            ],
+            0.0,
+        ),
         # Two cars on Automatic: one inside the meter (7 kW of a 9 kW
         # reading), one that cannot be (the second car's 20 kW): only the
         # first is taken off. CAR above has no saved setting, as a
@@ -144,7 +159,14 @@ def test_period_zero_house_load_leaves_out_the_car_charging(
 ):
     participants = participant if isinstance(participant, list) else [participant]
     _site(monkeypatch, participants)
-    got = _build({HOUSE: house, EV_POWER: car, EV2_POWER: ("20.0", "kW")})
+    got = _build(
+        {
+            HOUSE: house,
+            EV_POWER: car,
+            EV2_POWER: ("20.0", "kW"),
+            "sensor.idle": ("0", "kW"),
+        }
+    )
     assert got.load_kw[0] == pytest.approx(expected)
     # The meter's own reading is still published as it is.
     assert got.live_load_kw == pytest.approx(float(house[0]))

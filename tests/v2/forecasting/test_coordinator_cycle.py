@@ -13,7 +13,7 @@ import asyncio
 import importlib
 import itertools
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -112,6 +112,8 @@ def recorder(monkeypatch):
             as_utc=lambda t: t.astimezone(UTC),
             parse_datetime=datetime.fromisoformat,
             utc_from_timestamp=lambda s: datetime.fromtimestamp(s, UTC),
+            parse_date=date.fromisoformat,
+            start_of_local_day=lambda d: datetime(d.year, d.month, d.day, tzinfo=BNE),
         ),
     )
 
@@ -145,13 +147,28 @@ def _the_cars_charging_is_not_learned_as_house_load(tmp_path, monkeypatch):
     def car_kw(t):
         return 11.0 if 8 <= t.astimezone(BNE).hour < 10 else 0.0
 
+    # Until this moment the charger's sensor also counted another charger, from
+    # 18:00 to 20:00, that the house meter never carried.
+    also = {"until": NOW - timedelta(days=99)}
+
+    def sensor_kw(t):
+        other = t < also["until"] and 18 <= t.astimezone(BNE).hour < 20
+        return car_kw(t) + (9.0 if other else 0.0)
+
+    where = {"is": "not_home"}
+
     def significant(hass, start, end, ids, **kw):
-        fn = {car: car_kw, LOAD: lambda t: _house_kw(t) + car_kw(t)}[ids[0]]
+        if ids[0] == "device_tracker.car":
+            row = SimpleNamespace(state=where["is"], last_changed=start)
+            return {ids[0]: [row]}
+        fn = {car: sensor_kw, LOAD: lambda t: _house_kw(t) + car_kw(t)}[ids[0]]
         return {ids[0]: _history(ids[0], start, end, unit="W", fn=fn)}
 
     monkeypatch.setattr(cm, "get_significant_states", significant)
+    monkeypatch.setattr(cm.car_home, "get_significant_states", significant)
+    monkeypatch.setattr(cm.car_home, "get_instance", cm.get_instance)
 
-    def morning(name, whole_house=LOAD, **car_data):
+    def morning(name, whole_house=LOAD, hour=8, **car_data):
         tmp = tmp_path / name
         tmp.mkdir()
         hass = FakeHass(tmp)
@@ -184,7 +201,7 @@ def _the_cars_charging_is_not_learned_as_house_load(tmp_path, monkeypatch):
         rows = [
             p["value"]
             for p in coord.data["forecast"]
-            if 8 <= datetime.fromisoformat(p["time"]).hour < 10
+            if hour <= datetime.fromisoformat(p["time"]).hour < hour + 2
         ]
         return sum(rows) / len(rows), coord
 
@@ -199,6 +216,36 @@ def _the_cars_charging_is_not_learned_as_house_load(tmp_path, monkeypatch):
     assert morning("a_circuit", whole_house="sensor.other")[0] > 9.0
     assert morning("energy", unit="kWh")[0] > 9.0
 
+    # Charging somewhere else (nimbus-issues #43): not this meter's, whatever
+    # the setting says, while its Availability sensor says it is away.
+    away = {
+        metering: "inside",
+        const.CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY: "device_tracker.car",
+    }
+    assert morning("away", **away)[0] > 9.0
+    where["is"] = "home"
+    assert morning("home", **away)[0] < 1.0
+
+    # One car, two chargers: the one inside the meter is named, and its
+    # reading comes off, not the car's (which says it is somewhere else).
+    named = {const.CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SENSOR: car}
+    where["is"] = "not_home"
+    twin = {**away, const.CONF_BATTERY_PARTICIPANT_POWER_SENSOR: "sensor.car_itself"}
+    assert morning("two_chargers", **twin, **named)[0] < 1.0
+
+    # Mark Purcell, 29 Dec 2026: his sensor also counted the other charger
+    # until some day. Taken at its word, the house used nothing on those
+    # evenings; with the day named, those hours are left out.
+    evening = morning("evening", hour=18, **twin, **named)[0]
+    since = (NOW - timedelta(days=5)).astimezone(BNE).date()
+    also["until"] = datetime(since.year, since.month, since.day, tzinfo=BNE)
+    wrong = morning("evening_wrong", hour=18, **twin, **named)[0]
+    named[const.CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SINCE] = since.isoformat()
+    right = morning("evening_right", hour=18, **twin, **named)[0]
+    assert wrong < 0.6 * evening, (wrong, evening)
+    assert abs(right - evening) < 0.15 * evening, (right, evening)
+    assert morning("morning_right", **twin, **named)[0] < 1.0
+
     # The rule on its own: one point wherever either sensor changed.
     t = [NOW + timedelta(minutes=m) for m in range(8)]
     nan = float("nan")
@@ -211,6 +258,29 @@ def _the_cars_charging_is_not_learned_as_house_load(tmp_path, monkeypatch):
     # A gap in the car's reading: the meter as it is. No car: untouched.
     assert hm.without_charging(house[:2], [([(t[0], nan)], None)]) == house[:2]
     assert hm.without_charging(house, []) is house
+    # A charger trusted from t[5] on: before it a gap while it charges, and
+    # what it is still taking at t[5] counts from there.
+    steady = [(t[0], 5.0), (t[3], 6.0), (t[6], 7.0)]
+    got, left = hm.leave_out_before(
+        steady, [(t[1], 9.0), (t[2], 0.0), (t[4], 3.0), (t[7], 0.0)], t[5]
+    )
+    assert left == [(t[5], 3.0), (t[7], 0.0)]
+    assert [a for a, _ in got] == [t[0], t[1], t[2], t[3], t[4], t[5], t[6]]
+    np.testing.assert_allclose([v for _, v in got], [5, nan, 5, 6, nan, 6, 7])
+    # Hourly means before t[4]: the hours it charged in are left out.
+    got, left = hm.leave_out_before(steady, [(t[0], 0.0), (t[3], 2.0)], t[5], t[4])
+    np.testing.assert_allclose([v for _, v in got], [5, nan, 7])
+    assert left == []
+    # Home until m2, away until m5, home again; nothing known before m1.
+    charge = [(t[0], 7.0), (t[4], 9.0)]
+    assert hm.while_home(charge, [(t[1], True), (t[2], False), (t[5], True)]) == [
+        (t[0], 7.0),
+        (t[1], 7.0),
+        (t[2], 0.0),
+        (t[4], 0.0),
+        (t[5], 9.0),
+    ]
+    assert hm.while_home(charge, []) is charge
     # Hourly statistics, before t[4]: the hour less the car's same hour. The car
     # reported at t[1] and then slept: it is not held on (26 Dec 2026).
     house = [(t[1], 13.0), (t[2], 12.0), (t[3], 2.0), (t[5], 12.0)]
@@ -225,6 +295,34 @@ def _the_cars_charging_is_not_learned_as_house_load(tmp_path, monkeypatch):
         live._METER_SLACK_KW,
         live._METER_SLACK_SHARE,
     )
+    # And in the current minute too.
+    data = {const.CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY: "device_tracker.car"}
+    for state, here in (("home", True), ("not_home", False), ("unknown", False)):
+        states = SimpleNamespace(get=lambda _e, s=state: SimpleNamespace(state=s))
+        assert live._is_here(SimpleNamespace(states=states), data) is here
+    assert live._is_here(None, {})
+    # Mark Purcell's: 7.7 kW of house, a 7.4 kW charge at a charger elsewhere.
+    sub = SimpleNamespace(
+        subentry_type=const.SUBENTRY_TYPE_BATTERY_PARTICIPANT,
+        data={
+            const.CONF_BATTERY_PARTICIPANT_POWER_SENSOR: car,
+            const.CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE: True,
+            **data,
+        },
+    )
+    writer = SimpleNamespace(
+        ha_get=lambda _e: {"state": "7.4"}, _kw_scale_factor=lambda _e: 1.0
+    )
+    monkeypatch.setattr(live, "_solver_writer", lambda: writer)
+    for state, off in (("not_home", 0.0), ("home", 7.4)):
+        hass = SimpleNamespace(
+            states=SimpleNamespace(get=lambda _e, s=state: SimpleNamespace(state=s)),
+            config_entries=SimpleNamespace(
+                async_entries=lambda _d: [SimpleNamespace(subentries={"car": sub})]
+            ),
+        )
+        monkeypatch.setattr(live.solver_shared.NATIVE, "hass", hass)
+        assert live.participants_charging_now_kw(7.7) == off
     assert hm.take_off(1.7, [(20.9, None)]) == 1.7
     assert hm.take_off(10.5, [(11.0, "auto")]) == 0.0
     assert hm.take_off(9.0, [(7.0, None), (20.0, None)]) == 2.0

@@ -196,6 +196,31 @@ _METER_SLACK_KW = 0.5
 _METER_SLACK_SHARE = 0.10
 
 
+def _is_here(hass, data) -> bool:
+    """Whether a participant is at the house now, by its Availability sensor;
+    True when it has none."""
+    try:
+        from ..const import (
+            CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY,
+            CONF_BATTERY_PARTICIPANT_AVAILABLE_STATES,
+        )
+    except ImportError:  # pragma: no cover - standalone/cron path
+        from const import (  # type: ignore[no-redef]
+            CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY,
+            CONF_BATTERY_PARTICIPANT_AVAILABLE_STATES,
+        )
+    entity = data.get(CONF_BATTERY_PARTICIPANT_AVAILABLE_ENTITY)
+    if not entity:
+        return True
+    state = hass.states.get(entity)
+    return state is not None and availability.is_available(
+        state.state,
+        availability.available_states(
+            entity, data.get(CONF_BATTERY_PARTICIPANT_AVAILABLE_STATES)
+        ),
+    )
+
+
 def participants_charging_now_kw(meter_kw: float | None = None) -> float:
     """What the battery participants charging inside the whole-house meter
     are charging right now, kW, from each one's own power sensor (a required
@@ -221,6 +246,14 @@ def participants_charging_now_kw(meter_kw: float | None = None) -> float:
       cannot be inside it. With no meter reading, `auto` takes it off, as
       before.
 
+    A car charging somewhere else is in no meter here: one whose Availability
+    sensor says it is away is skipped (nimbus-issues #43: a 7.4 kW charge
+    elsewhere left 0.3 kW of a 7.7 kW house). Without that sensor it counts.
+
+    A participant that names the charger inside the meter (one car, two
+    chargers) has that charger's reading taken off instead, whatever its own
+    sensor says; two cars sharing it count it once.
+
     Charging only (a participant discharging is not taken off). An unreadable
     sensor counts as nothing, so the meter is used as before.
     """
@@ -231,6 +264,7 @@ def participants_charging_now_kw(meter_kw: float | None = None) -> float:
     try:
         from ..const import (
             CONF_BATTERY_PARTICIPANT_CHARGER_METERING,
+            CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SENSOR,
             CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE,
             CONF_BATTERY_PARTICIPANT_POWER_SENSOR,
             DOMAIN,
@@ -241,6 +275,7 @@ def participants_charging_now_kw(meter_kw: float | None = None) -> float:
     except ImportError:  # pragma: no cover - standalone/cron path
         from const import (  # type: ignore[no-redef]
             CONF_BATTERY_PARTICIPANT_CHARGER_METERING,
+            CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SENSOR,
             CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE,
             CONF_BATTERY_PARTICIPANT_POWER_SENSOR,
             DOMAIN,
@@ -256,14 +291,21 @@ def participants_charging_now_kw(meter_kw: float | None = None) -> float:
         return 0.0
     room = meter_kw if meter_kw is not None and math.isfinite(meter_kw) else None
     total = 0.0
+    chargers: set[str] = set()
     for subentry in entries[0].subentries.values():
         if subentry.subentry_type != SUBENTRY_TYPE_BATTERY_PARTICIPANT:
             continue
         data = subentry.data
         metering = data.get(CONF_BATTERY_PARTICIPANT_CHARGER_METERING)
+        charger = data.get(CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SENSOR)
+        if charger:
+            if charger in chargers:
+                continue
+            chargers.add(charger)
+            metering = PARTICIPANT_CHARGER_METERING_INSIDE
         if metering == PARTICIPANT_CHARGER_METERING_OUTSIDE:
             continue
-        sensor = data.get(CONF_BATTERY_PARTICIPANT_POWER_SENSOR)
+        sensor = charger or data.get(CONF_BATTERY_PARTICIPANT_POWER_SENSOR)
         if not sensor:
             continue
         try:
@@ -275,9 +317,11 @@ def participants_charging_now_kw(meter_kw: float | None = None) -> float:
             continue
         charging = max(
             0.0,
-            kw if data.get(CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE) else -kw,
+            kw
+            if charger or data.get(CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE)
+            else -kw,
         )
-        if charging <= 0.0:
+        if charging <= 0.0 or not (charger or _is_here(hass, data)):
             continue
         if metering != PARTICIPANT_CHARGER_METERING_INSIDE and room is not None:
             slack = max(_METER_SLACK_KW, _METER_SLACK_SHARE * charging)
