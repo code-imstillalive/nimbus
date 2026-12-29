@@ -1514,7 +1514,8 @@ def _loads_it_may_be(
     """The stored loads a discovered one may be. A home has many loads, so its
     kind alone is no reason to ask. The best evidence decides: the very same
     sensor (bound as a statistic in one and as an entity in the other), else
-    the same name, else sensors of one Home Assistant device (`equipment`)."""
+    the same name, else a name with all the other's words in it ("Oven", "CB-PW
+    Oven") or sensors of one Home Assistant device (`equipment`)."""
     ids = _sensor_ids(found)
     if same := [d for d in loads if ids & _sensor_ids(d)]:
         return same
@@ -1525,8 +1526,14 @@ def _loads_it_may_be(
     def owners(device: Mapping[str, Any]) -> set[str]:
         return {equipment[i] for i in _sensor_ids(device) if i in equipment}
 
+    def alike(device: Mapping[str, Any]) -> bool:
+        pairs = [
+            (set(a.split()), set(b.split())) for a in called for b in _stems(device)
+        ]
+        return any(a <= b or b <= a for a, b in pairs)
+
     mine = owners(found)
-    return [d for d in loads if mine & owners(d)]
+    return [d for d in loads if alike(d) or mine & owners(d)]
 
 
 def _site_device(device: Mapping[str, Any]) -> str | None:
