@@ -151,6 +151,7 @@ from .const import (
     CONF_SOLVER_CHARGE_START_FIRM_GUARD_ENABLED,
     CONF_SOLVER_CHARGE_START_WAIT_FIRM_ENABLED,
     CONF_SOLVER_CHARGE_TAPER_START_PERCENT,
+    CONF_SOLVER_CURTAILMENT_CONTROL,
     CONF_SOLVER_DEGRADATION_COST_PER_KWH,
     CONF_SOLVER_DISCHARGE_COST,
     CONF_SOLVER_DISPATCH_ARM_SWITCH,
@@ -510,6 +511,8 @@ _SOLVER_ALL_KEYS = _SOLVER_REQUIRED_KEYS + (
     # comment above records, so cfg.get("solver_nowcast_measurement_
     # enabled") can ever see a household's real toggle state.
     CONF_SOLVER_NOWCAST_MEASUREMENT_ENABLED,
+    # Curtailment step 2: solver_plan reads it off cfg each solve.
+    CONF_SOLVER_CURTAILMENT_CONTROL,
     # nimbus issue #1357: the daily quality report reads this off cfg each
     # time it scores a window, so it has to appear here for the same reason
     # the two comments above record -- without it the switch is a silent
@@ -786,6 +789,8 @@ _SOLVER_SWITCH_ENTITY_KEYS = (
     # measurement at all. Without it the switch would be a silent no-op,
     # the exact bug the flex-signals entry above documents.
     CONF_SOLVER_NOWCAST_MEASUREMENT_ENABLED,
+    # Curtailment step 2: the same live-switch path.
+    CONF_SOLVER_CURTAILMENT_CONTROL,
     CONF_SOLVER_SCORE_CONTROLLABLE_LOADS_ENABLED,
     # nimbus #1786: the live switch for the consolidated price.
     CONF_SOLVER_PRICE_CONSOLIDATION_LIVE,

@@ -1241,6 +1241,15 @@ DEFAULT_SOLVER_CHARGE_START_WAIT_FIRM_ENABLED: Final = False
 CONF_SOLVER_NOWCAST_MEASUREMENT_ENABLED: Final = "solver_nowcast_measurement_enabled"
 DEFAULT_SOLVER_NOWCAST_MEASUREMENT_ENABLED: Final = False
 
+# Curtailment step 2 (household, 10 Dec 2026): on when something at this site
+# acts on the plan's curtailment (the battery dispatch blueprint's "Hold solar
+# back" actions, or the household's own automation), so the plan may hold solar
+# back wherever that pays. Off (the default) means nothing does: the plan then
+# only counts on losing what the export limit itself clips, as the inverter
+# would, and never plans a curtailment the site can't carry out.
+CONF_SOLVER_CURTAILMENT_CONTROL: Final = "solver_curtailment_control"
+DEFAULT_SOLVER_CURTAILMENT_CONTROL: Final = False
+
 # nimbus issue #1357: does the EPR/regret scorer's perfect-foresight oracle get
 # to RE-TIME the day's Controllable Loads, or must it serve them exactly when
 # they actually ran?

@@ -229,6 +229,32 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.158.0",
+        "30 Dec 2026",
+        (
+            (
+                "The plan holds solar back only when it has to: it first sells early or "
+                "fills the battery later. The plan chart shows when, and each row why."
+            ),
+            (
+                "Curtailment Control on the Solver tab, off: turn it on when something "
+                "at your home can hold solar back when Nimbus asks."
+            ),
+            (
+                "Mornings: the first hour of each forecast uses the model that does best "
+                "one step ahead."
+            ),
+            (
+                "The drift warning comes on only when a forecast has really got worse than "
+                "its own past week."
+            ),
+            (
+                "Fees shows fees only, and device setup asks before it adds a load you "
+                "already have."
+            ),
+        ),
+    ),
+    (
         "0.157.0",
         "29 Dec 2026",
         (
@@ -3027,6 +3053,14 @@ SETTINGS: dict[str, tuple[str, str]] = {
     "solver_calibrated_objective_enabled": (
         "Equal-cost plans go to the steadier one.",
         "On by default.",
+    ),
+    "solver_curtailment_control": (
+        (
+            "On when the battery dispatch blueprint's Hold solar back actions, or your own "
+            "automation, carry out the plan's curtailment; the plan may then hold solar back "
+            "wherever that pays."
+        ),
+        "Off: the plan only counts on what your export limit clips.",
     ),
     "solver_nowcast_measurement_enabled": (
         "Records how the first forecast period tracks reality.",

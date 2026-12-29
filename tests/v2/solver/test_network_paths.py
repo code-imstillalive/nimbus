@@ -604,7 +604,7 @@ def test_a_circuit_naming_an_unknown_load_is_refused_by_name():
     cd_load = np.where((cd_hrs >= 17) & (cd_hrs < 23), 3.0, 1.0).astype(float)
     cd_imp = np.where((cd_hrs >= 17) & (cd_hrs < 21), 0.45, 0.30)
 
-    def _curtail_day(exp, export_limit, pool=False):
+    def _curtail_day(exp, export_limit, pool=False, can_curtail=True):
         return build_plan(
             periods=PeriodGrid(np.ones(24)),
             grid=GridConfig(
@@ -629,7 +629,7 @@ def test_a_circuit_naming_an_unknown_load_is_refused_by_name():
                     salvage_value=0.10,
                 )
             ],
-            solar=SolarConfig(forecast_kw=cd_solar),
+            solar=SolarConfig(forecast_kw=cd_solar, can_curtail=can_curtail),
             loads=[LoadConfig(name="house", forecast_kw=cd_load)],
             adequacy_loads=[
                 AdequacyLoadConfig(
@@ -720,6 +720,88 @@ def test_a_circuit_naming_an_unknown_load_is_refused_by_name():
     assert _cd_kwh(pool_kw[flexible < 0]) == pytest.approx(8.0, abs=1e-3)
     assert _cd_kwh(moved.solar_curtailed_kw) < 38.13 - 20.0
     assert _grid_money(moved, flexible) <= 3.122 + 1e-3
+
+    # test_a_site_without_curtailment_control_only_loses_what_its_limit_clips
+    # (curtailment step 2, household 10 Dec 2026): with nothing at the site
+    # to act on the plan's curtailment, the plan may not count on holding
+    # solar back. Under a 20 kW limit (above the 10.5 kW solar peak) nothing
+    # is held back, so the negative hours export what the battery can't take.
+    free_site = _curtail_day(predicted, 20.0, can_curtail=False)
+    assert free_site.status == "optimal"
+    assert _cd_kwh(free_site.solar_curtailed_kw) == pytest.approx(0.0, abs=1e-6)
+    assert _cd_kwh(free_site.grid_export_kw[negative]) > 5.0
+    # Under a 5 kW limit, only the solar above the limit, and only with the
+    # export at (its share of) the limit, as the inverter clips it.
+    clipped = _curtail_day(predicted, 5.0, can_curtail=False)
+    assert clipped.status == "optimal"
+    cap = np.maximum(cd_solar - 5.0, 0.0)
+    assert np.all(clipped.solar_curtailed_kw <= cap + 1e-6)
+    held = clipped.solar_curtailed_kw > 1e-4
+    assert np.all(
+        clipped.grid_export_kw[held]
+        >= 5.0 * clipped.solar_curtailed_kw[held] / cap[held] - 1e-6
+    )
+    # The site that can curtail holds back more than one that can't.
+    assert _cd_kwh(clipped.solar_curtailed_kw) < _cd_kwh(limited.solar_curtailed_kw)
+    assert network.solar_clip_bound(True, 9.0, 5.0) == float("inf")
+    assert network.solar_clip_bound(False, 9.0, 5.0) == pytest.approx(4.0)
+    assert network.solar_clip_bound(False, 3.0, 5.0) == 0.0
+    assert network.solar_clip_bound(False, 3.0, float("inf")) == 0.0
+
+    # test_a_sunny_block_is_delivered_without_curtailment_control (30 Dec
+    # 2026): a block fixes the export and stops the battery charging, so the
+    # solar above it had nowhere to go, the plan had no solution and the block
+    # was dropped. The same for a committed 0 and for a price-spike override
+    # that fills the export limit from the battery.
+    def _sunny_block(can_curtail, rate, spike=None):
+        fixed = np.array([np.nan, rate, rate, np.nan])
+        if spike is not None:
+            fixed = np.array([rate, rate, np.nan, np.nan])
+        _solver_lp._lex_calibration_failed_until = 0.0
+        plan = build_plan(
+            periods=PeriodGrid(np.ones(4)),
+            grid=GridConfig(
+                import_price=np.full(4, 0.30),
+                export_price=np.full(4, 0.10),
+                import_limit_kw=20.0,
+                export_limit_kw=10.0,
+                fixed_export_kw=fixed,
+            ),
+            batteries=[
+                BatteryConfig(
+                    name="home",
+                    capacity_kwh=40.0,
+                    initial_soc_kwh=30.0,
+                    min_soc_kwh=2.0,
+                    max_soc_kwh=40.0,
+                    max_charge_kw=10.0,
+                    max_discharge_kw=10.0,
+                    charge_efficiency=0.95,
+                    discharge_efficiency=0.95,
+                    charge_cost=0.005,
+                    discharge_cost=0.01,
+                    salvage_value=0.05,
+                    spike_override_discharge_kw=spike,
+                )
+            ],
+            solar=SolarConfig(forecast_kw=np.full(4, 8.0), can_curtail=can_curtail),
+            loads=[LoadConfig(name="house", forecast_kw=np.ones(4))],
+        )
+        # not a fallback solve either: the first pass had its optimum
+        assert _solver_lp._lex_calibration_failed_until == 0.0
+        assert plan.status == "optimal"
+        return plan
+
+    for rate in (5.0, 0.0):
+        off, on = _sunny_block(False, rate), _sunny_block(True, rate)
+        for block_plan in (off, on):
+            assert block_plan.grid_export_kw[1:3] == pytest.approx([rate, rate])
+            assert block_plan.solar_curtailed_kw[1:3] == pytest.approx([7.0 - rate] * 2)
+        # outside the block the switch-off rule still holds: nothing held back
+        assert off.solar_curtailed_kw[[0, 3]] == pytest.approx([0.0, 0.0], abs=1e-6)
+    spiked = _sunny_block(False, 5.0, spike=10.0)
+    assert spiked.grid_export_kw[0] == pytest.approx(10.0)
+    assert spiked.solar_curtailed_kw[0] == pytest.approx(7.0)
 
 
 def _tank_plan(n=24, **coupling):

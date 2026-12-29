@@ -273,6 +273,7 @@ _FEATURES: _Card = (
         ("forecast_hold_time", "Keep forecast after restart"),
         ("solver_auto_include_known_solar", "Auto-include solar"),
         ("solver_calibrated_objective_enabled", "Calibrated objective"),
+        ("solver_curtailment_control", "Curtailment control"),
         ("solver_nowcast_measurement_enabled", "Nowcast measurement"),
         ("battery_learning_enabled", "Battery learning"),
         ("load_weather_enabled", "Load follows weather"),
@@ -286,9 +287,15 @@ _FEATURES: _Card = (
             "section",
             "Keep forecast: the longest the last good one is used while Nimbus reads back what it has learned, usually a few minutes.",
         ),
-        ("section", "Auto-include solar: finds solar forecast integrations."),
-        ("section", "Calibrated objective: equal plans go to the steadier one."),
-        ("section", "Nowcast: records how forecasts track reality."),
+        # Some notes share a line's space: the card keeps its row's height (24 rows).
+        (
+            "section",
+            "Auto-include solar: finds solar forecast integrations. Calibrated objective: equal plans go to the steadier one.",
+        ),
+        (
+            "section",
+            "Curtailment control: the plan may hold solar back where that pays. Nowcast: records how forecasts track reality.",
+        ),
         (
             "section",
             "Battery learning: shows what 1 % of the battery really gives; the plan doesn't use it.",
@@ -300,9 +307,8 @@ _FEATURES: _Card = (
         ("section", "Offer curve: publishes how the plan responds to price."),
         (
             "section",
-            "Flex signals: publishes flexibility ranges, but each solve is about 9× slower.",
+            "Flex signals: publishes flexibility ranges, but each solve is about 9× slower. Score controllable loads: the score may re-time them.",
         ),
-        ("section", "Score controllable loads: the score may re-time them."),
         (
             "section",
             "Dry run: Nimbus's own dispatcher sends nothing. The Help tab says what each switch costs.",
