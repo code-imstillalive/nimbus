@@ -838,7 +838,7 @@ _DIAGNOSTICS: _Card = (
         ("nimbus_solver_dispatch_dry_run", "Own dispatcher would set"),
         ("nimbus_counterfactual_soc", "Counterfactual SoC"),
         ("nimbus_solver_planned_curtailment_kw", "Solar held back now"),
-        ("nimbus_solver_expected_curtailment_kwh_today", "Held back today"),
+        ("nimbus_solver_expected_curtailment_kwh_today", "Solar to hold back today"),
         # Two notes, not five: the card keeps its row's height (10 rows).
         (
             "section",
@@ -846,7 +846,7 @@ _DIAGNOSTICS: _Card = (
         ),
         (
             "section",
-            "Counterfactual SoC: yesterday's real closing SoC. Discharge efficiency: one leg of the round trip. Solar held back: solar the plan leaves unused; kWh expected.",
+            "Counterfactual SoC: yesterday's real closing SoC. Discharge efficiency: one leg of the round trip.",
         ),
     ],
     "Readings only, for checking the plan.",
