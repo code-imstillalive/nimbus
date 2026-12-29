@@ -368,21 +368,23 @@ function path(x, pts, X, Y, step){ let first = true, py = 0; for (const [t, v] o
 
 /* ---------- forecast table, ported from the Control Panel card ---------- */
 // The price columns that say nothing in this plan (as in the Control Panel card): hidden, one press shows them.
-function unusedColumns(plan, settings){
+function unusedColumns(plan, settings, shown){
   const rows = Array.isArray(plan) ? plan : [], num = (v) => parseFloat(v) || 0;
   const moved = (p) => p.import_price_source === "consolidated" && p.consolidated_import_price != null && !isNaN(parseFloat(p.consolidated_import_price));
-  const fee = (p) => num(p.import_price) - num(moved(p) ? p.consolidated_import_price : p.import_price_raw);
+  const seen = Array.isArray(shown) ? shown : rows, base = (p) => p.import_price_before_fees != null ? p.import_price_before_fees : moved(p) ? p.consolidated_import_price : p.import_price_raw;
+  const fee = (p) => num(p.import_price) - num(base(p));
   const set = settings || {}, rates = [1, 2, 3].map((n) => set["solver_p2p_block_" + n + "_rate_kw"]).concat(set.solver_p2p_bonus_price);
   const p2p = rates.some((v) => v == null || num(v) > 0) || set.solver_p2p_settlement_history_sensor || set.solver_p2p_matched_rate_forecast_sensor || set.solver_p2p_matched_rate_forecast_sensor_2
     || rows.some((p) => num(p.p2p_rate) > 0 || num(p.bonus_price) > 0);
-  return [rows.some((p) => Math.abs(fee(p)) >= 0.0005) ? "" : "Fees", rows.some(moved) ? "" : "Cons", p2p ? "" : "P2P"].filter(Boolean);
+  return [seen.some((p) => Math.abs(fee(p)) >= 0.0005) ? "" : "Fees", seen.some(moved) ? "" : "Cons", p2p ? "" : "P2P"].filter(Boolean);
 }
 const allColumns = () => { try { return localStorage.getItem('nimbus_all_columns') === '1'; } catch (_) { return false; } };
 document.addEventListener('click', (e) => { if (!e.target.closest('[data-cols]')) return; try { localStorage.setItem('nimbus_all_columns', allColumns() ? '0' : '1'); } catch (_) {} built = {}; show(); });
 function forecastTable(rows, more){
-  const unused = unusedColumns(rows, CFG).filter((c) => !(c === 'P2P' && noP2p)), all = allColumns(), hid = (c) => !all && unused.includes(c);
-  const realGridNow = DC._numAsKw(DC._gridEntity, NaN) * GRIDSIGN, realBattNow = DC._numAsKw(DC._battEntity, NaN) * DC._battSign();
   const key = (t) => { const d = new Date(t); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); };
+  const seen = more ? rows : rows.filter((p) => key(p.time) === key(rows[0].time));
+  const unused = unusedColumns(rows, CFG, seen).filter((c) => !(c === 'P2P' && noP2p)), all = allColumns(), hid = (c) => !all && unused.includes(c);
+  const realGridNow = DC._numAsKw(DC._gridEntity, NaN) * GRIDSIGN, realBattNow = DC._numAsKw(DC._battEntity, NaN) * DC._battSign();
   let day = null, net = 0, p2p = 0, n = 0, ext = false, dn = 'Total'; const out = [];
   for (let i = 0; i < rows.length; i++) {
     const p = rows[i];
@@ -394,9 +396,10 @@ function forecastTable(rows, more){
     day = key(p.time); if (!ext) n++;
     net += parseFloat(p.net_cost) || 0;
     p2p += (parseFloat(p.bonus_price) || 0) * (parseFloat(p.export_bonus_kw) || 0) * (parseFloat(p.hours) || 0);
-    const buy = (parseFloat(p.import_price_raw) || 0) * 100;
+    const before = parseFloat(p.import_price_before_fees);
     const cons = p.import_price_source === 'consolidated' && p.consolidated_import_price != null && !isNaN(parseFloat(p.consolidated_import_price));
-    const base = cons ? parseFloat(p.consolidated_import_price) * 100 : buy;
+    const buy = !cons && !isNaN(before) ? before * 100 : (parseFloat(p.import_price_raw) || 0) * 100;
+    const base = !isNaN(before) ? before * 100 : cons ? parseFloat(p.consolidated_import_price) * 100 : buy;
     const fees = (parseFloat(p.import_price) || 0) * 100 - base;
     const consC = cons ? base - buy : null;
     const spot = (parseFloat(p.export_price) || 0) * 100, bonus = parseFloat(p.bonus_price) || 0;
@@ -1019,9 +1022,9 @@ function solverRest(){
     fc.forEach((p, i) => { const d = p.time.slice(0, 10); if (day !== null && d !== day) { rows += tot(); net = 0; p2p = 0; } day = d;
       const xh = hbAt(i), bkw = xh ? (parseFloat(xh.discharge_kw) || 0) - (parseFloat(xh.charge_kw) || 0) : p.battery_kw, soc = xh ? xh.soc_pct : p.soc_pct;
       net += p.net_cost; p2p += p.bonus_price * p.export_bonus_kw * p.hours;
-      const cs = p.import_price_source === 'consolidated' && p.consolidated_import_price != null, base = cs ? p.consolidated_import_price : p.import_price_raw, shift = (base - p.import_price_raw) * 100;
+      const cs = p.import_price_source === 'consolidated' && p.consolidated_import_price != null, bf = p.import_price_before_fees, base = bf != null ? bf : cs ? p.consolidated_import_price : p.import_price_raw, buy = cs ? p.import_price_raw : base, shift = (base - p.import_price_raw) * 100;
       const r = p.p2p_rate != null ? p.p2p_rate : (p.bonus_price > 0.01 ? p.export_price + p.bonus_price : 0), gk = p.load_kw - p.solar_kw - p.battery_kw;
-      rows += '<tr><td>' + T(p.time) + '</td><td style="color:#ff8a9b">' + (p.import_price_raw * 100).toFixed(1) + '</td><td>' + ((p.import_price - base) * 100).toFixed(1) + '</td><td style="color:' + LC.vio + '">' + (cs ? (shift > 0 ? '+' : '') + shift.toFixed(1) : '') + '</td><td>' + (p.export_price * 100).toFixed(1) + '</td>' +
+      rows += '<tr><td>' + T(p.time) + '</td><td style="color:#ff8a9b">' + (buy * 100).toFixed(1) + '</td><td>' + ((p.import_price - base) * 100).toFixed(1) + '</td><td style="color:' + LC.vio + '">' + (cs ? (shift > 0 ? '+' : '') + shift.toFixed(1) : '') + '</td><td>' + (p.export_price * 100).toFixed(1) + '</td>' +
         '<td>' + (r > 0.001 ? '<span class="p2p">' + (r * 100).toFixed(1) + (p.p2p_share != null ? ' · ' + Math.round(p.p2p_share * 100) + '%' : '') + '</span>' : '<span style="color:var(--faint)">0</span>') + '</td><td>' + p.load_kw.toFixed(1) + '</td><td>' + p.solar_kw.toFixed(1) + '</td>' +
         '<td style="color:' + (bkw > 0.05 ? LC.ok : bkw < -0.05 ? LC.sun : 'var(--faint)') + '">' + bkw.toFixed(1) + (p.export_bonus_kw > 0 ? ' <span class="p2p">⚡</span>' : '') + '</td><td style="color:' + (gk > 0.05 ? LC.sun : gk < -0.05 ? LC.ok : 'var(--faint)') + '">' + (Math.abs(gk) >= 0.05 ? gk.toFixed(1) : '0.0') + '</td><td>' + Math.round(soc) + '%</td><td style="color:' + (p.net_cost < 0 ? LC.ok : LC.sun) + '">' + p.net_cost.toFixed(2) + '</td></tr>'; });
     if (day) rows += tot();

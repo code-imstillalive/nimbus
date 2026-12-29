@@ -11,6 +11,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **A car counts at the house meter only while it is home.** Where a car has an Availability sensor, its charging comes off the house meter only while that says it is here, in the current minute and in the history the forecast learns from. A car charging elsewhere was taken off a meter that never carried it. Asked for by Mark Purcell.
 - **The nightly record counts what a car gives**, not only what it takes. Asked for by Mark Purcell.
 - **One car, two chargers.** *Power of the charger inside the meter* names the one the house meter carries; its reading comes off the meter instead of the car's. *That charger sensor is right since* is for a sensor that was wrong before some day: the hours before it in which the charger shows charging are left out of what the house forecast learns from. Asked for by Mark Purcell.
+- **Fees shows fees only.** Past the first price source's own rows a second source sets the price, and the forecast tables showed the difference between the two as *Fees*, on a home with none. A price event was shown as a fee too. The plan now says what each such row cost before fees (`import_price_before_fees`), and *Buy* and *Fees* in the Control Panel, the Solver tab and Lightstream go by it. The *Fees* and *Cons* columns are hidden when none of the rows shown has one; before, one anywhere in the plan kept them. The plan itself is unchanged. Found by Mark Purcell.
 
 ## [0.157.0] - 2026-12-29
 

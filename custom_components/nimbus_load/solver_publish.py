@@ -1452,6 +1452,26 @@ def _sell_value(row: dict[str, Any]) -> float:
     return float(row.get("export_price") or 0.0) + float(row.get("bonus_price") or 0.0)
 
 
+def price_before_fees(
+    forecast: list[dict[str, Any]], import_price: list[float], fees: list[float]
+) -> None:
+    """Names each row's buy price before fees where neither
+    `import_price_raw` nor a consolidated price is that already.
+
+    The rest of the difference is not a fee: past the first price source's
+    rows a second source sets the price, and the trust easing, the
+    false-spike guard and the learned correction move it. The tables showed
+    all of it as Fees, on a home with none (Mark Purcell, 29 Dec 2026)."""
+    for row, price, fee in zip(forecast, import_price, fees, strict=False):
+        said = row.get("import_price_raw")
+        if row.get("import_price_source") == "consolidated":
+            moved = row.get("consolidated_import_price")
+            said = said if moved is None else moved
+        before = round(float(price) - fee, 4)
+        if said is None or abs(before - said) > 0.00015:
+            row["import_price_before_fees"] = before
+
+
 def plan_row_reasons(
     forecast: list[dict[str, Any]], fixed_export_kw: Any = None
 ) -> list[str]:
@@ -2742,6 +2762,15 @@ def publish_plan(
             "dispatch_mode"
         ) == solver_shared.DISPATCH_MODE_HOLD and not forecast[0].get("dispatch_hold"):
             forecast[0]["dispatch_mode"] = solver_shared.DISPATCH_MODE_SELF_CONSUME
+    flat_fee = sw._cfg_num(cfg, "solver_flat_fee_rate", 0.0)
+    price_before_fees(
+        forecast,
+        import_price,
+        [
+            sw.import_fee_rate(cfg, sw._local(t).hour) + flat_fee
+            for t in grid_times[:n_periods]
+        ],
+    )
     p2p_short = p2p_block_short(plan, forecast)
     # Mark Purcell's audit, rule 12: every row says why (plan_row_reasons()),
     # after the period-0 adjustments above so period 0's code matches its mode.
