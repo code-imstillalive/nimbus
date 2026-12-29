@@ -464,6 +464,8 @@ Neither touches a charge already running, a discharge, a P2P block or a price sp
     same two for the present period, `next_curtailment_from` and
     `expected_curtailment_kwh_tomorrow` are attributes of the plan sensor.
     The Solver tab's plan chart draws it as a dashed yellow line.
+    Solar feeding a flexible load or a car is used, not held back: it has its
+    own `flow_pv_to_flexible_kw`.
   - Nimbus does not limit any inverter. Every site is planned as able to
     hold solar back. On a site that cannot, the solar the plan shows as held
     back is exported.
