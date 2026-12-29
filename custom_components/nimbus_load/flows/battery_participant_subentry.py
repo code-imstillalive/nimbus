@@ -80,6 +80,7 @@ from ..const import (
     CONF_BATTERY_PARTICIPANT_SHARED_CHARGER_MAX_KW,
     CONF_BATTERY_PARTICIPANT_SOC_SENSOR,
     CONF_BATTERY_PARTICIPANT_TRIP_CALENDAR_ENTITY,
+    CONF_BATTERY_PARTICIPANT_TRIP_ENERGY,
     DEFAULT_PARTICIPANT_KWH_PER_100KM,
     PARTICIPANT_AFTER_SWAP_BOTH,
     PARTICIPANT_AFTER_SWAP_DISCHARGE_ONLY,
@@ -380,6 +381,14 @@ def _schema(defaults: dict[str, Any], currency: str | None = None) -> vol.Schema
         or DEFAULT_PARTICIPANT_KWH_PER_100KM,
         _KWH_PER_100KM_SELECTOR,
     )
+    # #2914: the trip's energy leaves the car's battery in the plan. Off
+    # unless switched on.
+    schema_dict[
+        vol.Optional(
+            CONF_BATTERY_PARTICIPANT_TRIP_ENERGY,
+            default=bool(defaults.get(CONF_BATTERY_PARTICIPANT_TRIP_ENERGY, False)),
+        )
+    ] = selector.BooleanSelector()
     # Optional, and genuinely optional: without it the FULL trip distance is
     # required, which is conservative in the right direction -- the pack ends up
     # fuller than strictly needed, never emptier. With it, a trip already under

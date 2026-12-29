@@ -496,6 +496,11 @@ DEFAULT_PARTICIPANT_KWH_PER_100KM: Final = 18.0
 # is conservative in the right direction -- the pack ends up fuller than
 # strictly needed, never emptier.
 CONF_BATTERY_PARTICIPANT_ODOMETER_ENTITY: Final = "battery_participant_odometer_entity"
+# #2914: take a calendar trip's energy out of the car's battery in the plan,
+# count the car as away for the length of the event, and give every trip in
+# the horizon its own charge target. Off (the default): only the soonest
+# trip's target, and the planned level stays flat after departure.
+CONF_BATTERY_PARTICIPANT_TRIP_ENERGY: Final = "battery_participant_trip_energy"
 # #2140 (Mark Purcell, 28 Oct 2026: "do both"): what flex telemetry reports
 # this participant as. `auto` (the default) is a vehicle when a departure
 # hour or a trip calendar is set; `vehicle` and `stationary` override that

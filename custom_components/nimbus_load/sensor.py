@@ -5219,9 +5219,12 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
         house_id = self._house_sensor()
         house = self._reading(house_id, power=True)
         outside = 0.0
+        silent: list[str] = []
         for sensor_id, car_positive_is_charge in self._outside_participants():
             car = self._reading(sensor_id, power=True)
-            if car is not None:
+            if car is None:
+                silent.append(sensor_id)
+            else:
                 outside += max(0.0, car if car_positive_is_charge else -car)
         grid_at = self._reported(grid_id)
         battery_at = self._reported(battery_id)
@@ -5295,6 +5298,8 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
             "house_sensor": house_id,
             "house_kw": None if house is None else round(house, 2),
             "cars_outside_house_meter_kw": round(outside, 2),
+            # Counted as 0 kW above: a sleeping car, or one that charges unseen.
+            "cars_outside_not_reading": silent,
             "readings_paired_within_s": (
                 None if pair_gap is None else round(pair_gap, 1)
             ),

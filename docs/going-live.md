@@ -335,6 +335,8 @@ property's main supply. It happened on one household's site: 30 kW battery
    grid meter. The grid meter still cuts at once when import passes the
    limit. Without one, the allowance moves only on grid and battery readings
    taken within 2 s of each other. `worked_out_from` on the sensor says which.
+   A car outside the house meter whose power sensor gives no number counts as
+   0 kW; `cars_outside_not_reading` names it.
 4. Also import **Nimbus site import guard**
    (`https://github.com/code-imstillalive/nimbus/blob/main/blueprints/automation/nimbus/site_import_guard.yaml`)
    and point it at the number entity that sets your battery's charge power.
