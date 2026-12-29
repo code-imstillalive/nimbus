@@ -8,11 +8,17 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
-- **The allowed charge names a car it can't see.** A car charging outside the house meter counts as 0 kW while its power sensor gives no number. `cars_outside_not_reading` on the allowed-charge sensor now lists such cars. Asked for by Mark Purcell.
+## [0.157.0] - 2026-12-29
+
+**Tabs that update themselves, and device setup asks before it adds what the home already has.**
+
 - **Nimbus tabs that update themselves.** A new dashboard takes the standard tabs from the installed release each time it opens, so after an update you only refresh the page. Add it from **Settings → Dashboards → + Add Dashboard → Nimbus**, or press **Self-updating tabs** on the Help tab. Its cards can't be moved or edited; Home Assistant's *Take control* turns it into an ordinary dashboard, which then stops updating itself. Dashboards you already have are not changed, and Nimbus itself still writes none.
-- **A car's trips empty its battery in the plan (experimental, off).** With a Trip calendar, the planned level stayed flat after departure and only the next trip was charged for, so the plan was short of the room a car has when it comes back. Switched on for a car with *Take trip energy out of the battery*, each trip's energy leaves the battery while the event runs, at no price and outside the house's use; the car counts as away for that time; and every trip in the plan gets its own charge target ([#2914](https://github.com/code-imstillalive/nimbus/issues/2914)). Design by noosso.
-- **An unknown region names its fix.** With no region or postcode, `sensor.nimbus_flex_telemetry` now says to set **Site postcode** in Configure; it only described the phone. Reported by Mark Purcell.
 - **Device setup no longer offers the solar or battery you already have as a new one.** Home Assistant's Energy Dashboard often lists one solar system as its strings, or one battery under a second set of counters. Nimbus saw other sensors, called each a new device and ticked it, so saving put the same equipment in twice. It now asks, on a page of its own and with nothing ticked: *part of what I already have*, or *a device of its own*. The answer is remembered, and can be taken back on the same screen. Reported by Mark Purcell.
+- **A car's trips empty its battery in the plan (experimental, off).** With a Trip calendar, the planned level stayed flat after departure and only the next trip was charged for, so the plan was short of the room a car has when it comes back. Switched on for a car with *Take trip energy out of the battery*, each trip's energy leaves the battery while the event runs, at no price and outside the house's use; the car counts as away for that time; and every trip in the plan gets its own charge target ([#2914](https://github.com/code-imstillalive/nimbus/issues/2914)). Design by noosso.
+- **The allowed charge names a car it can't see.** A car charging outside the house meter counts as 0 kW while its power sensor gives no number. `cars_outside_not_reading` on the allowed-charge sensor now lists such cars. Asked for by Mark Purcell.
+- **An unknown region names its fix.** With no region or postcode, `sensor.nimbus_flex_telemetry` now says to set **Site postcode** in Configure; it only described the phone. Reported by Mark Purcell.
+- Install shapes (#2394): the tabs: every install, once the new dashboard is added. Device setup: homes whose Energy Dashboard lists solar as strings, or a battery under other counters. Trips: homes with a car, a Trip calendar and the new switch on. The allowed charge: homes with a car outside the house meter. The region: homes with no region or postcode.
+- Internal: tests 1020 -> 1020 (named parts in existing tests).
 
 ## [0.156.0] - 2026-12-29
 
@@ -27,6 +33,16 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **The home's region no longer follows a phone.** With the Companion App on one phone, Nimbus took the region from where that phone was, so a Queensland home became Tasmania on a trip. The postcode in Configure now comes first, and a phone more than 50 km from home is ignored. Without an AEMO sensor set, this also chose which region's pre-dispatch prices were read. Reported by Mark Purcell.
 - Install shapes (#2394): the clock: any device in another time zone than the home; nothing changes on one at home. The archive: every install that ran `rescore_history` over more than one day, or has a P2P settlement that arrives late. The turned-over battery line: homes whose battery sensor counts charging as positive. The region: Australian homes in the NEM with the Companion App on one phone.
 - Internal: tests 1020 -> 1020 (named parts in existing tests).
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at 7bbf7c75** (restarted 29 Dec; read through 00:19). The screen checks below were made on 28 Dec on the same files, before the merge.
+  - All 131 Nimbus entities carrying a version read 0.156.0. Plan `optimal` after the restart, all 67 Solver numbers unchanged, no Nimbus ERROR line and no Nimbus repair.
+  - **The home's clock:** the standard dashboard's cards and nine Lightstream views opened on browsers set to Brisbane, Sydney and Los Angeles: the same hours and days on all three, no browser error. The Forecaster chart's axis was compared by eye.
+  - **The archive:** a six-day re-score archived all the older days, by the log's own line for each.
+  - **The Forecaster's legend:** the battery level read 46.2 %, where the build before read 70.6 %.
+  - **Matrix:** of 27 periods of the plan at hand that read HOLD, 13 now say what the battery does; the 14 left are holds in the plan itself.
+  - The dashboard and its card boxes are the same as in 0.155.0.
+  - **A battery sensor that counts charging as positive** (pretended in the browser): the forecast, its past and its bounds turn over as soon as the setting changes.
+  - Not exercised on devhub, covered by tests: a phone away from home and the postcode setting; the re-score after a late P2P settlement. Not covered: a real phone in another time zone.
+- Consumer check: no setting, entity or attribute is added, moved or renamed. The lines of the Forecaster chart have new names, so a dashboard that copies those names keeps its own. Refresh the page; no tab needs to be added again. If you ran `rescore_history` on 0.154.0 or 0.155.0, run it once more.
 
 ## [0.155.0] - 2026-12-28
 
