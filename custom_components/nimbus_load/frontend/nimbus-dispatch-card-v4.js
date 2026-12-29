@@ -77,19 +77,22 @@ function nimbusDispatchNoP2p(hass, plan) {
     && !rows.some((p) => parseFloat(p.p2p_rate) > 0 || parseFloat(p.bonus_price) > 0);
 }
 
-// The price columns of the forecast table that say nothing in this plan: no fee
-// (0.05 c or more) and no consolidated price in any of its periods. P2P goes by
+// The price columns of the forecast table that say nothing here: no fee (0.05 c
+// or more) and no consolidated price in the rows shown (`shown`, else the whole
+// plan). A fee is what is on top of import_price_before_fees, published where
+// something else than a fee moved the price too. P2P goes by
 // whether it is set up, in any country: a block with a rate, a bonus price or a
 // P2P sensor keeps it, also while nothing is matched. `settings` are the
 // attributes of sensor.nimbus_solver_config; one still unread counts as set.
-function nimbusDispatchUnusedColumns(plan, settings) {
+function nimbusDispatchUnusedColumns(plan, settings, shown) {
   const rows = Array.isArray(plan) ? plan : [], num = (v) => parseFloat(v) || 0;
   const moved = (p) => p.import_price_source === "consolidated" && p.consolidated_import_price != null && !isNaN(parseFloat(p.consolidated_import_price));
-  const fee = (p) => num(p.import_price) - num(moved(p) ? p.consolidated_import_price : p.import_price_raw);
+  const seen = Array.isArray(shown) ? shown : rows, base = (p) => p.import_price_before_fees != null ? p.import_price_before_fees : moved(p) ? p.consolidated_import_price : p.import_price_raw;
+  const fee = (p) => num(p.import_price) - num(base(p));
   const set = settings || {}, rates = [1, 2, 3].map((n) => set["solver_p2p_block_" + n + "_rate_kw"]).concat(set.solver_p2p_bonus_price);
   const p2p = rates.some((v) => v == null || num(v) > 0) || set.solver_p2p_settlement_history_sensor || set.solver_p2p_matched_rate_forecast_sensor || set.solver_p2p_matched_rate_forecast_sensor_2
     || rows.some((p) => num(p.p2p_rate) > 0 || num(p.bonus_price) > 0);
-  return [rows.some((p) => Math.abs(fee(p)) >= 0.0005) ? "" : "Fees", rows.some(moved) ? "" : "Cons", p2p ? "" : "P2P"].filter(Boolean);
+  return [seen.some((p) => Math.abs(fee(p)) >= 0.0005) ? "" : "Fees", seen.some(moved) ? "" : "Cons", p2p ? "" : "P2P"].filter(Boolean);
 }
 
 class NimbusDispatchCardV4 extends HTMLElement {
@@ -897,9 +900,12 @@ class NimbusDispatchCardV4 extends HTMLElement {
     // math, same TOTAL-row-then-stop-at-midnight behaviour, same P2P
     // field semantics -- only the rendering is this card's own dark
     // styling. Column math, verbatim from that markdown card's own Jinja:
-    //   Buy¢  = import_price_raw * 100         (raw commodity price only)
+    //   Buy¢  = import_price_raw * 100         (raw commodity price only), or
+    //           import_price_before_fees where another source or a guard set
+    //           the price of a row that is not consolidated
     //   Fees¢ = (import_price - base) * 100    (TOU/certs on top), where
-    //           base is consolidated_import_price on a row whose
+    //           base is import_price_before_fees where it is published, else
+    //           consolidated_import_price on a row whose
     //           import_price_source is "consolidated" (#1786 live), else
     //           import_price_raw. Household, 19 Oct 2026: with
     //           consolidation driving the plan, the old formula showed
@@ -996,12 +1002,13 @@ class NimbusDispatchCardV4 extends HTMLElement {
       ftDayNet += parseFloat(p.net_cost) || 0;
       ftDayP2p += (parseFloat(p.bonus_price) || 0) * (parseFloat(p.export_bonus_kw) || 0) * (parseFloat(p.hours) || 0);
 
-      const buyC = (parseFloat(p.import_price_raw) || 0) * 100;
+      const before = parseFloat(p.import_price_before_fees);
       const consRow = p.import_price_source === 'consolidated'
         && p.consolidated_import_price !== null
         && p.consolidated_import_price !== undefined
         && !isNaN(parseFloat(p.consolidated_import_price));
-      const baseC = consRow ? parseFloat(p.consolidated_import_price) * 100 : buyC;
+      const buyC = !consRow && !isNaN(before) ? before * 100 : (parseFloat(p.import_price_raw) || 0) * 100;
+      const baseC = !isNaN(before) ? before * 100 : consRow ? parseFloat(p.consolidated_import_price) * 100 : buyC;
       const feesC = ((parseFloat(p.import_price) || 0) * 100) - baseC;
       const consC = consRow ? baseC - buyC : null;
       const consCell = consC === null
@@ -1111,10 +1118,10 @@ class NimbusDispatchCardV4 extends HTMLElement {
     }
     const forecastRows = ftRows.join('');
     // Fees, Cons and P2P only where they say something (Mark Purcell, 28 Dec 2026).
-    // Looked for in the whole plan, not only in the rows shown, so a column is
-    // back with the first plan after a fee is entered or consolidation is on.
-    // The link beside the legend shows them anyway.
-    const ftUnused = nimbusDispatchUnusedColumns(fc, (hass.states['sensor.nimbus_solver_config'] || {}).attributes)
+    // Fees and Cons go by the rows shown: a column of 0.0 says nothing, whatever
+    // tomorrow has (Mark Purcell, 29 Dec 2026). The link beside the legend shows
+    // them anyway.
+    const ftUnused = nimbusDispatchUnusedColumns(fc, (hass.states['sensor.nimbus_solver_config'] || {}).attributes, fc.slice(0, ftPeriodCount))
       .filter((c) => !(c === 'P2P' && this._noP2p));
     let ftAll = false;
     try { ftAll = window.localStorage.getItem('nimbus_all_columns') === '1'; } catch (e) { /* per-viewer only */ }

@@ -434,20 +434,30 @@ def test_row_html_emits_source_time_and_column_classes():
             "{import_price: .32, import_price_raw: .3, "
             "import_price_source: 'consolidated', consolidated_import_price: .32}"
         )
+        # Mark Purcell, 29 Dec 2026: a second price source is not a fee, and
+        # a fee in rows that are not shown does not bring the column.
+        other = (
+            "{import_price: .2092, import_price_raw: .2047, "
+            "import_price_source: 'secondary', import_price_before_fees: .2092}"
+        )
         out = subprocess.run(
             [
                 "node",
                 "-e",
                 (
                     f"{body} console.log(JSON.stringify([[], [{plain}], [{plain},{fee}],"
-                    f" [{plain},{moved}], [{fee},{moved}]].map((p) => {name}(p))))"
+                    f" [{plain},{moved}], [{fee},{moved}], [{plain},{other}]]"
+                    f".map((p) => {name}(p)).concat([{name}([{plain},{fee}], {{}}, [{plain}])])))"
                 ),
             ],
             capture_output=True,
             text=True,
             check=True,
         ).stdout.strip()
-        assert out == '[["Fees","Cons"],["Fees","Cons"],["Cons"],["Fees"],[]]'
+        assert out == (
+            '[["Fees","Cons"],["Fees","Cons"],["Cons"],["Fees"],[],'
+            '["Fees","Cons"],["Fees","Cons"]]'
+        )
         # P2P goes by its settings (nimbus-issues 48): a home with none loses
         # the column in any country; one still unread, or any set, keeps it.
         rate = "solver_p2p_block_{}_rate_kw"
