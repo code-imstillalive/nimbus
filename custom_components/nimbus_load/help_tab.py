@@ -229,6 +229,28 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.157.0",
+        "29 Dec 2026",
+        (
+            (
+                "Tabs that update themselves: press Self-updating tabs on this "
+                "page once. After an update you only refresh the page."
+            ),
+            (
+                "Device setup asks before it adds solar or a battery the home "
+                "may already have."
+            ),
+            (
+                "Cars, experimental and off: with a Trip calendar, each trip's "
+                "energy leaves the car's battery in the plan."
+            ),
+            (
+                "The allowed charge names a car whose power sensor gives no "
+                "number, and an unknown region names the setting that fixes it."
+            ),
+        ),
+    ),
+    (
         "0.156.0",
         "29 Dec 2026",
         (
