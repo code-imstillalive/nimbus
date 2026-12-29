@@ -43,9 +43,10 @@ try:
 except ImportError:  # pragma: no cover - standalone/cron path
     from solver import elements  # type: ignore[no-redef]
 try:
-    from .. import availability, solver_shared
+    from .. import availability, participant_live, solver_shared
 except ImportError:  # pragma: no cover - standalone/cron path
     import availability  # type: ignore[no-redef]
+    import participant_live  # type: ignore[no-redef]
     import solver_shared  # type: ignore[no-redef]
 
 from .extra_batteries import (
@@ -415,7 +416,15 @@ def _resolve_battery_participant_history(
     for subentry in entries[0].subentries.values():
         if subentry.subentry_type != SUBENTRY_TYPE_BATTERY_PARTICIPANT:
             continue
-        data = subentry.data
+        live_states = solver_shared.SubentryStates(
+            solver_shared.NATIVE.hass,
+            participant_live.entity_ids(
+                subentry.subentry_id, getattr(subentry, "title", None)
+            ),
+        )
+        data = participant_live.resolve(
+            subentry.data, getattr(subentry, "title", None), live_states
+        )
         name = data.get(CONF_BATTERY_PARTICIPANT_NAME) or subentry.subentry_id
         capacity_kwh = float(data.get(CONF_BATTERY_PARTICIPANT_CAPACITY_KWH) or 0.0)
         power_sensor = data.get(CONF_BATTERY_PARTICIPANT_POWER_SENSOR)

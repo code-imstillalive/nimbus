@@ -27,6 +27,7 @@ NOW = datetime(2026, 9, 21, 0, 10, tzinfo=ZoneInfo("Australia/Brisbane"))
 class Disk:
     def __init__(self, data=None, broken=False):
         self.data, self.broken, self.saves = data, broken, 0
+        self.fail_save = False
 
     async def async_load(self):
         if self.broken:
@@ -34,6 +35,8 @@ class Disk:
         return self.data
 
     async def async_save(self, data):
+        if self.fail_save:
+            raise OSError("disk")
         self.saves += 1
         self.data = data
 
@@ -81,6 +84,36 @@ def test_a_days_score_is_archived_once_and_again_when_it_changes(disk):
         and disk.data["2026-09-20"]["epr"] == 0.95
     )
     assert asyncio.run(qh.async_load_quality_history(hass, "hub1")) == disk.data
+
+    # test_every_re_scored_day_reaches_the_archive_not_only_the_published_one
+    # nimbus #2911: rescore_history over three days archived only the newest.
+    disk.data = {"2026-09-18": {"epr": 0.1, "regret_dollars": 56.76}}
+    qh.reset_quality_history_cache()
+    for day, regret in (("2026-09-18", 1.49), ("2026-09-19", 0.92)):
+        qh.note_rescored(
+            day,
+            {
+                "latest_date": day,
+                "epr": 0.9,
+                "regret_dollars": regret,
+                "j_ref_hourly": [0.0732],
+                "history": {day: {"p": 1} if day == "2026-09-19" else {}},
+            },
+        )
+    disk.fail_save = True  # a write that fails keeps them for the next plan
+    assert asyncio.run(qh.async_capture_quality_day(_hass(_report()), "h")) is False
+    disk.fail_save = False
+    assert asyncio.run(qh.async_capture_quality_day(_hass(_report()), "h")) is True
+    assert {d: r.get("regret_dollars") for d, r in disk.data.items()} == {
+        "2026-09-18": 1.49,
+        "2026-09-19": 0.92,
+        "2026-09-20": None,
+    }
+    assert disk.data["2026-09-18"]["j_ref_hourly"] == [0.0732]
+    assert disk.data["2026-09-19"]["provisional"] is True
+    saves = disk.saves
+    assert asyncio.run(qh.async_capture_quality_day(_hass(_report()), "h")) is False
+    assert disk.saves == saves and not qh._RESCORED
 
 
 @pytest.mark.parametrize(

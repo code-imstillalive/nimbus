@@ -42,11 +42,15 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_integration
 
-from . import known_sources
+from . import household_members, known_sources, member_switch, sensor_flattened
 from .const import (
+    CONF_BATTERY_LEARNING_ENABLED,
+    CONF_LOAD_WEATHER_ENABLED,
     CONF_SOLVE_ON_PRICE_CHANGE,
     CONF_SOLVER_AUTO_INCLUDE_KNOWN_SOLAR,
     CONF_SOLVER_CALIBRATED_OBJECTIVE_ENABLED,
+    CONF_SOLVER_CHARGE_START_FIRM_GUARD_ENABLED,
+    CONF_SOLVER_CHARGE_START_WAIT_FIRM_ENABLED,
     CONF_SOLVER_CURTAILMENT_CONTROL,
     CONF_SOLVER_DISPATCH_DRY_RUN,
     CONF_SOLVER_FLEX_SIGNALS_ENABLED,
@@ -55,12 +59,18 @@ from .const import (
     CONF_SOLVER_OFFER_CURVE_ENABLED,
     CONF_SOLVER_PRICE_CONSOLIDATION_LIVE,
     CONF_SOLVER_PRICE_EVENT_ENABLED,
+    CONF_SOLVER_PRICE_LEARNING_ENABLED,
+    CONF_SOLVER_PRICE_LEARNING_LIVE,
     CONF_SOLVER_PRICE_SPIKE_OVERRIDE_ARMED,
     CONF_SOLVER_SCORE_CONTROLLABLE_LOADS_ENABLED,
     CONF_SOLVER_STOCHASTIC_DISPATCH,
+    DEFAULT_BATTERY_LEARNING_ENABLED,
+    DEFAULT_LOAD_WEATHER_ENABLED,
     DEFAULT_SOLVE_ON_PRICE_CHANGE,
     DEFAULT_SOLVER_AUTO_INCLUDE_KNOWN_SOLAR,
     DEFAULT_SOLVER_CALIBRATED_OBJECTIVE_ENABLED,
+    DEFAULT_SOLVER_CHARGE_START_FIRM_GUARD_ENABLED,
+    DEFAULT_SOLVER_CHARGE_START_WAIT_FIRM_ENABLED,
     DEFAULT_SOLVER_CURTAILMENT_CONTROL,
     DEFAULT_SOLVER_DISPATCH_DRY_RUN,
     DEFAULT_SOLVER_FLEX_SIGNALS_ENABLED,
@@ -69,6 +79,8 @@ from .const import (
     DEFAULT_SOLVER_OFFER_CURVE_ENABLED,
     DEFAULT_SOLVER_PRICE_CONSOLIDATION_LIVE,
     DEFAULT_SOLVER_PRICE_EVENT_ENABLED,
+    DEFAULT_SOLVER_PRICE_LEARNING_ENABLED,
+    DEFAULT_SOLVER_PRICE_LEARNING_LIVE,
     DEFAULT_SOLVER_PRICE_SPIKE_OVERRIDE_ARMED,
     DEFAULT_SOLVER_SCORE_CONTROLLABLE_LOADS_ENABLED,
     DEFAULT_SOLVER_STOCHASTIC_DISPATCH,
@@ -166,6 +178,13 @@ async def async_setup_entry(
             hass, _STORAGE_VERSION, f"{DOMAIN}_{entry.entry_id}_solver_switches"
         )
     )
+    log = await household_members.async_log(hass, entry)
+    hub_device_id = sensor_flattened.resolve_hub_device_id(hass, entry)
+    for member in household_members.members(entry):
+        async_add_entities(
+            [member_switch.NimbusMemberHomeSwitch(entry, member, log, hub_device_id)],
+            config_subentry_id=member.subentry_id,
+        )
     async_add_entities(
         [
             NimbusSolverSwitch(
@@ -288,6 +307,25 @@ async def async_setup_entry(
                 sw_version,
                 shared_store,
             ),
+            # Household, 20 Dec 2026: a grid-charge start on a provisional
+            # (forecast) current price; see const.py. Read off cfg every
+            # solve, plain toggles.
+            NimbusSolverSwitch(
+                entry,
+                CONF_SOLVER_CHARGE_START_FIRM_GUARD_ENABLED,
+                "Charge Start Firm Price Guard Enabled",
+                DEFAULT_SOLVER_CHARGE_START_FIRM_GUARD_ENABLED,
+                sw_version,
+                shared_store,
+            ),
+            NimbusSolverSwitch(
+                entry,
+                CONF_SOLVER_CHARGE_START_WAIT_FIRM_ENABLED,
+                "Charge Start Wait For Firm Price Enabled",
+                DEFAULT_SOLVER_CHARGE_START_WAIT_FIRM_ENABLED,
+                sw_version,
+                shared_store,
+            ),
             # nimbus issue #1259: the index-0-vs-index-1 solar
             # disagreement measurement -- see const.py's own comment on
             # CONF_SOLVER_NOWCAST_MEASUREMENT_ENABLED for why the
@@ -342,6 +380,24 @@ async def async_setup_entry(
                 sw_version,
                 shared_store,
             ),
+            # Household, 27 Dec 2026: read by solver_inputs/price_learning.py
+            # every solve.
+            NimbusSolverSwitch(
+                entry,
+                CONF_SOLVER_PRICE_LEARNING_LIVE,
+                "Use Learned Prices",
+                DEFAULT_SOLVER_PRICE_LEARNING_LIVE,
+                sw_version,
+                shared_store,
+            ),
+            NimbusSolverSwitch(
+                entry,
+                CONF_SOLVER_PRICE_LEARNING_ENABLED,
+                "Price Learning",
+                DEFAULT_SOLVER_PRICE_LEARNING_ENABLED,
+                sw_version,
+                shared_store,
+            ),
             # nimbus #1797: off, the two-stage stochastic solve runs in
             # shadow; on, it drives dispatch. Read fresh off cfg every solve,
             # like the switches above.
@@ -360,6 +416,24 @@ async def async_setup_entry(
                 CONF_SOLVER_GRID_METER_POSITIVE_IS_IMPORT,
                 "Grid Meter Positive Is Import",
                 DEFAULT_SOLVER_GRID_METER_POSITIVE_IS_IMPORT,
+                sw_version,
+                shared_store,
+            ),
+            # Read by battery_learner.py after every solve.
+            NimbusSolverSwitch(
+                entry,
+                CONF_BATTERY_LEARNING_ENABLED,
+                "Battery Learning",
+                DEFAULT_BATTERY_LEARNING_ENABLED,
+                sw_version,
+                shared_store,
+            ),
+            # Read by coordinator.py each quarter hour.
+            NimbusSolverSwitch(
+                entry,
+                CONF_LOAD_WEATHER_ENABLED,
+                "Load Forecast Follows Weather",
+                DEFAULT_LOAD_WEATHER_ENABLED,
                 sw_version,
                 shared_store,
             ),

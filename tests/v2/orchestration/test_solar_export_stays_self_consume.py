@@ -140,3 +140,61 @@ def test_no_export_or_no_discharge_is_not():
         soc_start_kwh=9.5, hours=1.0, **caps
     )
     assert charge == pytest.approx(0.5 / 0.95) and discharge == 5.0
+
+    # test_every_plan_row_says_why
+    # Mark Purcell's audit (Forgejo nimbus-issues #22, rule 12, step 9): a
+    # reason code on every row, made by the integration (it was built only in
+    # the dispatch card's JavaScript, for period 0), so automations and
+    # diagnostics can read why the plan does what it does.
+    def row(mode_, battery, imp=0.0, exp=0.0, *, ip=0.2, ep=0.0, curtail=0.0):
+        return {
+            "dispatch_mode": mode_,
+            "battery_kw": battery,
+            "grid_import_kw": imp,
+            "grid_export_kw": exp,
+            "import_price": ip,
+            "export_price": ep,
+            "bonus_price": 0.0,
+            "flow_pv_to_curtailment_kw": curtail,
+            "solar_kw": 5.0,
+            "load_kw": 1.0,
+        }
+
+    sc, ex, im, hd = (
+        solver_shared.DISPATCH_MODE_SELF_CONSUME,
+        solver_shared.DISPATCH_MODE_EXPORT,
+        solver_shared.DISPATCH_MODE_IMPORT,
+        solver_shared.DISPATCH_MODE_HOLD,
+    )
+    rows = [
+        row(ex, 14.0, exp=14.0, ep=0.30),  # in a P2P block
+        row(ex, 8.0, exp=8.0, ep=0.30),  # selling now beats later
+        row(im, -5.0, imp=5.0, ip=0.10),  # a later sale (0.40) pays for it
+        row(im, -5.0, imp=5.0, ip=0.50),  # no later sale pays: a later need
+        row(sc, -3.0),  # spare solar into the battery
+        row(sc, 0.0, exp=4.0, ep=0.40),  # spare solar sold
+        row(sc, 2.0),  # the battery covers the house
+        row(hd, 0.0, imp=1.0),  # kept for later
+        row(sc, 0.0, imp=1.0),  # the grid covers the house
+        row(sc, 0.0, exp=3.0, curtail=2.0),  # solar held back
+    ]
+    reasons = solver_publish.plan_row_reasons(rows, [14.0] + [float("nan")] * 9)
+    assert reasons == [
+        "p2p_block",
+        "sell_now",
+        "charge_to_sell_later",
+        "charge_for_later_need",
+        "solar_charge",
+        "solar_export",
+        "battery_covers_house",
+        "hold",
+        "grid_covers_house",
+        "curtailing",
+    ]
+    assert [r["reason"] for r in rows] == reasons  # written onto each row
+    assert set(reasons) <= set(solver_publish.ROW_REASONS)
+    # Period 0 also in words, from the same code.
+    assert solver_publish.reason_text(rows, 0).startswith("P2P block")
+    assert solver_publish.reason_text(rows, 3).startswith("Charging from the grid")
+    # No block configured: the first row is an ordinary sale.
+    assert solver_publish.plan_row_reasons([dict(rows[0])], None) == ["sell_now"]

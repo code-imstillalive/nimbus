@@ -206,6 +206,17 @@ def test_participants_sharing_a_charger_are_drawn_on_it(registry):
     assert [p["subentry_id"] for p in attrs["pv_strings"]] == ["east"]
     assert [t["title"] for t in attrs["battery_towers"]] == ["Tower 1", "Car"]
 
+    # test_towers_are_listed_by_name_not_as_added (household, 28 Dec 2026)
+    towers = [
+        _sub(f"t{n}", const.SUBENTRY_TYPE_BATTERY_TOWER, f"Tower {n}")
+        for n in (2, 10, 4, 1, 3)
+    ]
+    listed = _sensor({}, [*subs, *towers[:3], *towers[4:]]).extra_state_attributes
+    assert [t["title"] for t in listed["battery_towers"]] == [
+        *("Tower 1", "Tower 2", "Tower 3", "Tower 4", "Tower 10"),
+        "Car",
+    ]
+
     # test_controllable_loads_are_listed_by_name_with_their_own_sensors
     registry["hw_status"] = "sensor.nimbus_hot_water_status"
     subs = [

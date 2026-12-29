@@ -14,7 +14,9 @@ Two parts:
 - `update_record()`: per local day, the kWh the plan expected to hold back,
   and, where the install has a measured curtailment signal (the solar
   forecaster's "Measured curtailment signal" setting), the minutes that signal
-  was on and an estimate of the kWh held back in them.
+  was on and an estimate of the kWh held back in them. Where the signal is the
+  inverter's limit itself, a number, its lowest value in each curtailed 5
+  minutes is kept too, in the file only.
 
 The record's "expected so far" is added up from the plan's NEXT period, not
 its present one. The present period's solar is the live reading where the
@@ -38,9 +40,10 @@ from . import solar
 # Under this, a period is not curtailing (kW): network.CURTAILED_MIN_KW.
 MIN_KW = 0.005
 # Days the record keeps, and days of it the plan sensor publishes (the whole
-# record is in the diagnostics download).
+# record is in its file, CURTAILMENT_RECORD_PATH).
 RECORD_DAYS = 60
 PUBLISHED_DAYS = 7
+SLOT_MINUTES = 5
 # Two solves further apart than this (a restart, an outage) add nothing for
 # the time between them: what happened there is not known.
 MAX_GAP = timedelta(minutes=15)
@@ -58,6 +61,11 @@ def _held_back_kw(plan: Any) -> list[float]:
 
 def _local_day(when: datetime) -> str:
     return when.astimezone(solver_shared.LOCAL_TZ).date().isoformat()
+
+
+def _local_slot(when: datetime) -> str:
+    local = when.astimezone(solver_shared.LOCAL_TZ)
+    return f"{local.hour:02d}:{local.minute - local.minute % SLOT_MINUTES:02d}"
 
 
 def planned(
@@ -174,6 +182,7 @@ def update_record(
     tomorrow_kwh: float | None,
     measured_curtailing: bool | None,
     measured_held_kw: float | None,
+    measured_limit: tuple[float, str | None] | None = None,
 ) -> dict[str, Any]:
     """The record after this solve.
 
@@ -182,7 +191,9 @@ def update_record(
     it estimated held back. Then this solve's figures are kept for the next
     one. `measured_curtailing` is None on an install with no measured signal,
     and `measured_held_kw` None where the kWh cannot be estimated (no live
-    solar reading); both then stay out of the day's record."""
+    solar reading); both then stay out of the day's record. `measured_limit`
+    is the inverter's limit and its unit while it curtails: the lowest value
+    in each 5 minutes stays in the day's `limits`."""
     state: dict[str, Any] = dict(record) if isinstance(record, dict) else {}
     days: dict[str, dict[str, Any]] = {
         str(k): dict(v)
@@ -217,6 +228,13 @@ def update_record(
         today.setdefault("measured_minutes", 0.0)
         if measured_held_kw is not None:
             today.setdefault("measured_kwh", 0.0)
+    if measured_curtailing and measured_limit is not None:
+        value, unit = measured_limit
+        limits = dict(today.get("limits") or {})
+        slot = _local_slot(now)
+        limits[slot] = min(round(value, 2), limits.get(slot, value))
+        today["limits"] = limits
+        today["limit_unit"] = unit
     if tomorrow_kwh is not None:
         # What the plan expects for tomorrow, kept as it stood at the last
         # solve before that day began.
@@ -239,7 +257,7 @@ def published_record(record: dict[str, Any], days: int = PUBLISHED_DAYS) -> dict
     plan expected to hold back (`expected_kwh`: as it went, plus what was still
     ahead at the last solve of the day), what it expected the day before
     (`day_ahead_kwh`), and the measured minutes and kWh (None with no measured
-    signal)."""
+    signal). The limits by 5 minutes stay in the file."""
     out: dict[str, dict[str, float | None]] = {}
     kept = record.get("days") or {}
     for key in sorted(kept)[-days:]:
@@ -290,23 +308,35 @@ def is_curtailing(state: Any) -> bool:
         return False
 
 
-def _measured(sw: Any, cfg: dict) -> tuple[bool | None, float | None]:
+def _measured(
+    sw: Any, cfg: dict
+) -> tuple[bool | None, float | None, tuple[float, str | None] | None]:
     """(whether the install's measured curtailment signal is on, the kW held
-    back by the estimate): (None, None) with no signal set or readable. The
-    estimate is what the forecast said for now less the live solar reading,
-    never below zero, and None with no live reading."""
+    back by the estimate, the limit's value and unit): all None with no signal
+    set or readable. The estimate is what the forecast said for now less the
+    live solar reading, never below zero, and None with no live reading. The
+    limit is None for an on/off signal, and where the forecast has no solar
+    now: a limit left standing overnight holds nothing back."""
     sensor = cfg.get("solar_curtailment_sensor")
     if not sensor or not sw.entity_exists(sensor):
-        return None, None
+        return None, None, None
     try:
-        state = sw.ha_get(sensor)["state"]
+        reading = sw.ha_get(sensor)
+        state = reading["state"]
     except (KeyError, TypeError, ValueError, OSError):
-        return None, None
+        return None, None, None
     forecast_kw, live_kw = solar.NOW_KW.get("forecast_kw"), solar.NOW_KW.get("live_kw")
     held = None
     if forecast_kw is not None and live_kw is not None:
         held = max(0.0, float(forecast_kw) - float(live_kw))
-    return is_curtailing(state), held
+    limit = None
+    if forecast_kw is None or float(forecast_kw) > MIN_KW:
+        try:
+            unit = (reading.get("attributes") or {}).get("unit_of_measurement")
+            limit = (float(state), unit)
+        except (TypeError, ValueError):
+            limit = None
+    return is_curtailing(state), held, limit
 
 
 def publish_fields(
@@ -326,7 +356,7 @@ def publish_fields(
     covers_tomorrow = bool(grid_times) and _local_day(grid_times[-1]) > _local_day(
         now + timedelta(days=1)
     )
-    measured_curtailing, measured_held_kw = _measured(sw, cfg)
+    measured_curtailing, measured_held_kw, measured_limit = _measured(sw, cfg)
     record = update_record(
         load_record(sw.CURTAILMENT_RECORD_PATH),
         now=now,
@@ -337,6 +367,7 @@ def publish_fields(
         ),
         measured_curtailing=measured_curtailing,
         measured_held_kw=measured_held_kw,
+        measured_limit=measured_limit,
     )
     save_record(sw.CURTAILMENT_RECORD_PATH, record)
     out["expected_curtailment_kwh_today"] = round(

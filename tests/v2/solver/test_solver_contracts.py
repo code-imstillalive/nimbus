@@ -240,6 +240,352 @@ def test_a_proved_outcome_keeps_its_own_name():
         result = problem.solve()
         assert (result.status, result.raw_status) == (want, None)
 
+    # test_a_car_charger_start_costs_so_a_small_gain_never_flips_it (13 Dec
+    # 2026: a tester's car charger went on and off 9 times in two hours).
+    # The car is charging; the next plan sees 0.5 c/kWh more for export in
+    # the first half hour, worth about 3 c if it stops now and restarts
+    # later. Without a start cost it flips; with 0.10 $ it keeps one block.
+    # A real price step (20 c/kWh) still stops it.
+    n = 24
+
+    def car_plan(export, cost, previous=None):
+        return network.build_plan(
+            periods=PeriodGrid(np.full(n, 5.0 / 60.0)),
+            grid=GridConfig(
+                import_price=np.full(n, 0.30),
+                export_price=export,
+                import_limit_kw=40.0,
+                export_limit_kw=40.0,
+            ),
+            batteries=[
+                _battery(
+                    initial_soc_kwh=120.0, max_charge_kw=0.0, max_discharge_kw=0.0
+                ),
+                _battery(
+                    name="car",
+                    capacity_kwh=60.0,
+                    initial_soc_kwh=52.0,
+                    max_soc_kwh=60.0,
+                    max_charge_kw=11.0,
+                    max_discharge_kw=0.0,
+                    salvage_value=0.12,
+                    charge_start_cost=cost,
+                    charge_min_kw=1.4,
+                ),
+            ],
+            solar=SolarConfig(forecast_kw=np.full(n, 12.0)),
+            loads=[LoadConfig(name="load", forecast_kw=np.full(n, 1.0))],
+            previous_plan=previous,
+        )
+
+    def car_on(plan):
+        car = next(b for b in plan.batteries if b.name == "car")
+        return [float(x) > 0.05 for x in car.charge_kw]
+
+    flat = np.full(n, 0.08)
+    small, step = flat.copy(), flat.copy()
+    small[:6] = 0.085
+    step[:6] = 0.28
+    for cost, stays in ((0.0, False), (0.10, True)):
+        before = car_plan(flat, cost)
+        assert car_on(before)[0]
+        after = car_plan(small, cost, previous=before)
+        assert after.status == "optimal"
+        assert car_on(after)[0] is stays, cost
+    before = car_plan(flat, 0.10)
+    assert car_on(car_plan(step, 0.10, previous=before))[0] is False
+
+    # test_the_charger_minimum_never_makes_a_plan_impossible (13 Dec 2026).
+    # While on, a car charges at no less than its charger's minimum, never
+    # more than the period's own bound, and under it only at a cost. Each
+    # case below was `infeasible` with a hard floor and solves without the
+    # start cost; it must solve with it, and reach the same charge.
+    def deadline_plan(cost, **car):
+        return network.build_plan(
+            periods=PeriodGrid(np.full(n, 5.0 / 60.0)),
+            grid=GridConfig(
+                import_price=np.full(n, 0.30),
+                export_price=np.full(n, 0.08),
+                import_limit_kw=40.0,
+                export_limit_kw=40.0,
+            ),
+            batteries=[
+                _battery(),
+                _battery(
+                    **{
+                        "name": "car",
+                        "capacity_kwh": 60.0,
+                        "initial_soc_kwh": 30.0,
+                        "min_soc_kwh": 0.0,
+                        "max_soc_kwh": 60.0,
+                        "max_charge_kw": 7.0,
+                        "max_discharge_kw": 0.0,
+                        "charge_start_cost": cost,
+                        "charge_min_kw": 1.4 if cost else 0.0,
+                        **car,
+                    }
+                ),
+            ],
+            solar=SolarConfig(forecast_kw=np.full(n, 6.0)),
+            loads=[LoadConfig(name="load", forecast_kw=np.full(n, 1.0))],
+        )
+
+    def car_of(plan):
+        return next(b for b in plan.batteries if b.name == "car")
+
+    cases = {
+        # every period's own limit (a second charger, a power forecast) is
+        # below the 1.4 kW minimum: the car charges at the limit, not at 0
+        "limit below the minimum": {
+            "charge_limit_kw_by_period": tuple([1.0] * n),
+            "must_have_soc_by_period_index": 11,
+            "must_have_soc_kwh": 30.5,
+        },
+        # required charge 100 %, 0.05 kWh short: less than minimum x period
+        "a few minutes from full": {
+            "initial_soc_kwh": 59.95,
+            "must_have_soc_by_period_index": 11,
+            "must_have_soc_kwh": 60.0,
+        },
+        # required charge at the charge limit, below capacity: no overfill
+        "a few minutes from its limit": {
+            "initial_soc_kwh": 47.95,
+            "max_soc_kwh": 48.0,
+            "must_have_soc_by_period_index": 11,
+            "must_have_soc_kwh": 48.0,
+        },
+    }
+    for label, car in cases.items():
+        free, costed = deadline_plan(0.0, **car), deadline_plan(0.10, **car)
+        assert (free.status, costed.status) == ("optimal", "optimal"), label
+        target = car["must_have_soc_kwh"]
+        soc = np.asarray(car_of(costed).soc_kwh, dtype=float)
+        assert soc[11] >= target - 1e-6, label
+        assert soc.max() <= car.get("max_soc_kwh", 60.0) + 1e-6, label
+    limited = np.asarray(
+        car_of(deadline_plan(0.10, **cases["limit below the minimum"])).charge_kw
+    )
+    assert limited.max() == pytest.approx(1.0) and limited[:12].sum() > 0.0
+    # With room to spare the floor holds: on is at least the minimum.
+    roomy = np.asarray(
+        car_of(
+            deadline_plan(
+                0.10, must_have_soc_by_period_index=11, must_have_soc_kwh=33.0
+            )
+        ).charge_kw,
+        dtype=float,
+    )
+    assert roomy.max() > 1.4 and roomy[roomy > 0.05].min() >= 1.4 - 1e-6
+
+    # A plan that cannot be met without the cost cannot be met with it
+    # either (two cars on one 2 kW charger, each needing 1 kWh in the hour):
+    # the cost never changes whether a plan exists.
+    def shared(cost):
+        cars = [
+            _battery(
+                name=name,
+                capacity_kwh=60.0,
+                initial_soc_kwh=30.0,
+                min_soc_kwh=0.0,
+                max_soc_kwh=60.0,
+                max_charge_kw=7.0,
+                max_discharge_kw=0.0,
+                shared_charger_group="g",
+                shared_charger_max_kw=2.0,
+                must_have_soc_by_period_index=11,
+                must_have_soc_kwh=31.0,
+                charge_start_cost=cost,
+                charge_min_kw=1.4 if cost else 0.0,
+            )
+            for name in ("car1", "car2")
+        ]
+        return network.build_plan(
+            periods=PeriodGrid(np.full(n, 5.0 / 60.0)),
+            grid=GridConfig(
+                import_price=np.full(n, 0.30),
+                export_price=np.full(n, 0.08),
+                import_limit_kw=40.0,
+                export_limit_kw=40.0,
+            ),
+            batteries=[_battery(), *cars],
+            solar=SolarConfig(forecast_kw=np.full(n, 6.0)),
+            loads=[LoadConfig(name="load", forecast_kw=np.full(n, 1.0))],
+        ).status
+
+    assert shared(0.0) == shared(0.10) == "infeasible"
+
+    # test_a_chargers_starts_are_counted_for_the_next_hours_only (13 Dec
+    # 2026): a binary for every period of a two-day plan took a one-car
+    # solve from 0.1 s to 6-8 s. Periods starting within 6 hours get one;
+    # later charging shares one more binary (21 Dec 2026: as a plain
+    # variable its cost grew with the late rate, so tomorrow's charge was
+    # planned as a thin trickle instead of full speed from spare solar).
+    hours = np.array([1 / 60] * 30 + [5 / 60] * 66 + [0.5] * 104)
+    p = LPProblem()
+    names = [
+        p.add_variable(f"c{t}", ub=0.0 if t in (3, 150) else 7.0)
+        for t in range(len(hours))
+    ]
+    network._add_charge_start_cost(
+        p, "car", names, 0.10, hours=hours, min_kw=1.4, charging_before=False
+    )
+    starts_h = np.cumsum(hours) - hours
+    counted = int((starts_h < network.CHARGE_START_HORIZON_H - 1e-6).sum())
+    binaries = [v for v, b in zip(p._var_index, p._binary, strict=True) if b]
+    assert len(binaries) == counted + 1 == 97
+    assert binaries[-2] == f"charge_on_car_{counted - 1}"
+    assert binaries[-1] == "charge_on_car_late"
+    # ... and its rate is free: a tester's car needing 20 kWh by 14:00
+    # tomorrow, with 9 kW of spare solar from 07:00, charges from the sun
+    # at full speed for 2.5 h, as with no start cost; before (the cost in
+    # proportion to the late peak) it was planned at 2.8 kW for 7.5 h.
+    plan_h = np.array([1 / 60] * 30 + [5 / 60] * 66 + [0.5] * 60)
+    start_h = np.cumsum(plan_h) - plan_h
+    clock = (19.5 + start_h) % 24
+    sun = np.where((start_h > 10) & (clock >= 7) & (clock < 17), 9.0, 0.0)
+    m = len(plan_h)
+
+    def tomorrow(cost):
+        plan = network.build_plan(
+            periods=PeriodGrid(plan_h),
+            grid=GridConfig(
+                import_price=np.full(m, 0.30),
+                export_price=np.full(m, 0.06),
+                import_limit_kw=40.0,
+                export_limit_kw=40.0,
+            ),
+            batteries=[
+                _battery(max_charge_kw=0.0, max_discharge_kw=0.0),
+                _battery(
+                    name="car",
+                    capacity_kwh=60.0,
+                    initial_soc_kwh=20.0,
+                    min_soc_kwh=0.0,
+                    max_soc_kwh=60.0,
+                    max_charge_kw=11.0,
+                    max_discharge_kw=0.0,
+                    salvage_value=0.0,
+                    must_have_soc_by_period_index=int(np.searchsorted(start_h, 18.5)),
+                    must_have_soc_kwh=40.0,
+                    charge_start_cost=cost,
+                    charge_min_kw=4.1 if cost else 0.0,
+                ),
+            ],
+            solar=SolarConfig(forecast_kw=sun + 1.0),
+            loads=[LoadConfig(name="load", forecast_kw=np.full(m, 1.0))],
+        )
+        car = next(b for b in plan.batteries if b.name == "car")
+        return np.asarray(car.charge_kw, dtype=float)
+
+    free, costed = tomorrow(0.0), tomorrow(0.10)
+    assert costed.max() == pytest.approx(9.0, abs=0.05)
+    assert float((plan_h * (costed > 0.05)).sum()) == pytest.approx(
+        float((plan_h * (free > 0.05)).sum())
+    )
+    assert f"charge_on_car_{counted}" not in p._var_index
+    # No cost, or a battery that can never charge: nothing is added.
+    for cost, ub in ((0.0, 7.0), (0.10, 0.0)):
+        q = LPProblem()
+        only = [q.add_variable(f"c{t}", ub=ub) for t in range(4)]
+        network._add_charge_start_cost(
+            q, "car", only, cost, hours=hours[:4], min_kw=1.4, charging_before=True
+        )
+        assert list(q._var_index) == only
+    # A car awake while it charges (purcell-lab nimbus-issues #42): with no
+    # start cost the binaries are still built, and its draw is load: on[t]
+    # inside 6 hours, per kWh at the full rate past them.
+    q = LPProblem()
+    car = [q.add_variable(f"c{t}", ub=7.0) for t in range(len(hours))]
+    awake = network._add_charge_start_cost(
+        q,
+        "car",
+        car,
+        0.0,
+        hours=hours,
+        charging_before=False,
+        awake_kw=0.5,
+        max_kw=11.0,
+    )
+    assert awake[0] == {"charge_on_car_0": 0.5}
+    assert awake[counted] == {f"c{counted}": pytest.approx(0.5 / 11.0)}
+    assert not any(v.startswith("charge_start_") for v in q._var_index)
+
+    # ... so with one price either side of the 6-hour line, the plan pays the
+    # draw wherever it puts a full-rate charge: its kWh drawn / 11 x 0.5 kWh
+    # more. With no draw past 6 hours it charged there for free.
+    def awake_plan(awake_kw):
+        plan = network.build_plan(
+            periods=PeriodGrid(plan_h),
+            grid=GridConfig(
+                import_price=np.full(m, 0.30),
+                export_price=np.full(m, 0.0),
+                import_limit_kw=40.0,
+                export_limit_kw=40.0,
+            ),
+            batteries=[
+                _battery(max_charge_kw=0.0, max_discharge_kw=0.0),
+                _battery(
+                    name="car",
+                    capacity_kwh=60.0,
+                    initial_soc_kwh=20.0,
+                    min_soc_kwh=0.0,
+                    max_soc_kwh=60.0,
+                    max_charge_kw=11.0,
+                    max_discharge_kw=0.0,
+                    salvage_value=0.0,
+                    must_have_soc_by_period_index=int(np.searchsorted(start_h, 18.0)),
+                    must_have_soc_kwh=42.0,
+                    charge_start_cost=0.10,
+                    charge_min_kw=4.1,
+                    charge_awake_kw=awake_kw,
+                ),
+            ],
+            solar=SolarConfig(forecast_kw=np.zeros(m)),
+            loads=[LoadConfig(name="load", forecast_kw=np.full(m, 1.0))],
+        )
+        car = next(b for b in plan.batteries if b.name == "car")
+        drawn = float((plan_h * np.asarray(car.charge_kw, dtype=float)).sum())
+        bought = float((plan_h * np.asarray(plan.grid_import_kw, dtype=float)).sum())
+        return bought, drawn
+
+    (bought, drawn), (bought_off, _drawn) = awake_plan(0.5), awake_plan(0.0)
+    assert bought == pytest.approx(bought_off + 0.5 * drawn / 11.0, abs=0.05)
+
+    # A full car, a negative import price, no start cost and an awake draw:
+    # the plan is never paid to keep it "on" at nothing (Mark Purcell,
+    # nimbus-issues #42), so the draw is not in the plan.
+    def full_car(awake_kw):
+        plan = network.build_plan(
+            periods=PeriodGrid(plan_h),
+            grid=GridConfig(
+                import_price=np.full(m, -0.50),
+                export_price=np.full(m, 0.0),
+                import_limit_kw=40.0,
+                export_limit_kw=40.0,
+            ),
+            batteries=[
+                _battery(max_charge_kw=0.0, max_discharge_kw=0.0),
+                _battery(
+                    name="car",
+                    capacity_kwh=60.0,
+                    initial_soc_kwh=60.0,
+                    min_soc_kwh=0.0,
+                    max_soc_kwh=60.0,
+                    max_charge_kw=11.0,
+                    max_discharge_kw=0.0,
+                    salvage_value=0.0,
+                    charge_start_cost=0.0,
+                    charge_min_kw=4.1,
+                    charge_awake_kw=awake_kw,
+                ),
+            ],
+            solar=SolarConfig(forecast_kw=np.zeros(m)),
+            loads=[LoadConfig(name="load", forecast_kw=np.full(m, 1.0))],
+        )
+        return float((plan_h * np.asarray(plan.grid_import_kw, dtype=float)).sum())
+
+    assert full_car(0.5) == pytest.approx(full_car(0.0), abs=1e-6)
+
 
 # --- #1360: an Unknown status gets one interior-point retry --------------------
 

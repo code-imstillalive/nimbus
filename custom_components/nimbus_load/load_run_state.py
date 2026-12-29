@@ -164,6 +164,11 @@ class LoadRunState:
     # was never retried at all: one transient failure silently cost a
     # load its whole window.
     last_dispatch_failed: bool = False
+    # 26 Dec 2026: ON is wanted but has not gone out yet: the daily activation
+    # cap held it back, or the send failed. It is still an activation when it
+    # does go out, so it is checked against the cap and counted then, never
+    # sent as a reminder (a reminder is not counted, #875).
+    activation_pending: bool = False
     # nimbus issue #581 (Mark Purcell, real use the day after #578/#579
     # shipped): the LP already computes each load's own full per-period
     # plan every solve (AdequacyLoadPlan.power_kw / SheddableLoadPlan.
@@ -356,6 +361,7 @@ class LoadRunState:
             "reaffirms_today_day_key": self.reaffirms_today_day_key,
             "last_reaffirm_at": self.last_reaffirm_at,
             "last_dispatch_failed": self.last_dispatch_failed,
+            "activation_pending": self.activation_pending,
             "plan_forecast": self.plan_forecast,
             "plan_delivered_kwh_forecast": self.plan_delivered_kwh_forecast,
             "plan_target_kwh": self.plan_target_kwh,
@@ -412,6 +418,7 @@ class LoadRunState:
             reaffirms_today_day_key=str(data.get("reaffirms_today_day_key", "")),
             last_reaffirm_at=data.get("last_reaffirm_at"),
             last_dispatch_failed=bool(data.get("last_dispatch_failed", False)),
+            activation_pending=bool(data.get("activation_pending", False)),
             plan_forecast=data.get("plan_forecast"),
             plan_delivered_kwh_forecast=data.get("plan_delivered_kwh_forecast"),
             plan_target_kwh=data.get("plan_target_kwh"),

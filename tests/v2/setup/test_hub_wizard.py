@@ -178,6 +178,23 @@ def test_the_solver_pages_save_once_at_the_end_with_every_answer(world, monkeypa
         {"notification_id": "nimbus_setup_incomplete"},
     ) in hass.calls
 
+    # test_a_new_home_without_forecasts_keeps_its_answers (27 Dec 2026, a
+    # brand-new install: the last page required two forecasts it could not
+    # have yet, and closing it lost the two pages before)
+    flow = _flow()
+    _run(flow.async_step_solver_battery(dict(BATTERY)))
+    form = _run(flow.async_step_solver_grid(dict(GRID)))
+    shown = {str(m): m for m in form["data_schema"].schema}
+    for key in SOURCES:  # on the page itself, not folded away, and not required
+        assert isinstance(shown[key], vol.Optional), key
+    data = _run(flow.async_step_solver_sources({}))["data"]
+    assert {k: data[k] for k in (*BATTERY, *GRID)} == {**BATTERY, **GRID}
+    assert [data[k] for k in SOURCES] == [None, None]  # the Repair names them
+    # Once chosen, they are required again: changed, never emptied by accident.
+    form = _run(_flow(dict(SOURCES)).async_step_solver_sources())
+    shown = {str(m): m for m in form["data_schema"].schema}
+    assert all(isinstance(shown[k], vol.Required) for k in SOURCES)
+
     # test_a_section_left_out_of_a_submission_keeps_its_stored_fields
     # #2289 item 1 (Mark Purcell hit it saving through the API): a caller
     # that submits a step without its advanced section at all must not clear

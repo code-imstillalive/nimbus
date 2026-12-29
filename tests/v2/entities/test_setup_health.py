@@ -109,6 +109,8 @@ def test_every_repair_has_a_translation_with_exactly_its_placeholders(
     assert sh.tabs_card_missing([old, other])
     assert not sh.tabs_card_missing([old, tabs])
     assert not sh.tabs_card_missing([other, None])
+    # The self-updating dashboard has the card on its own Help tab.
+    assert not sh.tabs_card_missing([old, {"strategy": {"type": "custom:nimbus"}}])
 
     # test_a_trained_or_rule_based_forecast_needs_nothing
     for data in [

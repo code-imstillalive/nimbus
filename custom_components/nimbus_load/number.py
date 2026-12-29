@@ -39,12 +39,11 @@ already-configured household (like this one, which just finished the old
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
 import time
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Final
 
 from homeassistant.components.number import (
     NumberDeviceClass,
@@ -60,7 +59,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_integration
 
-from . import sensor_flattened
+from . import participant_live, sensor_flattened
 from .const import (
     CONF_CONTROLLABLE_LOAD_KIND,
     CONF_CONTROLLABLE_LOAD_MAX_ACTIVATIONS_PER_DAY,
@@ -78,6 +77,7 @@ from .const import (
     CONF_SOLVER_BATTERY_MIN_SOC_PERCENT,
     CONF_SOLVER_BATTERY_NEED_CONTINGENCY_PERCENT,
     CONF_SOLVER_BATTERY_NEED_PREMIUM,
+    CONF_SOLVER_BATTERY_RESERVE_HOURLY_COST,
     CONF_SOLVER_BATTERY_RESERVE_PERCENT,
     CONF_SOLVER_BATTERY_RESERVE_RELEASE_PRICE,
     CONF_SOLVER_BATTERY_SELL_MARGIN,
@@ -120,6 +120,7 @@ from .const import (
     CONF_SOLVER_P5MIN_FALSE_SPIKE_THRESHOLD_MWH,
     CONF_SOLVER_PERIOD0_HYSTERESIS,
     CONF_SOLVER_POST_WINDOW_SELF_CONSUME_HOURS,
+    CONF_SOLVER_PRICE_LEARNING_DAYS,
     CONF_SOLVER_PRICE_SPIKE_DISCHARGE_KW,
     CONF_SOLVER_PRICE_SPIKE_THRESHOLD,
     CONF_SOLVER_PROXIMAL_WEIGHT_KW,
@@ -143,6 +144,7 @@ from .const import (
     DEFAULT_SOLVER_BATTERY_CHARGE_EARLINESS_BUDGET_KW,
     DEFAULT_SOLVER_BATTERY_NEED_CONTINGENCY_PERCENT,
     DEFAULT_SOLVER_BATTERY_NEED_PREMIUM,
+    DEFAULT_SOLVER_BATTERY_RESERVE_HOURLY_COST,
     DEFAULT_SOLVER_BATTERY_RESERVE_PERCENT,
     DEFAULT_SOLVER_BATTERY_RESERVE_RELEASE_PRICE,
     DEFAULT_SOLVER_BATTERY_SELL_MARGIN,
@@ -173,6 +175,7 @@ from .const import (
     DEFAULT_SOLVER_P5MIN_FALSE_SPIKE_THRESHOLD_MWH,
     DEFAULT_SOLVER_PERIOD0_HYSTERESIS,
     DEFAULT_SOLVER_POST_WINDOW_SELF_CONSUME_HOURS,
+    DEFAULT_SOLVER_PRICE_LEARNING_DAYS,
     DEFAULT_SOLVER_PRICE_SPIKE_DISCHARGE_KW,
     DEFAULT_SOLVER_PRICE_SPIKE_THRESHOLD,
     DEFAULT_SOLVER_PROXIMAL_WEIGHT_KW,
@@ -191,8 +194,10 @@ from .const import (
     DEFAULT_SOLVER_STOCHASTIC_STAGE1_MINUTES,
     DEFAULT_SOLVER_STOCHASTIC_TAIL_WEIGHT,
     DOMAIN,
+    SUBENTRY_TYPE_BATTERY_PARTICIPANT,
     SUBENTRY_TYPE_CONTROLLABLE_LOAD,
 )
+from .store_write import async_put
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -219,16 +224,17 @@ PARALLEL_UPDATES = 0
 _STORAGE_VERSION = 1
 
 
+#: No Configure form value was ever recorded beside a load's live number.
+NO_FORM: Final = object()
+
+
 @dataclass
 class _SharedNumberStore:
-    """One Store + one lock, shared by every NimbusSolverNumber instance
-    for a given config entry -- every field lives in the SAME small JSON
-    file, so writes must be serialized (read-modify-write across
-    independent entity instances would otherwise race if two fields are
-    edited back-to-back quickly)."""
+    """One Store, shared by every NimbusSolverNumber instance for a given
+    config entry. Every field lives in the SAME small JSON file, so writes take
+    turns (`store_write.async_put`)."""
 
     store: Store[dict[str, Any]]
-    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     async def async_read(self, key: str) -> float | None:
         entry = await self._async_read_entry(key)
@@ -263,19 +269,27 @@ class _SharedNumberStore:
         except (TypeError, ValueError, KeyError):
             return None
 
-    async def async_write(self, key: str, value: float) -> None:
-        async with self.lock:
-            try:
-                data = await self.store.async_load() or {}
-            except Exception:  # noqa: BLE001 -- same reasoning as async_read
-                data = {}
-            # nimbus #2656: a Solver-tab change goes in the settings history.
-            prev = data.get(key)
-            old = prev.get("value") if isinstance(prev, dict) else prev
-            # #342: record when this layer wrote, so async_added_to_hass()
-            # can keep a newer Store edit over a stale restore-state dump.
-            data[key] = {"value": value, "written_at": time.time()}
-            await self.store.async_save(data)
+    async def async_read_form(self, key: str) -> Any:
+        """What the load's Configure form held when `key` was last saved
+        (None: blank), or NO_FORM when that was never recorded."""
+        try:
+            entry = (await self.store.async_load() or {}).get(key)
+        except Exception:  # noqa: BLE001 -- as in _async_read_entry
+            return NO_FORM
+        return entry.get("form", NO_FORM) if isinstance(entry, dict) else NO_FORM
+
+    async def async_write(
+        self, key: str, value: float | None, *, form: Any = None
+    ) -> None:
+        """`form` (a load's number): what its Configure form holds."""
+        # #342: record when this layer wrote, so async_added_to_hass() can keep
+        # a newer Store edit over a stale restore-state dump.
+        entry: dict[str, Any] = {"value": value, "written_at": time.time()}
+        if form is not None:
+            entry["form"] = form[0]
+        prev = await async_put(self.store, key, entry)
+        # nimbus #2656: a Solver-tab change goes in the settings history.
+        old = prev.get("value") if isinstance(prev, dict) else prev
         from . import settings_history
 
         await settings_history.async_note(
@@ -326,7 +340,12 @@ class _CurrencyUnitMixin:
     @property
     def native_unit_of_measurement(self) -> str | None:
         unit = self._desc.unit
-        if unit not in (_CURRENCY_PER_KWH, _CURRENCY_PER_DAY, _CURRENCY):
+        if unit not in (
+            _CURRENCY_PER_KWH,
+            _CURRENCY_PER_KWH_HOUR,
+            _CURRENCY_PER_DAY,
+            _CURRENCY,
+        ):
             return unit
         hass = getattr(self, "hass", None)
         if hass is None:
@@ -336,6 +355,8 @@ class _CurrencyUnitMixin:
             return None
         if unit == _CURRENCY:
             return currency
+        if unit == _CURRENCY_PER_KWH_HOUR:
+            return f"{currency}/kWh/h"
         return f"{currency}/kWh" if unit == _CURRENCY_PER_KWH else f"{currency}/day"
 
 
@@ -345,7 +366,9 @@ class _CurrencyUnitMixin:
 #: issue #1293). Named to match sensor_flattened.py's own sentinels.
 _CURRENCY_PER_KWH = "__nimbus_currency_per_kwh__"
 _CURRENCY_PER_DAY = "__nimbus_currency_per_day__"
-# A money amount, not a rate (nimbus #1654's direction change margin).
+# A cost for each kWh and each hour (the reserve's hourly cost).
+_CURRENCY_PER_KWH_HOUR = "__nimbus_currency_per_kwh_hour__"
+# A money amount, not a rate (the Mode Change Minimum Gain).
 _CURRENCY = "__nimbus_currency__"
 # A time of day, as an hour (5.5 = 05:30): no unit. "h"/"hour" read as a
 # duration -- "Hold from 0 h" (household, 11 Oct 2026).
@@ -427,6 +450,25 @@ _DESCRIPTIONS: tuple[_SolverNumberDescription, ...] = (
         0.01,
         _CURRENCY_PER_KWH,
     ),
+    _SolverNumberDescription(
+        CONF_SOLVER_BATTERY_RESERVE_HOURLY_COST,
+        "Battery Reserve Hourly Cost",
+        DEFAULT_SOLVER_BATTERY_RESERVE_HOURLY_COST,
+        0,
+        5,
+        0.005,
+        _CURRENCY_PER_KWH_HOUR,
+    ),
+    # Household, 27 Dec 2026: how many days prove the learned prices.
+    _SolverNumberDescription(
+        CONF_SOLVER_PRICE_LEARNING_DAYS,
+        "Learned Prices Proof Days",
+        DEFAULT_SOLVER_PRICE_LEARNING_DAYS,
+        10,
+        30,
+        1,
+        "d",
+    ),
     # nimbus issue #2651: the overnight need (see const.py). Off at premium 0.
     _SolverNumberDescription(
         CONF_SOLVER_BATTERY_NEED_PREMIUM,
@@ -466,10 +508,10 @@ _DESCRIPTIONS: tuple[_SolverNumberDescription, ...] = (
         0.005,
         _CURRENCY_PER_KWH,
     ),
-    # nimbus issue #1654, option A: period-0 direction hysteresis (const.py).
+    # What a change of mode in period 0 must earn (const.py).
     _SolverNumberDescription(
         CONF_SOLVER_PERIOD0_HYSTERESIS,
-        "Direction Change Margin",
+        "Mode Change Minimum Gain",
         DEFAULT_SOLVER_PERIOD0_HYSTERESIS,
         0,
         1,
@@ -1045,7 +1087,7 @@ _DESCRIPTIONS: tuple[_SolverNumberDescription, ...] = (
         "Price Spike Discharge Rate",
         DEFAULT_SOLVER_PRICE_SPIKE_DISCHARGE_KW,
         0,
-        100,
+        1000,
         0.1,
         "kW",
         device_class=NumberDeviceClass.POWER,
@@ -1133,6 +1175,25 @@ async def async_setup_entry(
         if this_loads_entities:
             async_add_entities(
                 this_loads_entities, config_subentry_id=subentry.subentry_id
+            )
+    live_store = _participant_store(hass, entry)
+    for subentry in (getattr(entry, "subentries", None) or {}).values():
+        if subentry.subentry_type != SUBENTRY_TYPE_BATTERY_PARTICIPANT:
+            continue
+        async_add_entities(
+            [NimbusParticipantRequiredCharge(entry, subentry, sw_version, live_store)],
+            config_subentry_id=subentry.subentry_id,
+        )
+        if participant_live.is_car(dict(subentry.data)):
+            async_add_entities(
+                [
+                    NimbusParticipantStartCost(entry, subentry, sw_version, live_store),
+                    NimbusParticipantChargerMinimum(
+                        entry, subentry, sw_version, live_store
+                    ),
+                    NimbusParticipantAwakeDraw(entry, subentry, sw_version, live_store),
+                ],
+                config_subentry_id=subentry.subentry_id,
             )
 
 
@@ -1435,8 +1496,7 @@ _CONTROLLABLE_LOAD_DESCRIPTIONS: tuple[_ControllableLoadNumberDescription, ...] 
         1,
         "min",
     ),
-    # #645: the wizard's None (no cap) can't be shown by a number entity, so
-    # the live entity defaults to 10/day; "unlimited" isn't available here.
+    # Left blank in Configure there is no cap, and this reads "unknown".
     _ControllableLoadNumberDescription(
         CONF_CONTROLLABLE_LOAD_MAX_ACTIVATIONS_PER_DAY,
         "Max Activations Per Day",
@@ -1512,10 +1572,32 @@ class NimbusControllableLoadNumber(_CurrencyUnitMixin, RestoreNumber, NumberEnti
             model="Controllable Load",
             sw_version=sw_version,
         )
-        self._attr_native_value = desc.default
+        # Blank in Configure means something (no cap, any hour, the default
+        # hold), which `desc.default` is not: until it is set, there is no
+        # number, and the Solver reads the form's blank (26 Dec 2026).
+        self._attr_native_value: float | None = None
+
+    def _form(self) -> Any:
+        return self._subentry.data.get(self._desc.key)
+
+    async def _write(self) -> None:
+        await self._shared_store.async_write(
+            self._store_key, self._attr_native_value, form=(self._form(),)
+        )
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
+        await self._async_restore()
+        await self._write()
+
+    async def _async_restore(self) -> None:
+        # The latest edit wins, as for a car's settings (participant_live.py): a
+        # Configure save, or set_controllable_load, that changed this field is
+        # newer than the live number. It used to change nothing.
+        seen = await self._shared_store.async_read_form(self._store_key)
+        if seen is not NO_FORM and seen != self._form():
+            self._take_form()
+            return
         restored = await self.async_get_last_number_data()
         if restored is not None and restored.native_value is not None:
             # Same freshness-compare-against-the-Store logic as
@@ -1533,7 +1615,6 @@ class NimbusControllableLoadNumber(_CurrencyUnitMixin, RestoreNumber, NumberEnti
                 self._attr_native_value = stored_entry[0]
                 return
             self._attr_native_value = restored.native_value
-            await self._shared_store.async_write(self._store_key, restored.native_value)
             return
         stored_value = await self._shared_store.async_read(self._store_key)
         if stored_value is not None:
@@ -1545,18 +1626,198 @@ class NimbusControllableLoadNumber(_CurrencyUnitMixin, RestoreNumber, NumberEnti
         # this platform out onto an already-configured load doesn't
         # silently reset its real values back to a generic default. A
         # genuinely fresh load (field never set in the wizard either)
-        # falls through to desc.default, set in __init__ above.
-        seeded = self._subentry.data.get(self._desc.key)
-        if seeded is not None:
-            try:
-                self._attr_native_value = float(seeded)
-            except (TypeError, ValueError):
-                return
-            await self._shared_store.async_write(
-                self._store_key, self._attr_native_value
-            )
+        # has no number.
+        self._take_form()
+
+    def _take_form(self) -> None:
+        try:
+            self._attr_native_value = float(self._form())
+        except (TypeError, ValueError):
+            self._attr_native_value = None
 
     async def async_set_native_value(self, value: float) -> None:
         self._attr_native_value = value
         self.async_write_ha_state()
-        await self._shared_store.async_write(self._store_key, value)
+        await self._write()
+
+
+# --- A car's departure time and required charge (13 Dec 2026) ---------------
+# See participant_live.py. One Store per hub for both, keyed by subentry.
+
+
+def _participant_store(
+    hass: HomeAssistant, entry: ConfigEntry
+) -> Store[dict[str, Any]]:
+    return Store(hass, 1, f"{DOMAIN}_{entry.entry_id}_participant_live")
+
+
+def _participant_device(subentry: Any, sw_version: str | None) -> DeviceInfo:
+    return DeviceInfo(
+        identifiers={(DOMAIN, subentry.subentry_id)},
+        name=subentry.title,
+        manufacturer="Nimbus",
+        model="Battery participant",
+        sw_version=sw_version,
+    )
+
+
+class NimbusParticipantRequiredCharge(NumberEntity):
+    """The charge (%) this car must hold by its departure time. 0 = no
+    deadline."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "participant_required_charge_by_departure"
+    _attr_native_min_value = 0.0
+    _attr_native_max_value = 100.0
+    _attr_native_step = 1.0
+    _attr_native_unit_of_measurement = "%"
+    _attr_mode = NumberMode.BOX
+
+    def __init__(
+        self, entry: Any, subentry: Any, sw_version: str | None, store: Any
+    ) -> None:
+        self._subentry = subentry
+        self._store = store
+        self._key = f"{subentry.subentry_id}_{participant_live.REQUIRED_KEY}"
+        self._attr_unique_id = self._key
+        self.entity_id = participant_live.number_entity_id(subentry.title)
+        self._attr_device_info = _participant_device(subentry, sw_version)
+        self._form: Any = None
+        self._attr_native_value = 0.0
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        saved = (await self._store.async_load()) or {}
+        form = self._subentry.data.get(participant_live.REQUIRED_KEY)
+        value, self._form = participant_live.initial(saved.get(self._key), form, 0.0)
+        self._attr_native_value = float(value)
+        await self._save()
+
+    async def _save(self) -> None:
+        await async_put(
+            self._store,
+            self._key,
+            {"value": self._attr_native_value, "form": self._form},
+        )
+
+    async def async_set_native_value(self, value: float) -> None:
+        self._attr_native_value = value
+        self.async_write_ha_state()
+        await self._save()
+
+
+class NimbusParticipantStartCost(NumberEntity):
+    """$ the plan pays each time this car's charging starts (13 Dec 2026),
+    so a few cents' gain never switches the charger on and off. 0: off."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "participant_charger_start_cost"
+    _attr_native_min_value = 0.0
+    _attr_native_max_value = 5.0
+    _attr_native_step = 0.01
+    _attr_mode = NumberMode.BOX
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(
+        self, entry: Any, subentry: Any, sw_version: str | None, store: Any
+    ) -> None:
+        self._store = store
+        self._key = f"{subentry.subentry_id}_{participant_live.START_COST_KEY}"
+        self._attr_unique_id = self._key
+        self.entity_id = participant_live.start_cost_entity_id(subentry.title)
+        self._attr_device_info = _participant_device(subentry, sw_version)
+        self._attr_native_value = participant_live.DEFAULT_CAR_START_COST
+
+    @property
+    def native_unit_of_measurement(self) -> str | None:
+        hass = getattr(self, "hass", None)
+        return getattr(getattr(hass, "config", None), "currency", None) or None
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        saved = (await self._store.async_load()) or {}
+        stored = saved.get(self._key) or {}
+        if "value" in stored:
+            self._attr_native_value = float(stored["value"])
+
+    async def async_set_native_value(self, value: float) -> None:
+        self._attr_native_value = value
+        self.async_write_ha_state()
+        await async_put(self._store, self._key, {"value": value})
+
+
+class NimbusParticipantChargerMinimum(NumberEntity):
+    """The least this car's charger runs at while it charges (kW, 13 Dec
+    2026): 1.4 is 6 A on one phase; a three-phase charger's is about 4.1.
+    The plan charges the car at no less than this, or not at all."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "participant_charger_minimum_kw"
+    _attr_native_min_value = 0.0
+    _attr_native_max_value = 25.0
+    _attr_native_step = 0.1
+    _attr_native_unit_of_measurement = "kW"
+    _attr_device_class = NumberDeviceClass.POWER
+    _attr_mode = NumberMode.BOX
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(
+        self, entry: Any, subentry: Any, sw_version: str | None, store: Any
+    ) -> None:
+        self._store = store
+        self._key = f"{subentry.subentry_id}_{participant_live.MIN_CHARGE_KEY}"
+        self._attr_unique_id = self._key
+        self.entity_id = participant_live.min_charge_entity_id(subentry.title)
+        self._attr_device_info = _participant_device(subentry, sw_version)
+        self._attr_native_value = participant_live.DEFAULT_CAR_MIN_CHARGE_KW
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        saved = (await self._store.async_load()) or {}
+        stored = saved.get(self._key) or {}
+        if "value" in stored:
+            self._attr_native_value = float(stored["value"])
+
+    async def async_set_native_value(self, value: float) -> None:
+        self._attr_native_value = value
+        self.async_write_ha_state()
+        await async_put(self._store, self._key, {"value": value})
+
+
+class NimbusParticipantAwakeDraw(NumberEntity):
+    """What this car draws at the wall while it is awake to charge, on top of
+    the charge (kW, purcell-lab nimbus-issues #42): a car that charges slowly
+    is awake for longer. 0: off. Leave it at 0 when the car's charging
+    efficiency was measured from wall to battery, or it is counted twice."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "participant_car_awake_draw_kw"
+    _attr_native_min_value = 0.0
+    _attr_native_max_value = 5.0
+    _attr_native_step = 0.01
+    _attr_native_unit_of_measurement = "kW"
+    _attr_device_class = NumberDeviceClass.POWER
+    _attr_mode = NumberMode.BOX
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(
+        self, entry: Any, subentry: Any, sw_version: str | None, store: Any
+    ) -> None:
+        self._store = store
+        self._key = f"{subentry.subentry_id}_{participant_live.AWAKE_KEY}"
+        self._attr_unique_id = self._key
+        self.entity_id = participant_live.awake_entity_id(subentry.title)
+        self._attr_device_info = _participant_device(subentry, sw_version)
+        self._attr_native_value = participant_live.DEFAULT_CAR_AWAKE_KW
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        saved = (await self._store.async_load()) or {}
+        stored = saved.get(self._key) or {}
+        if "value" in stored:
+            self._attr_native_value = float(stored["value"])
+
+    async def async_set_native_value(self, value: float) -> None:
+        self._attr_native_value = value
+        self.async_write_ha_state()
+        await async_put(self._store, self._key, {"value": value})

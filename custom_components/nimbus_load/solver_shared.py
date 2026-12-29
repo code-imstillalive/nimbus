@@ -106,12 +106,15 @@ identical re-exported dict/frozenset objects).
 
 from __future__ import annotations
 
+import bisect
 import functools
 import io
 import json
 import logging
 import math
 import os
+import threading
+import time
 import urllib.error
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -313,6 +316,12 @@ def build_tiered_grid(now: datetime) -> tuple[list[datetime], list[float]]:
     """
     times: list[datetime] = []
     hours: list[float] = []
+    # Real time, not the clock on the wall: stepped in a time zone, a plan that
+    # reaches over the night the clocks change had an hour too many or too few,
+    # and every price, block and forecast after it sat an hour out.
+    zone = now.tzinfo
+    if zone is not None:
+        now = now.astimezone(UTC)
     minute_start = now.replace(second=0, microsecond=0)
     if minute_start < now:
         minute_start += timedelta(minutes=1)
@@ -347,6 +356,8 @@ def build_tiered_grid(now: datetime) -> tuple[list[datetime], list[float]]:
         times.append(t)
         hours.append(TIER2_PERIOD_HOURS)
         t += timedelta(hours=TIER2_PERIOD_HOURS)
+    if zone is not None:
+        times = [t.astimezone(zone) for t in times]
     return times, hours
 
 
@@ -860,6 +871,23 @@ def last_posted(entity_id: str) -> tuple[object, dict] | None:
     return _LAST_POSTED.get(entity_id)
 
 
+def held_report(entity_id: str, existing: dict) -> dict:
+    """`existing`, or the daily report this process last posted when the
+    sensor read back empty (nimbus #2891).
+
+    An unavailable sensor carries no attributes, so its `latest_date` is
+    gone and the day looks unscored. Scoring it again is what makes the next
+    cycle late, and a late cycle is what lets the sensor lapse: on a slow
+    machine that repeats without end. The report itself has not changed.
+    """
+    if str(existing.get("state")) not in ("unavailable", "unknown"):
+        return existing
+    held = _LAST_POSTED.get(entity_id)
+    if held is None or not (held[1] or {}).get("latest_date"):
+        return existing
+    return {**existing, "state": held[0], "attributes": dict(held[1])}
+
+
 def last_posted_at(entity_id: str) -> datetime | None:
     """When this process last passed `entity_id` to ha_post_state()."""
     return _LAST_POSTED_AT.get(entity_id)
@@ -986,7 +1014,25 @@ def resolve_real_entity_id(entity_id: str) -> str:
     return _ENTITY_REAL_IDS.get(entity_id, entity_id)
 
 
+#: Held for one whole post: the reports post from a thread of their own, and
+#: `repost()` must never put an older report over the one just posted.
+_POST_LOCK = threading.RLock()
+
+
+def repost(entity_id: str) -> None:
+    """Post again what was last posted, so the sensor stays available."""
+    with _POST_LOCK:
+        held = _LAST_POSTED.get(entity_id)
+        if held is not None:
+            ha_post_state(entity_id, held[0], held[1])
+
+
 def ha_post_state(entity_id: str, state, attributes: dict) -> bool:
+    with _POST_LOCK:
+        return _post_state(entity_id, state, attributes)
+
+
+def _post_state(entity_id: str, state, attributes: dict) -> bool:
     """False only when native mode deliberately drops the post (the real
     entity is mid-setup/unload, see below); True otherwise. A caller that
     remembers "already published" must not remember a dropped post
@@ -1316,12 +1362,80 @@ def _block_minutes(cfg: dict, start_key: str, end_key: str) -> tuple[int, int]:
     end of the day is 24 (1440); a time picker cannot show 24:00 and shows
     a block ending at midnight as 00:00, so an end of 0 after a later start
     is read as 1440. 00:00 to 00:00 stays "not configured", as before.
+
+    A block that ends the next morning (22:00 to 02:00) ends past 1440 (1560);
+    `in_block` places a minute of the day in it. Until 26 Dec 2026 it was
+    dropped without a word. Longer than MAX_OVERNIGHT_BLOCK_MINUTES it is a
+    slip (20:00 to 17:00), not a block, and stays "not configured".
     """
     start = round(_cfg_num(cfg, start_key, 0.0) * 60)
     end = round(_cfg_num(cfg, end_key, 0.0) * 60)
-    if end == 0 and start > 0:
+    if end < start and end + 24 * 60 - start <= MAX_OVERNIGHT_BLOCK_MINUTES:
+        end += 24 * 60
+    elif end == 0 and start > 0:
         end = 24 * 60
     return start, end
+
+
+def live_entity_id(hass, domain: str, unique_id: str, fallback: str) -> str:
+    """The entity id Home Assistant has registered for one of Nimbus's own
+    entities, or `fallback`. A name taken from a load's or car's title is only
+    right until either is renamed."""
+    try:
+        try:
+            from .const import DOMAIN
+        except ImportError:  # the standalone writer
+            from const import DOMAIN  # type: ignore[no-redef]
+        from homeassistant.helpers import entity_registry
+
+        real = entity_registry.async_get(hass).async_get_entity_id(
+            domain, DOMAIN, unique_id
+        )
+    except Exception:  # no registry (tests, the standalone writer)
+        _LOGGER.debug("No entity registry for %s", unique_id, exc_info=True)
+        return fallback
+    return real if isinstance(real, str) else fallback
+
+
+def live_state(hass, domain: str, unique_id: str, fallback: str):
+    return hass.states.get(live_entity_id(hass, domain, unique_id, fallback))
+
+
+class SubentryStates:
+    """`hass.states` for one car: a lookup by the id made from its title finds
+    the entity under the id it really has (participant_live.py asks by title
+    and has no Home Assistant import)."""
+
+    def __init__(self, hass, ids: dict[str, tuple[str, str]]) -> None:
+        self._hass = hass
+        self._ids = ids  # id made from the title -> (domain, unique id)
+
+    def get(self, entity_id: str):
+        known = self._ids.get(entity_id)
+        if known is None:
+            return self._hass.states.get(entity_id)
+        return live_state(self._hass, *known, entity_id)
+
+
+#: The longest a block that crosses midnight can be. The dispatch blueprint has
+#: the same limit.
+MAX_OVERNIGHT_BLOCK_MINUTES = 12 * 60
+
+
+def in_block(minute: float, start: int, end: int) -> bool:
+    """Whether a local minute of the day is inside a block (`_block_minutes`)."""
+    return start <= minute < end or minute + 24 * 60 < end
+
+
+def _block_share(minute: float, length: float, start: int, end: int) -> float:
+    """The part (0 to 1) of a period of `length` minutes from local minute
+    `minute` that lies in the block, on the evening it starts, the morning it
+    ends, or the evening after (a period that runs over midnight)."""
+    inside = sum(
+        max(0.0, min(minute + length, end + day) - max(minute, start + day))
+        for day in (-24 * 60, 0, 24 * 60)
+    )
+    return min(1.0, inside / length)
 
 
 def _configured_p2p_blocks(cfg: dict) -> list[tuple[float, int, int]]:
@@ -1368,13 +1482,6 @@ def p2p_block_start_minutes(cfg: dict) -> frozenset[int]:
 # a Charge By of 14:00 / 100 % left the battery at ~95 % at 14:00 on the
 # taper. The plan therefore also holds the target this many hours earlier.
 CHARGE_BY_MARGIN_HOURS = 1.0
-
-# nimbus #1654 step 1 (Mark Purcell's review, 5 Dec 2026): record-only first.
-# The Hold check's verdict is published on the plan, but it changes
-# `dispatch_hold`, and its flips count against the live switch backstop, only
-# once this is True, after about a week of records shows the verdicts are
-# sensible.
-HOLD_CHECK_ACTS = False
 
 # The mode a period of the plan means for the site (Mark Purcell, 6 Dec 2026:
 # "Don't make it an edge case, make it a core default. Self consumption if
@@ -1544,7 +1651,12 @@ def charge_by_target_indices(
 
 
 def charge_before_block_summary(
-    fixed_export_kw, charge_kw, hours, times, capacity_kwh: float
+    fixed_export_kw,
+    charge_kw,
+    hours,
+    times,
+    capacity_kwh: float,
+    efficiency: float = 1.0,
 ) -> dict:
     """Household, 14 Oct 2026: how much charging this plan intends before the
     next P2P block. The Solver tab's plan line only ever records period 0
@@ -1576,7 +1688,13 @@ def charge_before_block_summary(
     )
     out["charge_before_block_kwh"] = round(kwh, 2)
     if capacity_kwh > 0:
-        out["charge_before_block_pct"] = round(kwh / capacity_kwh * 100.0, 1)
+        # The share of the battery it fills: the energy that lands in the
+        # battery after charging losses, never above a full battery. Before
+        # losses it read 103 % on 18 Dec 2026 (household: "100% is maximum").
+        stored = kwh * min(max(float(efficiency), 0.0), 1.0)
+        out["charge_before_block_pct"] = round(
+            min(stored / capacity_kwh * 100.0, 100.0), 1
+        )
     try:
         out["next_block_start"] = _local(
             datetime.fromisoformat(str(times[block]))
@@ -1651,7 +1769,8 @@ def p2p_block_active(cfg: dict, local_minute: int) -> bool:
     configured P2P block, lead time included: the same windows the plan pins
     to the block rate (nimbus #1678)."""
     return any(
-        start <= local_minute < end for _rate, start, end in _configured_p2p_blocks(cfg)
+        in_block(local_minute, start, end)
+        for _rate, start, end in _configured_p2p_blocks(cfg)
     )
 
 
@@ -1719,15 +1838,40 @@ def fetch_p2p_fixed_export_kw(
     )
     self_consume_hours = _cfg_int(cfg, "solver_post_window_self_consume_hours", 0)
 
+    # Half-hour periods, far ahead, can hold only part of a block that starts or
+    # ends off the half hour (17:45, 20:10). They were in or out by their first
+    # minute, up to 30 minutes of the block's energy too much or too little; the
+    # block's own time (without the lead) is what they carry now. The fine
+    # periods near now stay in or out: those are commands.
+    lead = _cfg_int(cfg, "solver_p2p_block_lead_time_minutes", 0)
     result: list[float] = []
-    for gt in grid_times:
+    for i, gt in enumerate(grid_times):
         gt_minute = _local(gt).hour * 60 + _local(gt).minute
+        j = min(i, max(len(grid_times) - 2, 0))  # the last lasts as the one before
+        length = (
+            (grid_times[j + 1] - grid_times[j]).total_seconds() / 60
+            if len(grid_times) > 1
+            else 0.0
+        )
         matched_rate = float("nan")
         for rate_kw, start_minute, end_minute in blocks:
-            if start_minute <= gt_minute < end_minute:
-                matched_rate = rate_kw
-                break
-        if runs_through_midnight and _local(gt).hour < self_consume_hours:
+            if length >= TIER2_PERIOD_HOURS * 60:
+                opens = start_minute + (lead if start_minute else 0)
+                share = _block_share(gt_minute, length, opens, end_minute)
+            else:
+                share = float(in_block(gt_minute, start_minute, end_minute))
+            if share > 0.0:
+                before = 0.0 if np.isnan(matched_rate) else matched_rate
+                matched_rate = (
+                    max(before, rate_kw) if share == 1.0 else before + (rate_kw * share)
+                )
+                if share == 1.0:
+                    break
+        if (
+            runs_through_midnight
+            and np.isnan(matched_rate)
+            and _local(gt).hour < self_consume_hours
+        ):
             matched_rate = 0.0
         result.append(matched_rate)
     return result
@@ -2155,15 +2299,14 @@ def resample_history_nearest(
     bug corrupted one sample; THIS bug is what smeared it across a third
     of the day.
     """
+    # `pts` is in time order, so the last sample at or before `gt` is found by
+    # bisection: a day of history is read hundreds of times by the daily
+    # reports (nimbus #2891).
+    before_all = pts[0][1] if (pts and backfill_first) else default
     out = []
     for gt in grid_times:
-        val = pts[0][1] if (pts and backfill_first) else default
-        for t, v in pts:
-            if t <= gt:
-                val = v
-            else:
-                break
-        out.append(float(val))
+        i = bisect.bisect_right(pts, gt, key=lambda p: p[0])
+        out.append(float(pts[i - 1][1] if i else before_all))
     return out
 
 
@@ -2407,6 +2550,51 @@ def finite_float(value: object) -> float:
     return number
 
 
+class MissingInput(RuntimeError):
+    """A reading no plan can be made without is missing (`needed_num`)."""
+
+
+#: How long the last good value of a needed reading stands in for a missing
+#: one: long enough for an integration that reloads, short enough that a
+#: battery at full power has moved little.
+NEEDED_HOLD_SECONDS = 180.0
+_LAST_GOOD_NEEDED: dict[str, tuple[float, float]] = {}
+
+
+def needed_num(
+    entity_id: str,
+    what: str,
+    read: Callable[[], float],
+    now: float | None = None,
+) -> float:
+    """A reading no plan can be made without: the home battery's level, the
+    buy price, the sell price. Never a stand-in zero.
+
+    A tester, 27 Dec 2026: after a Home Assistant restart his battery's level
+    was unavailable, it was planned as 0 % and the plan charged it from the
+    grid at full power. A missing buy price was the same fault: 0, so free
+    power for the whole plan. `read` gives the value, or NaN when there is
+    none. The last good one is held for `NEEDED_HOLD_SECONDS`; past that, or
+    when there never was one, `MissingInput` is raised and there is no plan,
+    so whatever follows the plan falls back to its safe mode by itself."""
+    now = time.monotonic() if now is None else now
+    value = read()
+    if math.isfinite(value):
+        _LAST_GOOD_NEEDED[entity_id] = (value, now)
+        return value
+    held = _LAST_GOOD_NEEDED.get(entity_id)
+    if held is not None and 0.0 <= now - held[1] <= NEEDED_HOLD_SECONDS:
+        _LOGGER.debug(
+            "Nimbus Solver: %s (%s) has no reading; holding %s from %.0f s ago",
+            what,
+            entity_id,
+            held[0],
+            now - held[1],
+        )
+        return held[0]
+    raise MissingInput(f"{what} ({entity_id}) has no reading")
+
+
 def safe_num(entity_id: str, fallback: float = 0.0, *, quiet: bool = False) -> float:
     """Read entity_id's current state as a float, degrading gracefully
     (WARN + fallback) instead of crashing the whole solve cycle when the
@@ -2431,14 +2619,9 @@ def safe_num(entity_id: str, fallback: float = 0.0, *, quiet: bool = False) -> f
     0.0 (the default fallback) matches this file's own established "no
     better default exists" convention for a portable/generic install
     with genuinely missing data (the P2P bonus fields, flat fee rate,
-    etc. all default the same way). Used for the three real, required
-    scalar-entity reads in main(): solver_import_price_sensor's and
-    solver_export_price_sensor's own scalar-fallback branch (only
-    reached when no forecast array exists at all), and
-    solver_battery_soc_sensor's live SoC read -- the latter is doubly
-    protected even on a 0.0 fallback: the existing initial_soc_kwh clamp
-    immediately below always has a strictly-positive floor to clamp
-    into now, thanks to resolve_min_soc_kwh() above.
+    etc. all default the same way). Never for a reading the plan can't do
+    without (the battery's level, the buy and sell price): a zero there is a
+    wrong plan, not a missing one, so those go through `needed_num()`.
     """
     try:
         return finite_float(ha_get(entity_id)["state"])

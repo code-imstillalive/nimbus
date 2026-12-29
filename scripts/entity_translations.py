@@ -34,10 +34,12 @@ PLATFORM_OF_FILE = {
     "number.py": "number",
     "select.py": "select",
     "switch.py": "switch",
+    "member_switch.py": "switch",
     "time.py": "time",
     "weather.py": "weather",
     "sensor.py": "sensor",
     "sensor_flattened.py": "sensor",
+    "sensor_battery_soc.py": "sensor",
     "sensor_p5min.py": "sensor",
     "readiness_sensor.py": "sensor",
 }
@@ -120,6 +122,10 @@ def collect() -> tuple[dict[str, dict[str, str]], list[tuple[str, str, str]]]:
                         fname,
                     )
                 elif fn == "FlattenedAttrSpec":
+                    # One per battery, named at run time: those classes set
+                    # their own literal key and the battery's name (#2872).
+                    if isinstance(_arg(node, 99, "name"), ast.JoinedStr):
+                        continue
                     add(
                         platform,
                         _text(_arg(node, 99, "entity_id_suffix"), consts),
@@ -193,6 +199,12 @@ def expected_block(existing: dict) -> dict[str, dict[str, dict[str, str]]]:
         for key in keys:
             if not KEY_RE.match(key):
                 raise SystemExit(f"{platform}.{key}: not a valid translation key")
+    # What each choice of a select reads as is written by hand: keep it.
+    for platform, keys in block.items():
+        for key, value in keys.items():
+            shown = existing.get(platform, {}).get(key, {}).get("state")
+            if shown:
+                value["state"] = shown
     return {p: dict(sorted(k.items())) for p, k in sorted(block.items())}
 
 

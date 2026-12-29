@@ -24,6 +24,53 @@
 // An EV (a battery participant) is not an inverter: it is drawn once, off
 // House, with its SoC in its ring.
 
+// The home's own clock: a Date that reads and sets hours and days in Home
+// Assistant's time zone, not in that of the device showing the card (Forgejo
+// nimbus-issues 52). The same block in every Nimbus card; the first one loaded
+// defines it. Without a zone it is the device's own Date.
+window.NimbusHouseDate = window.NimbusHouseDate || (() => {
+  const Device = window.Date, offsets = new Map(), formats = {};
+  let zone, forZone;
+  const offset = (t) => {
+    if (!zone || !Number.isFinite(t)) return Number.isFinite(t) ? -new Device(t).getTimezoneOffset() * 6e4 : NaN;
+    if (forZone !== zone) { offsets.clear(); forZone = zone; }
+    const slot = Math.floor(t / 9e5);
+    let o = offsets.get(slot);
+    if (o === undefined) {
+      const f = formats[zone] || (formats[zone] = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }));
+      const p = {};
+      for (const x of f.formatToParts(slot * 9e5)) p[x.type] = +x.value;
+      o = Device.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - slot * 9e5;
+      if (offsets.size > 2e4) offsets.clear();
+      offsets.set(slot, o);
+    }
+    return o;
+  };
+  // a wall-clock reading (kept as if it were UTC) -> the moment it names
+  const moment = (w) => { const t = w - offset(w - offset(w)); return t + offset(t) === w ? t : w - offset(w); };
+  const WALL = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?$/;
+  class HouseDate extends Device {
+    constructor(...a) {
+      if (!a.length) super();
+      else if (a.length > 1) super(moment(Device.UTC(...a)));
+      else if (typeof a[0] === "string" && WALL.test(a[0])) super(moment(Device.parse(a[0] + "Z")));
+      else super(a[0]);
+    }
+    static parse(s) { return new HouseDate(String(s)).getTime(); }
+    static get zone() { return zone; }
+    static set zone(z) { if (z) { try { new Intl.DateTimeFormat("en-US", { timeZone: z }); zone = z; } catch (_e) { /* a zone this browser does not know: the device's */ } } }
+    getTimezoneOffset() { return -offset(this.getTime()) / 6e4; }
+  }
+  for (const part of ["FullYear", "Month", "Date", "Day", "Hours", "Minutes", "Seconds", "Milliseconds"]) {
+    HouseDate.prototype["get" + part] = function () { const t = this.getTime(); return new Device(t + offset(t))["getUTC" + part](); };
+    if (part !== "Day") HouseDate.prototype["set" + part] = function (...a) { const t = this.getTime(), w = new Device(t + offset(t)); w["setUTC" + part](...a); return this.setTime(moment(w.getTime())); };
+  }
+  for (const say of ["toLocaleString", "toLocaleDateString", "toLocaleTimeString"]) {
+    HouseDate.prototype[say] = function (lang, o) { return Device.prototype[say].call(this, lang, zone ? { timeZone: zone, ...o } : o); };
+  }
+  return HouseDate;
+})();
+
 const FLOW_COLORS = {
   solar: "#f5b53d",
   battery: "#3ddc84",
@@ -70,6 +117,7 @@ class NimbusFlowCard extends HTMLElement {
   }
 
   set hass(hass) {
+    window.NimbusHouseDate.zone = hass && hass.config && hass.config.time_zone;
     this._hass = hass;
     if (this._table) this._table.hass = hass;
     const now = Date.now();
@@ -124,6 +172,7 @@ class NimbusFlowCard extends HTMLElement {
     const meters = topo.forecaster_meters || {};
     const gridSensor = switchboard.switchboard_grid_meter_sensor || meters.grid_meter || cfg.grid_sensor || "";
     const battSensor = cfg.solver_battery_power_sensor || switchboard.switchboard_battery_power_sensor || meters.battery_power || "";
+    const gridSign = cfg.solver_grid_meter_positive_is_import === false ? -1 : 1;
     const solarSensor = cfg.solver_solar_power_sensor || "";
     const socSensor = cfg.solver_battery_soc_sensor || "";
     const loadForecast = cfg.solver_load_forecast_sensor || "";
@@ -171,7 +220,7 @@ class NimbusFlowCard extends HTMLElement {
       };
     });
     const loads = (topo.controllable_loads || []).filter((l) => l && l.power_sensor);
-    return { cfg, battSign, switchboard, gridSensor, battSensor, solarSensor, socSensor, houseSensor, houseAlso, sources, strings, towers, evs, loads };
+    return { cfg, battSign, switchboard, gridSensor, gridSign, battSensor, solarSensor, socSensor, houseSensor, houseAlso, sources, strings, towers, evs, loads };
   }
 
   // The circuits inside House: every Nimbus power signal whose source is a
@@ -280,7 +329,9 @@ class NimbusFlowCard extends HTMLElement {
     for (const s of site.strings) drawn.add(s.entity);
 
     const solarTotal = invs.reduce((a, i) => a + i.solar, 0);
-    const gridKw = this._kw(site.gridSensor); // + = importing
+    // + = importing, whichever way the meter counts (Solver tab: grid meter
+    // positive is import).
+    const gridKw = this._kw(site.gridSensor) * site.gridSign;
     let house = this._kw(site.houseSensor);
     const acOut = invs.map((i) => i.solar + i.batt); // + = to the AC side
     if (isNaN(house)) house = Math.max(0, acOut.reduce((a, b) => a + b, 0) + (isNaN(gridKw) ? 0 : gridKw));
@@ -542,7 +593,7 @@ class NimbusFlowCard extends HTMLElement {
     const svg = root.getElementById("svg");
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
 
-    const ts = m.p0 ? new Date(m.p0.time) : new Date();
+    const ts = m.p0 ? new window.NimbusHouseDate(m.p0.time) : new window.NimbusHouseDate();
     root.getElementById("time").textContent = ts.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 
     // Plan and solar pills.
@@ -567,7 +618,9 @@ class NimbusFlowCard extends HTMLElement {
 
     const G = {};
     for (const id of ["ghosts", "flows", "nodes", "tags"]) { G[id] = root.getElementById(id); G[id].replaceChildren(); }
-    const C = FLOW_COLORS;
+    // The house in the theme's text colour, as its ring is (nimbus #2872).
+    const ink = (getComputedStyle(this).getPropertyValue("--primary-text-color") || "").trim();
+    const C = { ...FLOW_COLORS, house: ink || FLOW_COLORS.house };
 
     for (const g of m.ghosts) if (pos[g.from] && pos[g.to]) this._el("line", { ...this._seg(pos[g.from], pos[g.to]), class: "ghost" }, G.ghosts);
     for (const f of m.flows) if (pos[f.from] && pos[f.to]) this._line(G.flows, this._seg(pos[f.from], pos[f.to]), f.kw, C[f.colour]);
@@ -692,7 +745,7 @@ class NimbusFlowCard extends HTMLElement {
     for (const p of plan.slice(1)) {
       const [k, text] = kind(p);
       if (k !== now) {
-        const t = new Date(p.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+        const t = new window.NimbusHouseDate(p.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
         return `Next: <b>${flowEscape(t)}</b> ${flowEscape(text)}`;
       }
     }

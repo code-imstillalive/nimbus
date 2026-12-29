@@ -53,6 +53,15 @@ SUBENTRY_TYPE_BATTERY_TOWER: Final = "battery_tower"
 # the household-mode price presets reach the pool heater.
 SUBENTRY_TYPE_CONTROLLABLE_LOAD: Final = "controllable_load"
 
+# Household member (household_members.py): a person whose stays the load
+# forecasts learn. Not a Home Assistant user: a name, and what tells Nimbus
+# when they are home.
+SUBENTRY_TYPE_HOUSEHOLD_MEMBER: Final = "household_member"
+CONF_HOUSEHOLD_MEMBER_NAME: Final = "household_member_name"
+CONF_HOUSEHOLD_MEMBER_USUAL_DAYS: Final = "household_member_usual_days"
+CONF_HOUSEHOLD_MEMBER_FOLLOWS: Final = "household_member_follows"
+CONF_HOUSEHOLD_MEMBER_SIGN: Final = "household_member_sign"
+
 # Power Source fields -- one real hardware unit that connects to the
 # switchboard (an inverter, a hybrid battery/inverter unit, a battery-
 # only BMS, etc). Both sensors optional: a PV-only unit has no real
@@ -487,6 +496,11 @@ DEFAULT_PARTICIPANT_KWH_PER_100KM: Final = 18.0
 # is conservative in the right direction -- the pack ends up fuller than
 # strictly needed, never emptier.
 CONF_BATTERY_PARTICIPANT_ODOMETER_ENTITY: Final = "battery_participant_odometer_entity"
+# #2914: take a calendar trip's energy out of the car's battery in the plan,
+# count the car as away for the length of the event, and give every trip in
+# the horizon its own charge target. Off (the default): only the soonest
+# trip's target, and the planned level stays flat after departure.
+CONF_BATTERY_PARTICIPANT_TRIP_ENERGY: Final = "battery_participant_trip_energy"
 # #2140 (Mark Purcell, 28 Oct 2026: "do both"): what flex telemetry reports
 # this participant as. `auto` (the default) is a vehicle when a departure
 # hour or a trip calendar is set; `vehicle` and `stationary` override that
@@ -496,6 +510,20 @@ CONF_BATTERY_PARTICIPANT_ASSET_KIND: Final = "battery_participant_asset_kind"
 PARTICIPANT_ASSET_KIND_AUTO: Final = "auto"
 PARTICIPANT_ASSET_KIND_VEHICLE: Final = "vehicle"
 PARTICIPANT_ASSET_KIND_STATIONARY: Final = "stationary"
+
+# nimbus-issues #38 (Mark's site, 21 Dec 2026): whether this participant's
+# charging is inside the live whole-house meter, so period 0's house load
+# takes it off (the 22 Nov 2026 tester fix) or not. `auto` (the default)
+# takes it off only while the meter reads at least that much: a car charging
+# at 20 kW on a DC charger on the inverter's DC side cannot be inside a meter
+# that reads 1.7 kW. `inside` always takes it off (the 22 Nov behaviour);
+# `outside` never does, for a charger the meter never sees.
+CONF_BATTERY_PARTICIPANT_CHARGER_METERING: Final = (
+    "battery_participant_charger_metering"
+)
+PARTICIPANT_CHARGER_METERING_AUTO: Final = "auto"
+PARTICIPANT_CHARGER_METERING_INSIDE: Final = "inside"
+PARTICIPANT_CHARGER_METERING_OUTSIDE: Final = "outside"
 
 # #563 item 3 (2026-09-08): the shared-charger power constraint, the
 # other half deferred out of #566. An optional free-text group name --
@@ -1162,6 +1190,24 @@ DEFAULT_SOLVER_FLEX_SIGNALS_ENABLED: Final = False
 # architecture ever needs rolling back on their own live install.
 CONF_SOLVER_CALIBRATED_OBJECTIVE_ENABLED: Final = "solver_calibrated_objective_enabled"
 DEFAULT_SOLVER_CALIBRATED_OBJECTIVE_ENABLED: Final = True
+# Household, 20 Dec 2026: a retailer may show its forecast for the interval
+# as the current price for its first seconds (LocalVolts: a `Fcst` row, then
+# the firm `Exp` row 12-36 s in; in daylight the forecast ran 1-5 c cheaper,
+# so the plan started grid charges that stopped when the firm price came).
+# The guard (default on, no delay) judges a grid-charge START on the dearer
+# of that forecast and the last firm price. The wait (default off) starts no
+# grid charge until the price is firm, unless the price is below 0. Neither
+# touches a charge already running, a discharge, a P2P block or a spike.
+# Entities: switch.nimbus_solver_charge_start_firm_guard_enabled and
+# switch.nimbus_solver_charge_start_wait_firm_enabled.
+CONF_SOLVER_CHARGE_START_FIRM_GUARD_ENABLED: Final = (
+    "solver_charge_start_firm_guard_enabled"
+)
+DEFAULT_SOLVER_CHARGE_START_FIRM_GUARD_ENABLED: Final = True
+CONF_SOLVER_CHARGE_START_WAIT_FIRM_ENABLED: Final = (
+    "solver_charge_start_wait_firm_enabled"
+)
+DEFAULT_SOLVER_CHARGE_START_WAIT_FIRM_ENABLED: Final = False
 # nimbus issue #1259: the PV forecast step between solar_kw[0] (the live-
 # measured anchor) and solar_kw[1] (the first genuine forecast period).
 # The issue proposed blending the anchor forward over the first few
@@ -1231,6 +1277,17 @@ DEFAULT_SOLVER_SCORE_CONTROLLABLE_LOADS_ENABLED: Final = False
 # the plan; adoption follows measured least error, per Mark on #1786.
 CONF_SOLVER_PRICE_CONSOLIDATION_LIVE: Final = "solver_price_consolidation_live"
 DEFAULT_SOLVER_PRICE_CONSOLIDATION_LIVE: Final = False
+# Household, 27 Dec 2026: learned prices (solver_inputs/price_learning.py).
+# Live: the plan uses them by itself once this home's own days have proved them,
+# stops when they earn nothing, and starts again when they are proved again.
+CONF_SOLVER_PRICE_LEARNING_LIVE: Final = "solver_price_learning_live"
+DEFAULT_SOLVER_PRICE_LEARNING_LIVE: Final = False
+# Off: nothing is learned or tested, and no plan uses it.
+CONF_SOLVER_PRICE_LEARNING_ENABLED: Final = "solver_price_learning_enabled"
+DEFAULT_SOLVER_PRICE_LEARNING_ENABLED: Final = True
+# The days the proof is drawn from.
+CONF_SOLVER_PRICE_LEARNING_DAYS: Final = "solver_price_learning_days"
+DEFAULT_SOLVER_PRICE_LEARNING_DAYS: Final = 14
 # nimbus #1797: two-stage stochastic dispatch (solar p10/p50/p90) in the main
 # solve. Off by default: the deterministic plan drives dispatch and the
 # stochastic solve runs in shadow, publishing only its `stochastic` summary.
@@ -1634,6 +1691,12 @@ CONF_SOLVER_BATTERY_RESERVE_RELEASE_PRICE: Final = (
     "solver_battery_reserve_release_price"
 )
 DEFAULT_SOLVER_BATTERY_RESERVE_RELEASE_PRICE: Final = 0.0
+# Mark Purcell, 27 Dec 2026: what each kWh the battery is under its reserve
+# costs the plan for each hour it stays there, so a short dip for a price
+# spike is cheap and a long one isn't. Works with or without a release price,
+# and brings a battery that starts under the reserve back. 0 = off.
+CONF_SOLVER_BATTERY_RESERVE_HOURLY_COST: Final = "solver_battery_reserve_hourly_cost"
+DEFAULT_SOLVER_BATTERY_RESERVE_HOURLY_COST: Final = 0.0
 # nimbus issue #2651 (Mark Purcell): the overnight need. Through each night
 # the battery keeps the forecast house load until solar next covers the
 # house, plus `contingency` percent of capacity; selling below that costs
@@ -1661,11 +1724,14 @@ DEFAULT_SOLVER_EXPORT_FLOOR_PRICE: Final = 0.0
 # low forecast (#1749) also stopped the battery covering the house. 0 = off.
 CONF_SOLVER_BATTERY_SELL_MARGIN: Final = "solver_battery_sell_margin"
 DEFAULT_SOLVER_BATTERY_SELL_MARGIN: Final = 0.0
-# nimbus issue #1654, option A: keep period 0's site mode (self-consume /
-# hold / import / export; solver_shared.dispatch_mode) unless switching
-# saves more than this ($ over the horizon). The same mode is never a switch. 18 Oct 05:25-06:56 the
-# plan flipped between discharge and hold for fractions of a cent at the
-# reserve floor, and the inverter got 26 mode commands. 0 = off.
+# The Mode Change Minimum Gain (solver_plan.period0_mode_gate): entering
+# Hold, Import or Export from a passive mode in period 0 costs the plan this
+# much ($ per change), so it happens only when it earns at least that over as
+# long as the new mode would last (up to 15 minutes). A return to
+# Self-Consume, and leaving Import or Export, are never held back. 18 Oct
+# 05:25-06:56 the plan flipped between discharge and hold for fractions of a
+# cent at the reserve floor, and the inverter got 26 mode commands. 0 = off.
+# (The key keeps its first name, from nimbus issue #1654's keep rule.)
 CONF_SOLVER_PERIOD0_HYSTERESIS: Final = "solver_period0_hysteresis"
 DEFAULT_SOLVER_PERIOD0_HYSTERESIS: Final = 0.01
 # Household, 12 Oct 2026: a battery cannot take full charge power near full
@@ -1983,6 +2049,17 @@ CONF_SWITCHBOARD_BATTERY_DISCHARGE_DAILY_SENSOR: Final = (
 )
 
 
+# Whether Nimbus learns what 1 % of the battery really gives and shows it
+# (battery_learner.py). No plan reads it, on or off.
+CONF_BATTERY_LEARNING_ENABLED: Final = "battery_learning_enabled"
+DEFAULT_BATTERY_LEARNING_ENABLED: Final = True
+
+# Whether a load's forecast follows the temperature ahead, by what the load's
+# own history shows it uses for cooling and heating (ml/weather_load.py):
+# switch.nimbus_load_weather_enabled.
+CONF_LOAD_WEATHER_ENABLED: Final = "load_weather_enabled"
+DEFAULT_LOAD_WEATHER_ENABLED: Final = True
+
 # nimbus issue #485 (Mark Purcell, Loads spec 9/10): household modes.
 #
 # "Specific modes of operation for the electric household." Away for a
@@ -2046,6 +2123,19 @@ SOLVER_LOAD_FORECAST_SOURCE_POLICIES: Final = (
     "blend",
     "persistence",
 )
+
+
+# How long a load's last finished forecast is used while what Nimbus has
+# learned is read again after a restart (forecast_hold.py), and the minutes.
+CONF_FORECAST_HOLD_TIME: Final = "forecast_hold_time"
+DEFAULT_FORECAST_HOLD_TIME: Final = "6_hours"
+FORECAST_HOLD_TIMES: Final = {
+    "10_minutes": 10,
+    "30_minutes": 30,
+    "1_hour": 60,
+    "3_hours": 180,
+    "6_hours": 360,
+}
 
 
 # --- Nimbus's own solar forecaster (solar_forecaster/, solar_forecaster_ha.py) ------------------

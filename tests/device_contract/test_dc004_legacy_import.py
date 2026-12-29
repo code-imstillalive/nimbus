@@ -125,6 +125,47 @@ def test_every_subentry_is_mapped_or_kept_never_dropped():
         "subentries": {},
     }
 
+    # test_part_of_the_whole_house_total_is_kept (13 Dec 2026: a car charger
+    # set as part of the house total was cleared by "Keep my change", because
+    # the house total's own subentry is the whole house seen again, not a
+    # circuit). It is inside load_house, and the view gives the setting back.
+    subs = [
+        _sub("ht", "power_signal", "House total", load_sensor="sensor.house_power"),
+        _sub("ev", "load", "Car charger", load_sensor="sensor.ev_w", part_of="ht"),
+    ]
+    before = _snapshot(
+        subentries=[
+            subs[0],
+            _sub("ev", "load", "Car charger", load_sensor="sensor.ev_w"),
+        ]
+    )
+    res = di.import_legacy(_snapshot(subentries=subs))
+    assert res.problems == []
+    by_sid = {d.get("history_subentry_id"): d["id"] for d in res.document["devices"]}
+    (rel,) = [
+        r
+        for r in res.document["relationships"]
+        if r["kind"] == "included_in_measurement" and r["child"] == by_sid["ev"]
+    ]
+    assert rel["parent"] == "load_house" and rel["confirmed"] is True
+    assert di.legacy_view(res.document)["subentries"]["ev"]["part_of"] == "ht"
+    assert di.view_writes(di.legacy_view(res.document), _snapshot(subentries=subs)) == {
+        "options": {},
+        "numbers": {},
+        "subentries": {},
+    }
+    # Keep my change on a document made before the link was set keeps it, and
+    # a value the document can't hold is reported, never written back as None.
+    doc = di.import_legacy(before).document
+    kept = di.adopt(doc, _snapshot(subentries=subs), "subentries", "ev", "part_of")
+    assert kept.problems == [] and not kept.conflicts
+    assert di.keeps_value(
+        kept.document, _snapshot(subentries=subs), "subentries", "ev", "part_of"
+    )
+    assert not di.keeps_value(
+        doc, _snapshot(subentries=subs), "subentries", "ev", "part_of"
+    )
+
     # test_a_plain_signal_on_a_sensor_the_hub_already_reads_stays_unmapped
     # Test box, 7 Nov 2026: its battery and grid meter signals have role
     # "other". They are those devices seen again, not circuits; mapped, they

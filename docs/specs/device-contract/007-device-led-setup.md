@@ -53,7 +53,7 @@ DC-005 can propose a site and DC-004 can store it. DC-007 is the part a househol
 
 *Configure → Device setup* offers:
 
-- **Review what Nimbus finds**: DC-005's rediscovery against the stored document, as one step per difference. *Fill*, *renamed* and *new device* are pre-ticked. An *alternative* to a confirmed binding is shown, never pre-ticked (DC-005 decision 5).
+- **Review what Nimbus finds**: DC-005's rediscovery against the stored document, as one step per difference. *Fill*, *renamed* and *new device* are pre-ticked. An *alternative* to a confirmed binding is shown, never pre-ticked (DC-005 decision 5). Solar or a battery that may be one the home already has is asked about on a page of its own, all of one kind together, with nothing ticked: part of what I have, a device of its own, or left out and asked again. Loads that may be ones the home has get one page too, with a row for each found load and stored load that belong together.
 - **Answer open questions**: the same one-field steps as a new install.
 - **Edit a device (Advanced)**: see below.
 - **Mode**: the same choice as the select, with the dry run shown before `active`.

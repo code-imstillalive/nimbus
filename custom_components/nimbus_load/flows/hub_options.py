@@ -65,6 +65,7 @@ from homeassistant.config_entries import OptionsFlowWithConfigEntry
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
+from .. import used_here
 from ..const import (
     ATTR_SIGNAL_ROLE,
     ATTR_SUBENTRY_TYPE,
@@ -142,6 +143,7 @@ from ..const import (
     TRAINING_SOURCE_CHOICES,
 )
 from ..energy_prefs import energy_sources
+from ..money_text import placeholders as money_placeholders
 from ..power_input_check import energy_unit_field_errors
 from ..price_input_check import (
     PRICE_FIELDS,
@@ -630,6 +632,21 @@ def _with_saved_values(
     return [*candidates, *extras] if extras else candidates
 
 
+#: The two forecasts the Solver needs, always shown on their own page.
+_SOURCES_VISIBLE = (CONF_SOLVER_SOLAR_FORECAST_SENSOR, CONF_SOLVER_LOAD_FORECAST_SENSOR)
+
+
+def _needed(key: str, value: Any) -> vol.Marker:
+    """A forecast the Solver needs, which may not exist yet.
+
+    27 Dec 2026, a brand-new install walked through: this page required both,
+    a new home has neither, and closing the page dropped every answer of the
+    two before it. With nothing chosen or found it may be left empty: the
+    answers are saved and a Repair names what is missing. Once chosen it can
+    only be changed, not emptied."""
+    return vol.Required(key, default=value) if value else vol.Optional(key)
+
+
 def _solver_sources_schema(
     defaults: dict[str, Any],
     single_load_forecast_candidates: list[str] | None = None,
@@ -672,9 +689,9 @@ def _solver_sources_schema(
     )
     return vol.Schema(
         {
-            vol.Required(
+            _needed(
                 CONF_SOLVER_SOLAR_FORECAST_SENSOR,
-                default=defaults.get(CONF_SOLVER_SOLAR_FORECAST_SENSOR),
+                defaults.get(CONF_SOLVER_SOLAR_FORECAST_SENSOR),
             ): _entity(),
             # Optional second solar source (2026-08-22) -- see
             # CONF_SOLVER_SOLAR_FORECAST_SENSOR_2's own comment in
@@ -709,10 +726,9 @@ def _solver_sources_schema(
             # this file's own #118 dated comment history, and
             # _discover_nimbus_load_forecast_candidates()'s docstring
             # below for the precise "why not the aggregate" reasoning).
-            vol.Required(
-                CONF_SOLVER_LOAD_FORECAST_SENSOR,
-                default=load_forecast_default,
-            ): _entity(include_entities=single_load_forecast_candidates),
+            _needed(CONF_SOLVER_LOAD_FORECAST_SENSOR, load_forecast_default): _entity(
+                include_entities=single_load_forecast_candidates
+            ),
             # Both new, optional, real-bug-fix fields (2026-08-23, issue
             # #56) -- blank/empty is a complete no-op on every install
             # that doesn't set them, same suggested_value (not default=)
@@ -1456,6 +1472,17 @@ def _collapse_optionals_into_advanced(
     return vol.Schema(required)
 
 
+def _without_unused_abroad(hass: Any, entry: Any, schema: vol.Schema) -> vol.Schema:
+    """`schema` without the fields a home outside Australia can't use and has
+    left empty (used_here.py, nimbus #2872). Only the form shown: the submission
+    is read against the whole schema, where a field not shown stays blank."""
+    hidden = used_here.unused_abroad(hass, entry)
+    gone = {key for what in hidden for key in used_here.FIELDS[what]}
+    if not gone:
+        return schema
+    return vol.Schema({m: v for m, v in schema.schema.items() if str(m) not in gone})
+
+
 def _flatten_section_input(
     schema: vol.Schema, user_input: dict[str, Any]
 ) -> dict[str, Any]:
@@ -1975,28 +2002,33 @@ class NimbusHubOptionsFlow(
         return self.async_show_form(
             step_id="solver_grid",
             errors=errors,
+            description_placeholders=money_placeholders(self.hass),
             # nimbus #1067/#448: the price sources stay visible (household,
             # 20 Oct 2026: sources 1-4); the event-test and envelope fields
             # collapse. Nothing removed.
             data_schema=_collapse_optionals_into_advanced(
-                _solver_grid_schema(
-                    # nimbus #1686 (Mark Purcell): saved values only. This
-                    # step used to pre-fill empty price fields from the Energy
-                    # Dashboard (#1067) and detected integrations (#1550), so
-                    # submitting the wizard for ANY reason saved them. They are
-                    # now listed under Configure -> Review pricing suggestions
-                    # and applied only when confirmed there.
-                    {
-                        **dict(self.config_entry.options),
-                        # A refused submission keeps what was entered.
-                        **((self._solver_data or {}) if errors else {}),
-                    }
-                ).extend(
-                    live_numbers.schema_fields(
-                        self.hass,
-                        getattr(self.config_entry, "entry_id", None),
-                        "solver_grid",
-                    )
+                _without_unused_abroad(
+                    self.hass,
+                    self.config_entry,
+                    _solver_grid_schema(
+                        # nimbus #1686 (Mark Purcell): saved values only. This
+                        # step used to pre-fill empty price fields from the Energy
+                        # Dashboard (#1067) and detected integrations (#1550), so
+                        # submitting the wizard for ANY reason saved them. They are
+                        # now listed under Configure -> Review pricing suggestions
+                        # and applied only when confirmed there.
+                        {
+                            **dict(self.config_entry.options),
+                            # A refused submission keeps what was entered.
+                            **((self._solver_data or {}) if errors else {}),
+                        }
+                    ).extend(
+                        live_numbers.schema_fields(
+                            self.hass,
+                            getattr(self.config_entry, "entry_id", None),
+                            "solver_grid",
+                        )
+                    ),
                 ),
                 keep_visible=(
                     live_numbers.GRID_IMPORT_FIELD,
@@ -2012,7 +2044,9 @@ class NimbusHubOptionsFlow(
         if user_input is not None:
             errors = missing_entity_errors(
                 self.hass,
-                _collapse_optionals_into_advanced(_solver_sources_schema({})),
+                _collapse_optionals_into_advanced(
+                    _solver_sources_schema({}), keep_visible=_SOURCES_VISIBLE
+                ),
                 user_input,
             )
         if user_input is not None and not errors:
@@ -2021,7 +2055,9 @@ class NimbusHubOptionsFlow(
             # would make it iterate top-level keys that are now nested and
             # clear nothing.
             self._absorb_step(
-                _collapse_optionals_into_advanced(_solver_sources_schema({})),
+                _collapse_optionals_into_advanced(
+                    _solver_sources_schema({}), keep_visible=_SOURCES_VISIBLE
+                ),
                 user_input,
             )
             assert self._solver_data is not None  # seeded by _absorb_step
@@ -2071,20 +2107,26 @@ class NimbusHubOptionsFlow(
         return self.async_show_form(
             step_id="solver_sources",
             errors=errors,
+            description_placeholders=money_placeholders(self.hass),
             # nimbus #1067/#448: 2 required sources stay visible, the 14
             # optional ones collapse behind "Advanced". #1067 names this step
             # as the one with the most fields and "the highest chance of being
             # pointed somewhere wrong"; a new installer now reads two entries
             # instead of sixteen to get a working Solver. Nothing is removed.
             data_schema=_collapse_optionals_into_advanced(
-                _solver_sources_schema(
-                    # nimbus #1686: saved values only. Detected pricing
-                    # (#1550's price forecast array, P2P matched rate and
-                    # settlement history; #1578's regional forecast) is
-                    # proposed under Review pricing suggestions instead.
-                    dict(self.config_entry.options),
-                    single_candidates,
-                    summable_candidates,
-                )
+                _without_unused_abroad(
+                    self.hass,
+                    self.config_entry,
+                    _solver_sources_schema(
+                        # nimbus #1686: saved values only. Detected pricing
+                        # (#1550's price forecast array, P2P matched rate and
+                        # settlement history; #1578's regional forecast) is
+                        # proposed under Review pricing suggestions instead.
+                        dict(self.config_entry.options),
+                        single_candidates,
+                        summable_candidates,
+                    ),
+                ),
+                keep_visible=_SOURCES_VISIBLE,
             ),
         )

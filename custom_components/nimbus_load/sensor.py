@@ -42,10 +42,11 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import (
+    async_call_later,
     async_track_state_change_event,
     async_track_time_interval,
 )
-from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.helpers.restore_state import RestoredExtraData, RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
@@ -58,6 +59,7 @@ from . import (
     known_sources,
     load_run_state,
     nem_region,
+    participant_live,
     sensor_battery_soc,
     sensor_discovery,
     sensor_flattened,
@@ -84,15 +86,13 @@ from .const import (
     ATTR_VALIDATION_MASE,
     ATTR_VALIDATION_RECURSIVE_MAE,
     ATTR_VALIDATION_RECURSIVE_MAE_BY_HORIZON,
-    CONF_BATTERY_PARTICIPANT_ASSET_KIND,
     CONF_BATTERY_PARTICIPANT_CAPACITY_KWH,
-    CONF_BATTERY_PARTICIPANT_DEPARTURE_HOUR,
+    CONF_BATTERY_PARTICIPANT_CHARGER_METERING,
     CONF_BATTERY_PARTICIPANT_NAME,
     CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE,
     CONF_BATTERY_PARTICIPANT_POWER_SENSOR,
     CONF_BATTERY_PARTICIPANT_SHARED_CHARGER_GROUP,
     CONF_BATTERY_PARTICIPANT_SOC_SENSOR,
-    CONF_BATTERY_PARTICIPANT_TRIP_CALENDAR_ENTITY,
     CONF_BATTERY_SENSOR,
     CONF_BATTERY_TOWER_POWER_SOURCE,
     CONF_BATTERY_TOWER_SOC_SENSOR,
@@ -136,6 +136,7 @@ from .const import (
     CONF_SOLVER_BATTERY_POWER_POSITIVE_IS_CHARGE,
     CONF_SOLVER_BATTERY_POWER_SENSOR,
     CONF_SOLVER_BATTERY_RESERVE_END_HOUR,
+    CONF_SOLVER_BATTERY_RESERVE_HOURLY_COST,
     CONF_SOLVER_BATTERY_RESERVE_PERCENT,
     CONF_SOLVER_BATTERY_RESERVE_RELEASE_PRICE,
     CONF_SOLVER_BATTERY_RESERVE_START_HOUR,
@@ -147,6 +148,8 @@ from .const import (
     CONF_SOLVER_CHARGE_BY_PERCENT,
     CONF_SOLVER_CHARGE_COST,
     CONF_SOLVER_CHARGE_POWER_AT_FULL_PERCENT,
+    CONF_SOLVER_CHARGE_START_FIRM_GUARD_ENABLED,
+    CONF_SOLVER_CHARGE_START_WAIT_FIRM_ENABLED,
     CONF_SOLVER_CHARGE_TAPER_START_PERCENT,
     CONF_SOLVER_CURTAILMENT_CONTROL,
     CONF_SOLVER_DEGRADATION_COST_PER_KWH,
@@ -216,6 +219,9 @@ from .const import (
     CONF_SOLVER_PRICE_CONSOLIDATION_LIVE,
     CONF_SOLVER_PRICE_EVENT_SENSOR,
     CONF_SOLVER_PRICE_FORECAST_ARRAY_SENSOR,
+    CONF_SOLVER_PRICE_LEARNING_DAYS,
+    CONF_SOLVER_PRICE_LEARNING_ENABLED,
+    CONF_SOLVER_PRICE_LEARNING_LIVE,
     CONF_SOLVER_PRICE_SPIKE_ALERT_ENTITY,
     CONF_SOLVER_PRICE_SPIKE_DISCHARGE_KW,
     CONF_SOLVER_PRICE_SPIKE_OVERRIDE_ARMED,
@@ -256,9 +262,7 @@ from .const import (
     CONF_SWITCHBOARD_SOLAR_ENERGY_DAILY_SENSOR,
     DEFAULT_SOLVER_GRID_METER_POSITIVE_IS_IMPORT,
     DOMAIN,
-    PARTICIPANT_ASSET_KIND_AUTO,
-    PARTICIPANT_ASSET_KIND_STATIONARY,
-    PARTICIPANT_ASSET_KIND_VEHICLE,
+    PARTICIPANT_CHARGER_METERING_INSIDE,
     SIGNAL_ROLE_HUMIDITY,
     SIGNAL_ROLE_OTHER,
     SIGNAL_ROLE_TEMPERATURE,
@@ -278,15 +282,9 @@ from .power_units import power_to_kw
 def _is_vehicle(data: dict) -> bool:
     """#2140 (Mark Purcell: "do both"): a participant's explicit "Report as"
     wins either way; on `auto` it is a vehicle when a departure hour or a
-    trip calendar is set."""
-    kind = data.get(CONF_BATTERY_PARTICIPANT_ASSET_KIND) or PARTICIPANT_ASSET_KIND_AUTO
-    if kind == PARTICIPANT_ASSET_KIND_VEHICLE:
-        return True
-    if kind == PARTICIPANT_ASSET_KIND_STATIONARY:
-        return False
-    return data.get(CONF_BATTERY_PARTICIPANT_DEPARTURE_HOUR) is not None or bool(
-        data.get(CONF_BATTERY_PARTICIPANT_TRIP_CALENDAR_ENTITY)
-    )
+    trip calendar is set (purcell-lab nimbus-issues#36: or a session or
+    charger-car entity). One rule, participant_live.is_car()."""
+    return participant_live.is_car(data)
 
 
 # All real fields a topology-metadata subentry can carry, keyed by its
@@ -523,6 +521,8 @@ _SOLVER_ALL_KEYS = _SOLVER_REQUIRED_KEYS + (
     # nimbus #1786: solver_writer reads this off cfg every solve to decide
     # whether the consolidated price replaces the scheduling prices.
     CONF_SOLVER_PRICE_CONSOLIDATION_LIVE,
+    CONF_SOLVER_PRICE_LEARNING_ENABLED,
+    CONF_SOLVER_PRICE_LEARNING_LIVE,
     # nimbus #1797: solver_plan reads this off cfg every solve to decide
     # whether the stochastic plan drives dispatch or runs in shadow.
     CONF_SOLVER_STOCHASTIC_DISPATCH,
@@ -563,6 +563,8 @@ _SOLVER_ALL_KEYS = _SOLVER_REQUIRED_KEYS + (
     # CalibratedOptions default-on switch -- resolved via
     # _SOLVER_SWITCH_ENTITY_KEYS (see that tuple's own comment).
     CONF_SOLVER_CALIBRATED_OBJECTIVE_ENABLED,
+    CONF_SOLVER_CHARGE_START_FIRM_GUARD_ENABLED,
+    CONF_SOLVER_CHARGE_START_WAIT_FIRM_ENABLED,
     # nimbus issue #452: a genuine number.py entity from the start (see
     # this file's own _SOLVER_NUMBER_ENTITY_KEYS comment below), same
     # "must be exposed here too or fetch_solver_config() never sees it"
@@ -582,6 +584,8 @@ _SOLVER_ALL_KEYS = _SOLVER_REQUIRED_KEYS + (
     # 05:30 set, and the plan still sold to 2.8% at 05:00).
     CONF_SOLVER_BATTERY_RESERVE_PERCENT,
     CONF_SOLVER_BATTERY_RESERVE_RELEASE_PRICE,
+    CONF_SOLVER_BATTERY_RESERVE_HOURLY_COST,
+    CONF_SOLVER_PRICE_LEARNING_DAYS,
     # nimbus issue #2651: the overnight need's two numbers.
     CONF_SOLVER_BATTERY_NEED_PREMIUM,
     CONF_SOLVER_BATTERY_NEED_CONTINGENCY_PERCENT,
@@ -711,6 +715,8 @@ _SOLVER_NUMBER_ENTITY_KEYS = (
     # the sliders would be read from entry.options and do nothing (#538/#837).
     CONF_SOLVER_BATTERY_RESERVE_PERCENT,
     CONF_SOLVER_BATTERY_RESERVE_RELEASE_PRICE,
+    CONF_SOLVER_BATTERY_RESERVE_HOURLY_COST,
+    CONF_SOLVER_PRICE_LEARNING_DAYS,
     # nimbus issue #2651: the overnight need's two numbers.
     CONF_SOLVER_BATTERY_NEED_PREMIUM,
     CONF_SOLVER_BATTERY_NEED_CONTINGENCY_PERCENT,
@@ -769,6 +775,8 @@ _SOLVER_SWITCH_ENTITY_KEYS = (
     # py's main() reads this key off fetch_solver_config()'s own return
     # value to decide whether to pass solve_options=CalibratedOptions().
     CONF_SOLVER_CALIBRATED_OBJECTIVE_ENABLED,
+    CONF_SOLVER_CHARGE_START_FIRM_GUARD_ENABLED,
+    CONF_SOLVER_CHARGE_START_WAIT_FIRM_ENABLED,
     # nimbus issue #496 (Signals 7/7 of #489): same live-switch resolve
     # path -- solver_writer.py's main() reads this key off fetch_solver_
     # config()'s own return value to decide compute_signals=. Missing
@@ -786,6 +794,8 @@ _SOLVER_SWITCH_ENTITY_KEYS = (
     CONF_SOLVER_SCORE_CONTROLLABLE_LOADS_ENABLED,
     # nimbus #1786: the live switch for the consolidated price.
     CONF_SOLVER_PRICE_CONSOLIDATION_LIVE,
+    CONF_SOLVER_PRICE_LEARNING_ENABLED,
+    CONF_SOLVER_PRICE_LEARNING_LIVE,
     # nimbus #1797: the stochastic dispatch switch.
     CONF_SOLVER_STOCHASTIC_DISPATCH,
 )
@@ -1152,6 +1162,15 @@ async def async_setup_entry(
     # nimbus #2257: the battery's live allowed charge under the site's import
     # limit, read by the going-live dispatch blueprint.
     async_add_entities([NimbusBatteryAllowedChargeSensor(entry, sw_version)])
+
+    # What the last night's plan said against what the meters say.
+    async_add_entities(
+        [
+            NimbusNightRecordSensor(entry, sw_version),
+            NimbusBatteryLearnedSensor(entry, sw_version),
+            NimbusPriceLearningSensor(entry, sw_version),
+        ]
+    )
 
     # Price-response-latency sensor (issue #294) -- same "one per hub"
     # pattern as the two entities above. Registered with solver_runtime
@@ -1525,7 +1544,7 @@ class NimbusForecastSensor(CoordinatorEntity[NimbusCoordinator], SensorEntity):
     # warning #77 was meant to close everywhere. Same reasoning as the
     # sibling class: the forecast is a projection, not a historical
     # fact worth keeping in the long-term stats database.
-    _unrecorded_attributes = frozenset({"forecast"})
+    _unrecorded_attributes = frozenset({"forecast", "pattern"})
     # nimbus issue #740: see the matching comment on
     # _consecutive_unavailable_source_ticks in __init__ below for why
     # this exists and how the value was chosen.
@@ -1713,6 +1732,8 @@ class NimbusForecastSensor(CoordinatorEntity[NimbusCoordinator], SensorEntity):
             ATTR_TRAINING_SPAN_DAYS: data.get("training_span_days", 0.0),
             # nimbus #2129: a bursty load's learned runs (None otherwise).
             "run_profile": data.get("run_profile"),
+            # What the pattern learner did (ml/pattern.py, 13 Dec 2026).
+            "pattern": data.get("pattern"),
             ATTR_SUBENTRY_TYPE: self._subentry_type,
             ATTR_SIGNAL_ROLE: self._signal_role,
             ATTR_SOURCE_SENSOR: self._source_sensor,
@@ -2444,6 +2465,10 @@ class NimbusControllableLoadTemperatureForecastSensor(
         }
 
 
+#: The longest a setting still being restored holds the first plan back (s).
+SETTLE_S = 60.0
+
+
 class NimbusSolverConfigSensor(SensorEntity):
     """Bridges the hub's own Solver settings (flows/hub_options.py's
     "Solver settings" wizard, entry.options) out to a plain sensor an
@@ -2483,6 +2508,9 @@ class NimbusSolverConfigSensor(SensorEntity):
         # with no direct signal that this sensor was the one that
         # temporarily said unconfigured. See #85 for the full trace.
         self._last_computed_state: str | None = None
+        # When this entity was added (monotonic), for _settling_keys().
+        self._added_at: float | None = None
+        self._settle_unsub: Callable[[], None] | None = None
         self._attr_unique_id = f"{entry.entry_id}_solver_config"
         # Fixed entity_id (same technique/reasoning as NimbusForecastSensor's
         # own entity_id assignment above) -- there's only ever one of these
@@ -2577,6 +2605,50 @@ class NimbusSolverConfigSensor(SensorEntity):
         never entry.options-backed (those are durable across restart).
         """
         return [k for k in _SOLVER_REQUIRED_KEYS if self._resolve(k) in (None, "")]
+
+    def _settling_keys(self) -> list[str]:
+        """Settings still being restored just after a start or reload. The
+        required ones already hold a plan back; an optional one read as "not
+        set" (a P2P block, the sell margin, a cost), and a first plan could be
+        made without it. Only for SETTLE_S, so an entity that never gets a
+        value can't stop planning, and never for one the user disabled."""
+        if self._added_at is None or time.monotonic() - self._added_at > SETTLE_S:
+            return []
+        registry = er.async_get(self.hass)
+        out = []
+        for domain, keys in _SOLVER_ENTITY_KEYS_BY_DOMAIN:
+            for key in keys:
+                eid = registry.async_get_entity_id(
+                    domain, DOMAIN, f"{self._entry.entry_id}_{key}"
+                )
+                if not isinstance(eid, str):
+                    continue
+                reg = registry.async_get(eid)
+                if reg is not None and reg.disabled_by is not None:
+                    continue
+                state = self.hass.states.get(eid)
+                if state is None or state.state in ("unknown", "unavailable"):
+                    out.append(key)
+        return sorted(out)
+
+    async def async_added_to_hass(self) -> None:
+        self._added_at = time.monotonic()
+        self._settle_check()
+
+    async def async_will_remove_from_hass(self) -> None:
+        if self._settle_unsub is not None:
+            self._settle_unsub()
+            self._settle_unsub = None
+
+    @callback
+    def _settle_check(self, _now: Any = None) -> None:
+        """Say "configured" as soon as the last setting is back, not at the
+        next 30 s poll."""
+        self._settle_unsub = None
+        if self._settling_keys():
+            self._settle_unsub = async_call_later(self.hass, 2.0, self._settle_check)
+        elif _now is not None:
+            self.async_write_ha_state()
 
     def _restoring_keys(self, unresolved: list[str]) -> bool:
         """True when every unresolved key is a setting entity that exists but
@@ -2696,7 +2768,9 @@ class NimbusSolverConfigSensor(SensorEntity):
         transition-detection/logging side effect this used to also
         perform inline, moved out per nimbus issue #362 finding 4b.
         """
-        return "configured" if not self._unresolved_required_keys() else "unconfigured"
+        if self._unresolved_required_keys() or self._settling_keys():
+            return "unconfigured"
+        return "configured"
 
     @property
     def extra_state_attributes(self) -> dict:
@@ -2715,7 +2789,11 @@ class NimbusSolverConfigSensor(SensorEntity):
         # settling -- see this class's own docstring for the full flap
         # story.
         attrs["unresolved_required_keys"] = self._unresolved_required_keys()
-        attrs["restoring"] = self._restoring_keys(attrs["unresolved_required_keys"])
+        settling = self._settling_keys()
+        attrs["restoring"] = bool(settling) or self._restoring_keys(
+            attrs["unresolved_required_keys"]
+        )
+        attrs["settings_restoring"] = settling
         # nimbus issue #495 (Signals 6/7 of #489): `region` and
         # `postcode_prefix` are both in the telemetry schema's own
         # top-level `required` array and neither existed anywhere in
@@ -2809,17 +2887,15 @@ class NimbusSolverConfigSensor(SensorEntity):
         his instruction said *one time* setup -- a consumer should read
         this once and store it, not re-derive it per record.
         """
-        region, prefix = sensor_discovery.resolve_geocoded_region_and_prefix(
-            self.hass.states.async_all("sensor")
-        )
-        if region is not None and prefix is not None:
-            return region, prefix
-        # nimbus #2133: no single geocoded sensor (none, or one per phone),
-        # so the site's postcode, set once in Configure, when it is set.
+        # The home's own postcode, set once in Configure (nimbus #2133), before
+        # any phone: a phone travels (Forgejo nimbus-issues 53).
         postcode = self._entry.options.get(CONF_SITE_POSTCODE)
         if postcode:
             return nem_region.resolve_from_postcode(str(postcode))
-        return region, prefix
+        return sensor_discovery.resolve_geocoded_region_and_prefix(
+            self.hass.states.async_all("sensor"),
+            (self.hass.config.latitude, self.hass.config.longitude),
+        )
 
     def _discover_aemo_30min_forecast_sensor(self) -> str | None:
         """The `sensor.aemo_nem_<region>_current_30min_forecast` entity,
@@ -3088,6 +3164,14 @@ class NimbusTopologyConfigSensor(SensorEntity):
                         **{k: subentry.data.get(k) for k in _BATTERY_TOWER_KEYS},
                     }
                 )
+        # By name, 2 before 10, not in the order they were added: a home that added
+        # its towers as 2, 4, 1, 3 saw them drawn that way (household, 28 Dec 2026).
+        battery_towers.sort(
+            key=lambda t: [
+                int(part) if i % 2 else part.casefold()
+                for i, part in enumerate(re.split(r"(\d+)", str(t["title"] or "")))
+            ]
+        )
         return power_sources, pv_strings, battery_towers
 
     def _topology_lists(self) -> tuple[list[dict], list[dict], list[dict]]:
@@ -3333,6 +3417,30 @@ class NimbusHealthReportSensor(SensorEntity):
         }
 
 
+def _errors_in_the_last_hour(health_state: Any) -> int:
+    """The Health Report's errors less than an hour old.
+
+    The report keeps every error until a restart, and the status counted all
+    of them: one failed step at 10:37 read "Needs attention" until the next
+    restart, almost a day later, with every plan since a good one (household,
+    28 Dec 2026). Now a quiet hour clears it; the report keeps the error.
+    A report without the list counts as its number, as before."""
+    errors = health_state.attributes.get("recent_errors")
+    if errors is None:
+        try:
+            return int(health_state.state)
+        except (TypeError, ValueError):
+            return 0
+    since = datetime.now(UTC) - timedelta(hours=1)
+    fresh = 0
+    for item in errors:
+        try:
+            fresh += datetime.fromisoformat(str(item["timestamp"])) >= since
+        except (KeyError, TypeError, ValueError):
+            fresh += 1  # an error of unknown age still counts
+    return fresh
+
+
 class NimbusStatusSensor(SensorEntity):
     """nimbus issue #450 (Mark Purcell, sub-issue of #448): a single,
     plain-language "is this working?" answer in front of the 13+ other
@@ -3428,15 +3536,12 @@ class NimbusStatusSensor(SensorEntity):
                         "has been recorded."
                     ),
                 )
-            try:
-                error_count = int(health_state.state)
-            except (TypeError, ValueError):
-                error_count = 0
+            error_count = _errors_in_the_last_hour(health_state)
             if error_count > 0:
                 return (
                     "Needs attention",
                     (
-                        f"{error_count} recent error(s) logged -- see "
+                        f"{error_count} error(s) logged in the last hour -- see "
                         "Health Report for detail."
                     ),
                 )
@@ -3602,6 +3707,12 @@ class NimbusSolverPriceResponseLatencySensor(SensorEntity):
         # afterthought.
         if self.hass is not None:
             self.async_write_ha_state()
+
+
+# nimbus #2891: a daily report is about yesterday, so one late plan does not
+# make it old. Plans are normally 5 minutes apart, which is also the push
+# sensors' own limit: two plans and one cycle, as flex telemetry (#2123).
+_DAILY_REPORT_STALE_SECONDS = 2 * 5 * 60 + 60
 
 
 class _NimbusSolverPushSensor(SensorEntity, RestoreEntity):
@@ -3898,6 +4009,18 @@ class _NimbusSolverPushSensor(SensorEntity, RestoreEntity):
         if self.hass is not None:
             self.async_write_ha_state()
 
+    @property
+    def extra_restore_state_data(self) -> RestoredExtraData | None:
+        """The report itself, saved while the sensor is unavailable.
+
+        Home Assistant keeps only the last state across a restart, and an
+        unavailable one is empty: a restart at that moment lost the day and
+        scored it again (nimbus #2891).
+        """
+        if not self._RESTORE_ACROSS_RESTART or self._state is None or self.available:
+            return None
+        return RestoredExtraData({"state": self._state, "attributes": self._attrs})
+
     async def _async_restore_last_value(self) -> None:
         """Re-adopt the last state this entity published before the
         restart (nimbus issue #983).
@@ -3938,17 +4061,21 @@ class _NimbusSolverPushSensor(SensorEntity, RestoreEntity):
         """
         try:
             last = await self.async_get_last_state()
+            if last is None:
+                return
+            state, attributes = last.state, last.attributes
+            if state in (None, "", "unknown", "unavailable"):
+                saved = await self.async_get_last_extra_data()
+                if saved is None:
+                    return
+                state = saved.as_dict()["state"]
+                attributes = saved.as_dict()["attributes"]
+            self._state = float(state)
         except Exception:  # noqa: BLE001 - a restore must never block setup
-            return
-        if last is None or last.state in (None, "", "unknown", "unavailable"):
-            return
-        try:
-            self._state = float(last.state)
-        except (TypeError, ValueError):
             return
         self._attrs = {
             k: v
-            for k, v in last.attributes.items()
+            for k, v in attributes.items()
             if k
             not in (
                 "unit_of_measurement",
@@ -4389,6 +4516,7 @@ class NimbusSolverQualityReportSensor(_NimbusSolverPushSensor):
     # nimbus issue #983: computed once per scored day, so a restart
     # would otherwise blank the daily EPR / regret scorecard for up to 24 hours.
     _RESTORE_ACROSS_RESTART = True
+    _STALE_AFTER_SECONDS = _DAILY_REPORT_STALE_SECONDS
     _UNIQUE_ID_SUFFIX = "nimbus_solver_quality_report"
     _attr_translation_key = "solver_quality_report"
     # EPR is a percentage, not one of HA's device-classed measurement types
@@ -4574,6 +4702,7 @@ class NimbusFlexReportSensor(_NimbusSolverPushSensor):
     # nimbus issue #983: computed once per scored day, so a restart
     # would otherwise blank the daily flex report for up to 24 hours.
     _RESTORE_ACROSS_RESTART = True
+    _STALE_AFTER_SECONDS = _DAILY_REPORT_STALE_SECONDS
     _UNIQUE_ID_SUFFIX = "nimbus_flex_report"
     _attr_translation_key = "flex_report"
     # price_response_curve is a small per-price-band JSON list (typically
@@ -4728,6 +4857,7 @@ class NimbusEfficiencyBacktestSensor(_NimbusSolverPushSensor):
     # nimbus issue #983: computed once per scored day, so a restart
     # would otherwise blank the daily efficiency backtest for up to 24 hours.
     _RESTORE_ACROSS_RESTART = True
+    _STALE_AFTER_SECONDS = _DAILY_REPORT_STALE_SECONDS
     _UNIQUE_ID_SUFFIX = "nimbus_efficiency_backtest"
     _attr_translation_key = "efficiency_backtest"
     # nimbus issue #1232: the native state is `spread_dollars`, a CURRENCY
@@ -4846,6 +4976,7 @@ class NimbusCounterfactualSocSensor(_NimbusSolverPushSensor):
     # nimbus issue #983: computed once per scored day, so a restart
     # would otherwise blank the daily counterfactual SoC for up to 24 hours.
     _RESTORE_ACROSS_RESTART = True
+    _STALE_AFTER_SECONDS = _DAILY_REPORT_STALE_SECONDS
     _UNIQUE_ID_SUFFIX = "nimbus_counterfactual_soc"
     _attr_translation_key = "counterfactual_soc"
     _attr_device_class = SensorDeviceClass.BATTERY
@@ -4890,9 +5021,27 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
 
     Read from the live meter, not the plan: the Forecaster's grid sensor and
     the Solver's battery power sensor, recomputed on every change of either.
-    Unavailable while the limit is 0 (off) or a reading is missing, so a
-    dispatch automation never reads a guessed 0. The readings it used are
-    attributes, so a household can check the grid meter's sign."""
+    No number while the limit is 0 (off) or a reading is missing, so a
+    dispatch automation never reads a guessed 0: `unknown` with status "off"
+    when the limit is switched off, `unavailable` when a reading is missing
+    (Forgejo #26). The readings it used are attributes, so a household can
+    check the grid meter's sign; they are written with the figure they belong
+    to, and at least every `_LIVE_READINGS_EVERY_S`."""
+
+    #: The meters' own readings among the attributes. They change on every meter
+    #: tick, and each write is a row in Home Assistant's database (a tester,
+    #: 27 Dec 2026: 2 million rows), so one of these alone is not written.
+    _LIVE_READINGS = frozenset(
+        {
+            "grid_kw",
+            "battery_kw",
+            "charging_kw",
+            "house_kw",
+            "cars_outside_house_meter_kw",
+            "readings_paired_within_s",
+        }
+    )
+    _LIVE_READINGS_EVERY_S = 300.0
 
     _attr_has_entity_name = True
     _attr_translation_key = "battery_allowed_charge"
@@ -4915,6 +5064,26 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
         )
         self._attr_available = False
         self._unsub: Callable[[], None] | None = None
+        # nimbus-issues #41: since when (monotonic) the grid and battery
+        # readings have gone without a settled pair; None while paired.
+        self._unsettled_since: float | None = None
+        # Since when (monotonic) a reading the allowance needs is missing.
+        self._missing_since: float | None = None
+        self._missing_unsub: Callable[[], None] | None = None
+        self._written: tuple[Any, ...] | None = None
+        self._written_at = 0.0
+
+    def _cancel_missing(self) -> None:
+        if self._missing_unsub is not None:
+            self._missing_unsub()
+            self._missing_unsub = None
+
+    @callback
+    def _on_missing_over(self, _now: Any) -> None:
+        # Nothing may report again while every meter is down, so time this.
+        self._missing_unsub = None
+        self._recompute()
+        self.async_write_ha_state()
 
     def _own(self, domain: str, key: str) -> str:
         # The registry's id for this hub's own number/switch (#343).
@@ -4932,6 +5101,63 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
             self._own("switch", CONF_SOLVER_GRID_METER_POSITIVE_IS_IMPORT),
         )
 
+    def _house_sensor(self) -> str | None:
+        """nimbus-issues #41: the whole-house load meter, when it is a measured
+        reading. Not used when it is the grid or battery sensor itself, or a
+        template helper worked out from either (that brings the stale battery
+        reading back). A YAML template can't be read from here; the setting's
+        help says the meter must be measured."""
+        house = self._entry.options.get(CONF_SOLVER_WHOLE_HOUSE_CROSS_CHECK_SENSOR)
+        if not isinstance(house, str) or not house:
+            return None
+        grid_id, battery_id, _limit, _sign = self._sources()
+        derived_from = [e for e in (grid_id, battery_id) if e]
+        if house in derived_from:
+            return None
+        reg = er.async_get(self.hass).async_get(house)
+        if reg is not None and reg.platform == "template" and reg.config_entry_id:
+            helper = self.hass.config_entries.async_get_entry(reg.config_entry_id)
+            text = str(dict(helper.options)) if helper is not None else ""
+            if any(e in text for e in derived_from):
+                return None
+        return house
+
+    def _outside_participants(self) -> list[tuple[str, bool]]:
+        """nimbus-issues #41: the battery participants (cars) not marked as
+        charging inside the whole-house meter, as (power sensor, positive is
+        charge). Automatic counts as outside here: a wrong guess costs charge
+        speed, not a trip (Mark Purcell)."""
+        out = []
+        for sub in self._entry.subentries.values():
+            if sub.subentry_type != SUBENTRY_TYPE_BATTERY_PARTICIPANT:
+                continue
+            data = sub.data
+            if (
+                data.get(CONF_BATTERY_PARTICIPANT_CHARGER_METERING)
+                == PARTICIPANT_CHARGER_METERING_INSIDE
+            ):
+                continue
+            sensor = data.get(CONF_BATTERY_PARTICIPANT_POWER_SENSOR)
+            if isinstance(sensor, str) and sensor:
+                out.append(
+                    (
+                        sensor,
+                        bool(
+                            data.get(CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE)
+                        ),
+                    )
+                )
+        return out
+
+    def _reported(self, entity_id: str | None) -> float | None:
+        """When a reading was last reported, as a timestamp. `last_reported`
+        moves even when the value repeats; `last_updated` doesn't (#41)."""
+        state = self.hass.states.get(entity_id) if entity_id else None
+        if state is None:
+            return None
+        when = getattr(state, "last_reported", None) or state.last_updated
+        return when.timestamp() if when is not None else None
+
     def _reading(self, entity_id: str | None, *, power: bool) -> float | None:
         state = self.hass.states.get(entity_id) if entity_id else None
         if state is None or state.state in ("", "unknown", "unavailable"):
@@ -4946,6 +5172,10 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
 
     async def async_added_to_hass(self) -> None:
         watched = [e for e in self._sources() if e]
+        house = self._house_sensor()
+        if house:
+            watched.append(house)
+        watched.extend(sensor for sensor, _pos in self._outside_participants())
         self._unsub = async_track_state_change_event(
             self.hass, watched, self._on_change
         )
@@ -4955,10 +5185,26 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
         if self._unsub is not None:
             self._unsub()
             self._unsub = None
+        self._cancel_missing()
 
     @callback
     def _on_change(self, _event: Any) -> None:
         self._recompute()
+        attributes: dict[str, Any] = self._attr_extra_state_attributes
+        now = time.monotonic()
+        said = (
+            self._attr_available,
+            self._attr_native_value,
+            # The site import guard acts only while the battery charges.
+            (attributes["charging_kw"] or 0.0) > 0.5,
+            *(v for k, v in attributes.items() if k not in self._LIVE_READINGS),
+        )
+        if (
+            said == self._written
+            and now - self._written_at < self._LIVE_READINGS_EVERY_S
+        ):
+            return
+        self._written, self._written_at = said, now
         self.async_write_ha_state()
 
     def _recompute(self) -> None:
@@ -4975,33 +5221,102 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
         positive_is_charge = bool(
             self._entry.options.get(CONF_SOLVER_BATTERY_POWER_POSITIVE_IS_CHARGE)
         )
-        allowed = site_limit.allowed_charge_kw(
-            limit,
-            grid,
-            battery,
-            battery_positive_is_charge=positive_is_charge,
-            grid_positive_is_import=grid_positive_is_import,
-        )
+        # Signed: a battery discharging now stops feeding the house when it
+        # turns to charge, so that counts against the room (Mark Purcell, #2258).
         charging = (
-            None
-            if battery is None
-            else max(0.0, battery if positive_is_charge else -battery)
+            None if battery is None else (battery if positive_is_charge else -battery)
         )
-        self._attr_available = allowed is not None
-        # Attributes stay live every tick (the site import guard reads them);
-        # the value moves only by a step (site_limit.stepped_allowed_kw).
-        self._published = site_limit.stepped_allowed_kw(self._published, allowed)
+        importing = (
+            None if grid is None else (grid if grid_positive_is_import else -grid)
+        )
+        # nimbus-issues #41: the house meter, and the cars charging outside it.
+        house_id = self._house_sensor()
+        house = self._reading(house_id, power=True)
+        outside = 0.0
+        silent: list[str] = []
+        for sensor_id, car_positive_is_charge in self._outside_participants():
+            car = self._reading(sensor_id, power=True)
+            if car is None:
+                silent.append(sensor_id)
+            else:
+                outside += max(0.0, car if car_positive_is_charge else -car)
+        grid_at = self._reported(grid_id)
+        battery_at = self._reported(battery_id)
+        pair_gap = (
+            None if grid_at is None or battery_at is None else abs(grid_at - battery_at)
+        )
+        now = time.monotonic()
+        if pair_gap is not None and pair_gap <= site_limit.PAIR_SETTLED_S:
+            self._unsettled_since = None
+        elif self._unsettled_since is None:
+            self._unsettled_since = now
+        unsettled_for = (
+            0.0 if self._unsettled_since is None else now - self._unsettled_since
+        )
+        allowed, source = site_limit.allowance_kw(
+            limit_kw=limit,
+            importing_kw=importing,
+            charging_kw=charging,
+            house_kw=house,
+            outside_kw=outside,
+            previous=self._published,
+            pair_gap_s=pair_gap,
+            unsettled_for_s=unsettled_for,
+        )
+        # Mark Purcell, Forgejo #26: a limit set to 0 is a feature switched
+        # off, not a fault, so it reads `unknown` with a reason rather than
+        # `unavailable`. A dispatch automation still sees no number and adds no
+        # cap. `unavailable` stays for a real fault: the limit, the grid meter or
+        # the battery reading missing while the limit is on.
+        state = site_limit.limit_state(limit, allowed)
+        off = state == "off"
+        # 26 Dec 2026: a meter that drops out for a moment took the cap with
+        # it, and a held-back charge went to full power. The last figure stands
+        # for MISSING_HOLD_S; only then is there no number.
+        held = False
+        if state != "no reading":
+            self._missing_since = None
+            self._cancel_missing()
+        elif self._published is not None:
+            if self._missing_since is None:
+                self._missing_since = now
+                self._missing_unsub = async_call_later(
+                    self.hass, site_limit.MISSING_HOLD_S + 1, self._on_missing_over
+                )
+            if now - self._missing_since < site_limit.MISSING_HOLD_S:
+                held, allowed, state = True, self._published, "held"
+        self._attr_available = state != "no reading"
+        # The value moves only by a step, and is held while the grid and
+        # battery readings aren't paired (site_limit.allowance_kw, #41).
+        self._published = None if off else allowed
         self._attr_native_value = self._published
         self._attr_extra_state_attributes = {
+            "status": {
+                "off": "off: the Site Import Limit is 0, so there is no cap",
+                "on": "on",
+                "held": "a reading is missing: the last figure stands for a moment",
+            }.get(state, "no reading: the grid meter or the battery power is missing"),
             "site_import_limit_kw": limit,
             "grid_kw": grid,
             "grid_positive_is_import": grid_positive_is_import,
             "battery_kw": battery,
             # Sign resolved: what the battery is charging at now, so a guard
             # needs no knowledge of the inverter's convention.
-            "charging_kw": None if charging is None else round(charging, 2),
+            "charging_kw": None if charging is None else round(max(0.0, charging), 2),
             "grid_sensor": grid_id,
             "battery_power_sensor": battery_id,
+            # nimbus-issues #41: how the allowance was worked out.
+            "worked_out_from": (
+                None if off else "the last reading (held)" if held else source
+            ),
+            "house_sensor": house_id,
+            "house_kw": None if house is None else round(house, 2),
+            "cars_outside_house_meter_kw": round(outside, 2),
+            # Counted as 0 kW above: a sleeping car, or one that charges unseen.
+            "cars_outside_not_reading": silent,
+            "readings_paired_within_s": (
+                None if pair_gap is None else round(pair_gap, 1)
+            ),
         }
 
 
@@ -5093,6 +5408,182 @@ SOLAR_ENERGY_SENSORS = (
     NimbusSolarTodayRemainingSensor,
     NimbusSolarTomorrowSensor,
 )
+
+
+class NimbusNightRecordSensor(SensorEntity):
+    """The last night, planned against measured (night_record.py): the state is
+    how far the plan missed, in kWh (below zero: worse than planned); the
+    attributes are the causes, the energy balance with what no reading accounts
+    for, and the same for the nights before. `tonight`: how the coming night may
+    really end (night_range.py)."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "night_record"
+    _attr_should_poll = False
+    _attr_native_unit_of_measurement = "kWh"
+    _attr_suggested_display_precision = 1
+    # The table of past nights is kept in Nimbus's own store.
+    _unrecorded_attributes = frozenset({"nights"})
+
+    def __init__(self, entry: NimbusConfigEntry, sw_version: str | None) -> None:
+        self._entry = entry
+        self._attr_unique_id = f"{entry.entry_id}_night_record"
+        self.entity_id = "sensor.nimbus_night_record"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
+            name="Nimbus",
+            manufacturer="Nimbus",
+            model="Hub",
+            sw_version=sw_version,
+        )
+
+    async def async_added_to_hass(self) -> None:
+        from homeassistant.helpers.dispatcher import async_dispatcher_connect
+
+        from . import night_record
+
+        await night_record.async_ensure_loaded(self.hass, self._entry.entry_id)
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                night_record.SIGNAL_UPDATED.format(self._entry.entry_id),
+                self.async_write_ha_state,
+            )
+        )
+
+    def _nights(self) -> list[dict[str, Any]]:
+        from . import night_record
+
+        return night_record.nights(self._entry.entry_id)
+
+    @property
+    def native_value(self) -> float | None:
+        nights = self._nights()
+        return nights[-1].get("miss_kwh") if nights else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        from . import night_record
+
+        nights = self._nights()
+        tonight = night_record.tonight(self._entry.entry_id)
+        if not nights:
+            return {"tonight": tonight} if tonight else {}
+        return {
+            **nights[-1],
+            "tonight": tonight or None,
+            "nights": [
+                {
+                    "night": n["night"],
+                    "miss_kwh": n.get("miss_kwh"),
+                    **(n.get("causes_kwh") or {}),
+                    "remainder_kwh": (n.get("balance") or {}).get("remainder_kwh"),
+                    "kwh_per_point": (n.get("battery") or {}).get("kwh_per_point"),
+                }
+                for n in nights[-14:]
+            ],
+        }
+
+
+class NimbusBatteryLearnedSensor(SensorEntity):
+    """What 1 % of the battery really gives, learned from its own nights
+    (battery_learner.py), beside what the settings say and which came closer. In
+    shadow: no plan reads it."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "battery_learned"
+    _attr_should_poll = False
+    _attr_native_unit_of_measurement = "kWh"
+    _attr_suggested_display_precision = 3
+    _unrecorded_attributes = frozenset({"last_nights"})
+
+    def __init__(self, entry: NimbusConfigEntry, sw_version: str | None) -> None:
+        self._entry = entry
+        self._attr_unique_id = f"{entry.entry_id}_battery_learned"
+        self.entity_id = "sensor.nimbus_battery_learned"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
+            name="Nimbus",
+            manufacturer="Nimbus",
+            model="Hub",
+            sw_version=sw_version,
+        )
+
+    async def async_added_to_hass(self) -> None:
+        from homeassistant.helpers.dispatcher import async_dispatcher_connect
+
+        from . import battery_learner
+
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                battery_learner.SIGNAL_UPDATED.format(self._entry.entry_id),
+                self.async_write_ha_state,
+            )
+        )
+
+    @property
+    def native_value(self) -> float | None:
+        from . import battery_learner
+
+        return battery_learner.result(self._entry.entry_id).get("kwh_per_point")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        from . import battery_learner
+
+        return dict(battery_learner.result(self._entry.entry_id))
+
+
+class NimbusPriceLearningSensor(SensorEntity):
+    """What learned prices would have earned (solver_inputs/price_learning.py):
+    the state is the mean a day over the last 14 counted days, in the home's own
+    currency; the attributes are the verdict, the lessons and the days."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "price_learning"
+    _attr_should_poll = False
+    _attr_suggested_display_precision = 2
+    _unrecorded_attributes = frozenset({"daily", "lessons"})
+
+    def __init__(self, entry: NimbusConfigEntry, sw_version: str | None) -> None:
+        self._entry = entry
+        self._attr_unique_id = f"{entry.entry_id}_price_learning"
+        self.entity_id = "sensor.nimbus_price_learning"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, entry.entry_id)},
+            name="Nimbus",
+            manufacturer="Nimbus",
+            model="Hub",
+            sw_version=sw_version,
+        )
+
+    async def async_added_to_hass(self) -> None:
+        from homeassistant.helpers.dispatcher import async_dispatcher_connect
+
+        from .solver_inputs import price_learning
+
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass, price_learning.SIGNAL_UPDATED, self.async_write_ha_state
+            )
+        )
+
+    @property
+    def native_unit_of_measurement(self) -> str | None:
+        return self.hass.config.currency if self.hass else None
+
+    @property
+    def native_value(self) -> float | None:
+        from .solver_inputs import price_learning
+
+        return price_learning.view().get("per_day")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        from .solver_inputs import price_learning
+
+        return dict(price_learning.view())
 
 
 class NimbusSolarForecastSensor(SensorEntity):

@@ -399,12 +399,46 @@ def _learns_an_install_and_forecasts():
     assert by["wall"].kwp == pytest.approx(2.0, rel=0.10)
     assert not by["empty"].active
     assert (by["roof"].tilt, by["roof"].azimuth, by["wall"].tilt) == (20, 0, 90)
+    # an inverter that clips: 5 kWp on a 3.8 kW inverter sits flat at 3.8 kW around clear
+    # middays. Its limit is learned, its size comes from the readings below it, and a clear
+    # sky (so every forecast and its likely range) never goes above it; a string that never
+    # clips gets no limit (a tester's SolarEdge strings, 7 Dec 2026)
+    rng = np.random.default_rng(5)
+    clip_truth = [site.Array("big", 20, 0, kwp=5.0)]
+    kt_clear = np.where(site.local_day(t, 8 * 3600) % 4 == 0, 1.0, 0.6)
+    raw = site.power(st, clip_truth, t, kt_clear, 22.0)
+    clip_measured = {
+        "big": np.minimum(raw * rng.normal(1, 0.03, len(t)), 3.8),
+        "roof": measured["roof"],
+    }
+    clip_learned = [site.Array("big", 20, 0), site.Array("roof", 20, 0)]
+    site.fit(st, clip_learned, t, clip_measured, 8 * 3600)
+    big, roof = clip_learned
+    assert big.learned["limit_kw"] == pytest.approx(3.8, rel=0.02)
+    assert big.kwp == pytest.approx(5.0, rel=0.05)
+    assert "limit_kw" not in roof.learned
+    assert roof.kwp == pytest.approx(6.0, rel=0.05)
+    _, parts = site.clear_power(st, clip_learned, t, per_array=True)
+    assert parts["big"].max() <= big.learned["limit_kw"] + 1e-9
+    assert parts["roof"].max() > roof.learned.get("limit_kw", 0)
 
     # part 3: train on the first 34 days, forecast the last 6 from the weather alone
     total = measured["roof"] + measured["wall"]
     cut = t[0] + 34 * 86400
     trained = model.train(st, learned, t[t < cut], total[t < cut], weather, 8 * 3600)
     assert trained.report["days"] >= 30 and 1.0 <= trained.band_scale <= 2.5
+    # the day total has its own range, not the sum of every slot's range (Forgejo nimbus-issues
+    # #15): its factor is at most 1, at least 80 % of the scored days' totals fall inside, and
+    # each day's range is no wider than the plain sums would give
+    rep = trained.report
+    assert (
+        0.05 <= trained.day_scale <= 1.0 and rep["day_band_scale"] == trained.day_scale
+    )
+    assert rep["day_p10_p90_cover"] >= model.TARGET_COVER
+    for r in rep["rows"]:
+        assert r["p10_kwh"] <= r["forecast_kwh"] <= r["p90_kwh"]
+    lo_s, hi_s = model.day_range(50.0, 20.0, 90.0, 0.5)
+    assert (float(lo_s), float(hi_s)) == (35.0, 70.0)
     # an empty scoreboard says why: the days it had against the 12 it needs, and which PV
     # sensors keep no long-term statistics past the recorder's days (a tester, 3 Dec 2026)
     assert trained.report["needed_days"] == 12

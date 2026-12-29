@@ -41,8 +41,10 @@ from itertools import pairwise
 from typing import Any, TypeGuard
 
 try:
+    from . import solver_shared
     from .solver_shared import parse_iso
 except ImportError:  # standalone/cron deployment (see solver_writer.py)
+    import solver_shared  # type: ignore[no-redef]
     from solver_shared import parse_iso  # type: ignore[no-redef]
 
 
@@ -670,10 +672,32 @@ def on_grid(
     return values, covered
 
 
+#: The hundredth of a currency, as price sensors spell it (nimbus #2872, noosso:
+#: `ct/kWh`, the usual unit in Germany, was read as whole euros).
+CENT_SPELLINGS = frozenset(
+    {"c", "¢", "ct", "cts", "cent", "cents", "€ct", "ct€", "eurocent", "eurocents"}
+)
+#: The same for currencies that don't call it a cent: pence, øre/öre, rappen,
+#: grosz.
+MINOR_UNIT_SPELLINGS = CENT_SPELLINGS | {
+    "p",
+    "pence",
+    "øre",
+    "öre",
+    "ore",
+    "rp",
+    "rp.",
+    "rappen",
+    "gr",
+    "grosz",
+    "groszy",
+}
+
+
 def price_unit_scale(unit: Any) -> float:
     """The factor taking a price sensor's values to $/kWh, from its
     `unit_of_measurement` (nimbus #1537). `c/kWh` and `¢/kWh` are cents
-    (x 0.01); a `/MWh` unit is per megawatt-hour (x 0.001, x 0.00001 for
+    (x 0.01), under any of MINOR_UNIT_SPELLINGS; a `/MWh` unit is per megawatt-hour (x 0.001, x 0.00001 for
     cents). Anything else, including no unit, is taken as already $/kWh
     (x 1): that is how every price sensor has always been read, so an install
     whose sensor declares no unit is unchanged."""
@@ -681,8 +705,30 @@ def price_unit_scale(unit: Any) -> float:
     for per, factor in (("/kwh", 1.0), ("/mwh", 0.001)):
         if text.endswith(per):
             prefix = text[: -len(per)]
-            return factor * (0.01 if prefix in ("c", "¢") else 1.0)
+            return factor * (0.01 if prefix in MINOR_UNIT_SPELLINGS else 1.0)
     return 1.0
+
+
+def price_unit_scale_of_history(entity_id: str) -> float:
+    """The unit factor for `entity_id`'s recorded history (nimbus #1537):
+    the sensor's current unit, as HA records the state in it."""
+    try:
+        attrs = solver_shared.ha_get(entity_id).get("attributes") or {}
+        return price_unit_scale(attrs.get("unit_of_measurement"))
+    except Exception as err:  # noqa: BLE001 -- unknown unit reads as before, x1
+        solver_shared._LOGGER.debug(
+            "price history unit %s: read failed (%s); x1", entity_id, err
+        )
+        return 1.0
+
+
+def history_in_dollars(
+    entity_id: str, history: list[tuple[datetime, float]]
+) -> list[tuple[datetime, float]]:
+    """A price sensor's recorded history in $/kWh, by its unit (nimbus #2872,
+    noosso: the plan read 7.32 ct/kWh as 0.0732, the daily report as 7.32)."""
+    scale = price_unit_scale_of_history(entity_id) if history else 1.0
+    return history if scale == 1.0 else [(t, v * scale) for t, v in history]
 
 
 @dataclass(frozen=True)

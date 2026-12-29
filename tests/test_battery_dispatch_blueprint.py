@@ -17,6 +17,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import jinja2
+import jinja2.meta
 import yaml
 
 BLUEPRINT = (
@@ -244,6 +245,52 @@ def test_disarming_runs_the_fallback_whatever_the_plan_says():
         assert ran == FALLBACK, kwargs
         assert ctx["power_kw"] == 0
 
+    # test_a_stale_plan_inside_a_p2p_block_keeps_the_block_going
+    # Household, 9 Dec 2026 (golden rule 13), into the blueprint 20 Dec: with
+    # "Keep a P2P block going" on, a stale plan inside a Solver P2P block keeps
+    # discharging at the block's rate (+ house load in Battery power mode,
+    # + export bias) until the reserve; outside a block, at the reserve, or
+    # with the option off (the default), the fallback as before.
+    eve = NOW.replace(hour=19, minute=13)
+    blocks = {
+        "number.nimbus_solver_p2p_block_1_rate_kw": "11.5",
+        "time.nimbus_solver_p2p_block_1_start_hour": "17:00:00",
+        "time.nimbus_solver_p2p_block_1_end_hour": "20:00:00",
+        "number.nimbus_solver_p2p_export_bias_kw": "0.4",
+        "number.nimbus_solver_battery_reserve_percent": "5",
+        "sensor.soc": "50",
+        "sensor.house": "2.0",
+    }
+    keep = {
+        "now": eve,
+        "plan_age_s": 11 * 60,
+        "max_power_kw": 40.0,
+        "stale_block_keep": True,
+        "soc_sensor": "sensor.soc",
+        "house_load_sensor": "sensor.house",
+    }
+    ran, ctx = run("tick", plan="3.0", extra=blocks, **keep)
+    assert (ctx["target_mode"], ctx["power_kw"]) == ("DIS", 13.9)
+    assert ran[0] == "discharge_actions"
+    ctx = run("tick", plan="3.0", extra=blocks, discharge_setpoint="export", **keep)[1]
+    assert ctx["power_kw"] == 11.9  # sell power: the inverter covers the house
+    for case in (
+        {"extra": {**blocks, "sensor.soc": "5"}},  # at the reserve
+        {"extra": blocks, "now": NOW},  # 09:13, outside the block
+        {"extra": blocks, "stale_block_keep": False},  # the default
+    ):
+        ran, _ = run("tick", plan="3.0", **{**keep, **case})
+        assert ran == FALLBACK, case
+    # With a good plan it changes nothing, whatever the plan says in a block
+    # (26 Dec 2026: it held the block rate through every block).
+    for plan, attrs, mode, kw in (
+        ("-4.0", {}, "CHG", 4.0),
+        ("0.0", {}, "SC", 0.0),
+        ("30.0", {"price_spike_active": True}, "DIS", 30.0),
+    ):
+        _, ctx = run("tick", **{**keep, "plan": plan, "attrs": attrs, "plan_age_s": 30})
+        assert (ctx["target_mode"], float(ctx["power_kw"])) == (mode, kw), plan
+
     # test_power_is_clamped_to_the_maximum_and_always_positive
     ran, ctx = run("plan", plan="-12.0")
     assert ctx["power_kw"] == 5.0
@@ -300,6 +347,11 @@ def test_disarming_runs_the_fallback_whatever_the_plan_says():
     ran, ctx = run("plan", plan="6.0", helper="SC", helper_age_s=60)
     assert ctx["target_mode"] == "SC"
 
+    # test_a_held_mode_never_carries_out_the_opposite_plan (26 Dec 2026): it
+    # charged at the power the plan wanted to discharge.
+    for helper, plan in (("CHG", "4.0"), ("DIS", "-4.0")):
+        _, ctx = run("plan", plan=plan, helper=helper, helper_age_s=60)
+        assert (ctx["target_mode"], float(ctx["power_kw"])) == (helper, 0.0)
     # test_a_price_spike_skips_the_dwell
     ran, ctx = run(
         "plan",
@@ -481,6 +533,13 @@ def test_a_manual_mode_overrides_the_plan_until_automatic():
     assert ctx["want"] == "DIS"
     _, ctx = run("tick", plan="2.0")
     assert ctx["want"] == "DIS"
+    # Household, 20 Dec 2026: a button press runs at once (its own trigger),
+    # not at the next minute.
+    trig = {t.get("id"): t for t in _blueprint()["triggers"]}
+    assert trig["manual"]["event_type"] == "state_changed"
+    ran, ctx = run("manual", plan="0.0", mode_select=sel, extra={sel: "Charge"})
+    assert ctx["target_mode"] == "CHG"
+    assert ran[0] == "charge_actions"
     # Disarming still runs the fallback whatever the select says.
     ran, _ = run(
         "disarmed", plan="2.0", armed=False, mode_select=sel, extra={sel: "Charge"}
@@ -534,16 +593,23 @@ def test_a_price_change_is_followed_on_the_minute_not_after_the_next_solve():
     had a 17:00 row; the blueprint followed its 16:59 row until a new plan
     landed. At a price change the plan foresaw, the minute tick follows the
     plan's row for the current minute."""
-    at = datetime(2026, 11, 22, 17, 0, 2, tzinfo=TZ)
+    at = datetime(2026, 11, 22, 17, 0, 25, tzinfo=TZ)
     rows = [
         _row("2026-11-22T16:59:00+10:00", 0.0, 0.20),
         _row("2026-11-22T17:00:00+10:00", 4.0, 0.60),
         _row("2026-11-22T17:01:00+10:00", 4.0, 0.60),
     ]
     attrs = {"forecast": rows, "home_battery_kw": 0.0}
-    _, ctx = run("tick", plan="0.0", now=at, plan_age_s=62, attrs=attrs)
+    _, ctx = run("tick", plan="0.0", now=at, plan_age_s=85, attrs=attrs)
     assert ctx["want"] == "DIS"
     assert ctx["power_kw"] == 4.0
+    # test_the_old_plans_row_waits_20_s_for_a_new_plan (20 Dec 2026): a new
+    # plan usually lands within seconds of the price change, and the old
+    # row disagreed with it often enough to send a few-second command. In
+    # the first 20 s the plan's period 0 still rules.
+    early = datetime(2026, 11, 22, 17, 0, 2, tzinfo=TZ)
+    _, ctx = run("tick", plan="0.0", now=early, plan_age_s=62, attrs=attrs)
+    assert ctx["want"] == "SC"
     # The home battery's own row, when the plan carries participants (#2573).
     home = {
         "name": "home",
@@ -556,7 +622,7 @@ def test_a_price_change_is_followed_on_the_minute_not_after_the_next_solve():
         "tick",
         plan="0.0",
         now=at,
-        plan_age_s=62,
+        plan_age_s=85,
         attrs={**attrs, "batteries": [home]},
     )
     assert ctx["power_kw"] == 3.0
@@ -839,6 +905,49 @@ def test_a_zero_export_offset_stops_the_import_at_a_zero_sell_power():
     assert ctx["target_mode"] == "CHG"
     assert ctx["power_kw"] == 3.0
 
+    # test_the_offset_still_applies_when_the_plan_calls_it_self_consume
+    # The same tester, 20 Dec 2026: since 6 Dec the plan calls a battery
+    # covering the house Self-Consume, and their inverter's own
+    # self-consumption imports. With the offset set, the follower keeps
+    # Discharge at the offset; without it, Self-Consume as before.
+    cover = [
+        _row(
+            "2026-11-25T10:50:00+10:00",
+            1.2,
+            0.30,
+            grid_export_kw=0.0,
+            dispatch_mode="self_consume",
+        )
+    ]
+    kw_sc = {**kw, "attrs": {"forecast": cover}}
+    ctx = run("tick", plan="1.2", zero_export_offset_kw=0.25, **kw_sc)[1]
+    assert (ctx["target_mode"], ctx["power_kw"]) == ("DIS", 0.25)
+    assert run("tick", plan="1.2", **kw_sc)[1]["target_mode"] == "SC"
+    ctx = run(
+        "tick",
+        plan="1.2",
+        zero_export_offset_kw=0.25,
+        **{**kw_sc, "discharge_setpoint": "battery"},
+    )[1]
+    assert ctx["target_mode"] == "SC"
+    # Charging from the sun stays Self-Consume.
+    sun = [
+        _row(
+            "2026-11-25T10:50:00+10:00",
+            -3.0,
+            0.10,
+            grid_export_kw=0.0,
+            dispatch_mode="self_consume",
+        )
+    ]
+    ctx = run(
+        "tick",
+        plan="-3.0",
+        zero_export_offset_kw=0.25,
+        **{**kw, "attrs": {"forecast": sun}},
+    )[1]
+    assert ctx["target_mode"] == "SC"
+
 
 def test_a_solar_export_self_consumes_instead_of_forcing_discharge():
     """A tester, 26 Nov 2026: battery full, a small discharge planned while
@@ -889,3 +998,50 @@ def test_the_allowance_trigger_ignores_attribute_only_updates():
     The allowance trigger now fires only when the value itself changes."""
     trig = next(t for t in _blueprint()["triggers"] if t.get("id") == "allowed")
     assert "to" in trig and trig["to"] is None
+
+    # test_a_drop_in_the_allowance_reaches_a_manual_charge_at_once (26 Dec
+    # 2026): it waited for the minute tick, over the import limit until then.
+    gate = next(
+        c["value_template"]
+        for c in _blueprint()["conditions"]
+        if "'allowed'" in str(c.get("value_template"))
+    )
+    state = type("S", (), {})
+    was, now = state(), state()
+    was.state, now.state = "30.0", "12.0"
+    for manual, plan_kw, passes in (
+        ("CHG", 0.0, True),
+        ("", 0.0, False),
+        ("", -20.0, True),
+    ):
+        moved = {"id": "allowed", "from_state": was, "to_state": now}
+        shown = jinja2.Environment()
+        shown.tests["number"] = lambda v: isinstance(v, int | float)
+        shown.globals["is_number"] = lambda v: str(v).replace(".", "", 1).isdigit()
+        said = shown.from_string(gate).render(
+            trigger=moved, manual=manual, plan_kw=plan_kw, plan_power_kw=40.0
+        )
+        assert (said.strip() == "True") is passes, (manual, plan_kw)
+
+    # test_no_value_is_used_before_it_is_worked_out (26 Dec 2026): Home
+    # Assistant renders `variables` in order, and one used too early reads as
+    # false without an error.
+    def variables_in(node: Any):
+        if isinstance(node, dict):
+            if isinstance(node.get("variables"), dict):
+                yield node["variables"]
+            node = list(node.values())
+        if isinstance(node, list):
+            for child in node:
+                yield from variables_in(child)
+
+    for path in BLUEPRINT.parent.glob("*.yaml"):
+        blueprint = yaml.load(path.read_text(encoding="utf-8"), Loader=_Loader)
+        for block in variables_in(blueprint):
+            names = list(block)
+            for i, name in enumerate(names):
+                if isinstance(block[name], str):
+                    used = jinja2.meta.find_undeclared_variables(
+                        jinja2.Environment().parse(block[name])
+                    )
+                    assert not used & set(names[i:]), (path.name, name)

@@ -52,11 +52,14 @@ from homeassistant.loader import async_get_integration
 
 from . import pricing_source
 from .const import (
+    CONF_FORECAST_HOLD_TIME,
     CONF_HOUSEHOLD_MODE,
     CONF_SOLVER_LOAD_FORECAST_SOURCE_POLICY,
+    DEFAULT_FORECAST_HOLD_TIME,
     DEFAULT_HOUSEHOLD_MODE,
     DEFAULT_SOLVER_LOAD_FORECAST_SOURCE_POLICY,
     DOMAIN,
+    FORECAST_HOLD_TIMES,
     HOUSEHOLD_MODES,
     SOLVER_LOAD_FORECAST_SOURCE_POLICIES,
 )
@@ -159,6 +162,16 @@ async def async_setup_entry(
                 "Load Forecast Source Policy",
                 list(SOLVER_LOAD_FORECAST_SOURCE_POLICIES),
                 DEFAULT_SOLVER_LOAD_FORECAST_SOURCE_POLICY,
+                sw_version,
+                shared_store,
+            ),
+            # Read by forecast_hold.py each time a forecast is held.
+            NimbusSelect(
+                entry,
+                CONF_FORECAST_HOLD_TIME,
+                "Forecast Hold Time",
+                list(FORECAST_HOLD_TIMES),
+                DEFAULT_FORECAST_HOLD_TIME,
                 sw_version,
                 shared_store,
             ),

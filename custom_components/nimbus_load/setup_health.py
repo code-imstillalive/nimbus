@@ -774,10 +774,11 @@ async def _async_states_seen(
 
 def tabs_card_missing(configs: Iterable[Any]) -> bool:
     """Whether some dashboard shows Nimbus cards and none has the Nimbus Tabs
-    card. Pure: `configs` is each stored dashboard's config."""
+    card. The self-updating dashboard brings its own Help tab, so it counts as
+    having the card. Pure: `configs` is each stored dashboard's config."""
     texts = [json.dumps(c) for c in configs if isinstance(c, Mapping)]
     return any('"custom:nimbus-' in t for t in texts) and not any(
-        '"custom:nimbus-tabs-card"' in t for t in texts
+        '"custom:nimbus-tabs-card"' in t or '"custom:nimbus"' in t for t in texts
     )
 
 
