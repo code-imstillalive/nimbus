@@ -28,7 +28,10 @@ From the recorded output of each **PV String** (one per array, per MPPT or per s
   textbook says);
 - your shading: the sun's height and direction are inputs, so a tree to the west that
   takes the late afternoon is learned. There are no "dampening" factors to set;
-- the haze of your sky.
+- the haze of your sky;
+- each string's inverter limit, where the panels can make more than the inverter puts out: a
+  string that sits flat at its top around clear middays is capped there (`inverter_limit_kw`
+  in `arrays`), so the forecast and its range never go above it.
 
 If you give a PV String its **tilt** and the **direction it faces**, those are used exactly.
 Left blank, they are learned.
@@ -80,11 +83,11 @@ Left blank, they are learned.
 | `forecast` | about four days ahead (ECMWF, GEFS and GFS all read to 120 hours), `[{time, value, lower, upper, clear}]` in kW (p50, p10, p90, clear sky): 15-minute rows for two days, hourly after |
 | `today` | today so far and the rest: kWh made since midnight, the forecast for the rest of the day, and the day's total p10 / p50 / p90 |
 | `measured_today` | what the PV Strings made since midnight, 15-minute means in kW |
-| `days` | each day ahead: p10 / p50 / p90 and clear-sky kWh, and the models behind it (`gfs` if only GFS was available) |
+| `days` | each day ahead: p10 / p50 / p90 and clear-sky kWh, and the models behind it (`gfs` if only GFS was available). A day's p10 / p90 is the day's own range, learned from past days' totals (`day_band_scale`), not the sum of every 5-minute range |
 | `scoreboard` | every scored day: Nimbus's own 21:00 forecast for that day (`live: true`), or the forecast made from the evening-before weather by a model trained without that week, its range, what was made, and the other solar forecasts' evening-before figures (`others`) |
 | `yardsticks` | the other solar forecasts installed (see below) and which of their sensors give each day |
 | `arrays` | what it learned about each PV String |
-| `score` | its own honest score: daily error on weeks it was not trained on, and how often real output fell inside p10 to p90 |
+| `score` | its own honest score: daily error on weeks it was not trained on, how often real output fell inside p10 to p90 (`p10_p90_cover`), and how often a day's total fell inside its range (`day_p10_p90_cover`) |
 | `status` | starting, fetching_history, learning, ready, no_arrays or error, with `status_detail` |
 | `live_correction` | how far the last 30 minutes measured are from the forecast (1.00 = on it) |
 | `plan_until` | how far ahead the plan may use it: the days it shows but has not proved itself on (a range whose bias it has not learned yet, or GFS alone) are never planned on, even on *Blend* or *Plan on it alone*; there your other solar forecasts carry the plan |

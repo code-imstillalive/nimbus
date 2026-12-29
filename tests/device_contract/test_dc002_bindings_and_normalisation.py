@@ -877,6 +877,7 @@ def test_dc_r05_a_price_is_scaled_once_and_another_currency_refused():
         ("$/kWh", "0.265", 0.265, None),
         ("c/kWh", "26.5", 0.265, None),
         ("¢/kWh", "26.5", 0.265, None),
+        ("ct/kWh", "26.5", 0.265, None),
         ("AUD/kWh", "0.265", 0.265, None),
         ("$/MWh", "265", 0.265, None),
         ("AUD/MWh", "265", 0.265, None),

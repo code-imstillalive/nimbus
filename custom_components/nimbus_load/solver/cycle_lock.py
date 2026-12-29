@@ -39,8 +39,10 @@ untouched.
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
+import time
 
 # nimbus issue #757: the process-local half of the overlap guard.
 #
@@ -71,6 +73,11 @@ import threading
 # thread killed mid-solve, which in a container frequently holds a
 # PID identical to ours after a restart.
 _IN_PROCESS_LOCK = threading.Lock()
+
+_LOGGER = logging.getLogger(__name__)
+
+# No solve lasts this long; a lock file older than this was left behind.
+STALE_AFTER_SECONDS = 900
 
 
 def acquire_lock(lock_path: str) -> bool:
@@ -114,7 +121,7 @@ def acquire_lock(lock_path: str) -> bool:
         # is unchanged -- False still means 'skip this tick
         # cleanly', and solver_runtime.py already logs it.
         return False
-    if os.path.exists(lock_path):
+    if os.path.exists(lock_path) and not _too_old(lock_path):
         try:
             with open(lock_path, "r", encoding="utf-8") as f:
                 old_pid = int(f.read().strip())
@@ -145,9 +152,25 @@ def acquire_lock(lock_path: str) -> bool:
                 return False  # a genuine previous run is still alive
         except (ValueError, OSError):
             pass  # empty/corrupt/stale lock file, or a PID that's since exited -- safe to reclaim
-    with open(lock_path, "w", encoding="utf-8") as f:
-        f.write(str(os.getpid()))
+    try:
+        with open(lock_path, "w", encoding="utf-8") as f:
+            f.write(str(os.getpid()))
+    except OSError:
+        # A full or read-only disk. The lock above already stops two solves in
+        # this process; raising here kept it held, and no plan was made again
+        # until Home Assistant restarted.
+        _LOGGER.warning("Nimbus: could not write %s; solving without it", lock_path)
     return True
+
+
+def _too_old(lock_path: str) -> bool:
+    """Whether the lock file is from a run that can't still be going. Its
+    process id may by now belong to something else, and nothing else would ever
+    remove the file."""
+    try:
+        return time.time() - os.path.getmtime(lock_path) > STALE_AFTER_SECONDS
+    except OSError:
+        return False
 
 
 def release_lock(lock_path: str) -> None:

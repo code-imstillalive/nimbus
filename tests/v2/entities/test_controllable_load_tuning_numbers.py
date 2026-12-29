@@ -116,7 +116,7 @@ def test_no_duplicate_keys():
 
     asyncio.run(entity.async_added_to_hass())
 
-    assert entity._attr_native_value == desc.default
+    assert entity._attr_native_value is None  # blank stays blank, never a default
 
     # test_successful_restore_wins_over_wizard_data
     entry = _make_entry()

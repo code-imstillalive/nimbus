@@ -461,7 +461,7 @@ class TrainedModel:
     # hours, learned by learn_run_profile(). None / () for any other load.
     run_threshold_kw: float | None = None
     run_hours: tuple[float, ...] = ()
-    # Mark Purcell's #23 (6 Dec 2026): the model for the steps whose lag
+    # Forgejo nimbus-issues #23 (6 Dec 2026): the model for the steps whose lag
     # inputs are still real readings, when it differs from `model_type`.
     # `model_type` is the recursive (4 h) winner, scored with the model fed
     # on its own output; the first steps are not fed on their own output,
@@ -1046,6 +1046,11 @@ def train_model(
     # lines up with grid index i (it doesn't, once any rows are skipped).
     grid_indices: list[int] = []
     lag_long_vals: list[float] = []
+    # Forgejo nimbus-issues #33 (Mark Purcell): True where a CONFIGURED
+    # temperature or humidity input had no reading (an outage), so the row
+    # was built with the 22 C / 50 % stand-in. Dropped below when enough real
+    # rows remain.
+    weather_missing: list[bool] = []
     # Start at LAG_LONG_STEPS so every row has real lag history behind it
     # from this same grid -- no separate fetch needed at training time,
     # unlike at forecast time where the lag has to come from somewhere.
@@ -1091,6 +1096,10 @@ def train_model(
         _sv_raw = solar_vals[i]
         tv = _tv_raw if _tv_raw is not None else 22.0
         hv = _hv_raw if _hv_raw is not None else 50.0
+        weather_missing.append(
+            (bool(temp_events) and _tv_raw is None)
+            or (bool(humidity_events) and _hv_raw is None)
+        )
         cv = _cv_raw if _cv_raw is not None else 0.0
         bv = _bv_raw if _bv_raw is not None else 0.0
         gv = _gv_raw if _gv_raw is not None else 0.0
@@ -1113,6 +1122,34 @@ def train_model(
         y_vals.append(lv)
         grid_indices.append(i)
         lag_long_vals.append(lag_long_v)
+
+    # Forgejo nimbus-issues #33: an hour whose configured temperature or
+    # humidity input was down is not real weather. Training on the 22 C / 50 %
+    # stand-in teaches the model that a 50-hour provider outage was 50 hours
+    # of mild weather. Leave those rows out, unless that would leave too few
+    # to train on (a new sensor with little history keeps the old behaviour).
+    n_missing = sum(weather_missing)
+    if n_missing and len(x_rows) - n_missing >= min_training_points:
+        keep = [k for k, m in enumerate(weather_missing) if not m]
+        x_rows = [x_rows[k] for k in keep]
+        y_vals = [y_vals[k] for k in keep]
+        grid_indices = [grid_indices[k] for k in keep]
+        lag_long_vals = [lag_long_vals[k] for k in keep]
+        _LOGGER.info(
+            "%sLeft %d training points out: their temperature or humidity "
+            "input had no reading.",
+            _pre,
+            n_missing,
+        )
+    elif n_missing:
+        _LOGGER.info(
+            "%s%d training points have no temperature or humidity reading; "
+            "kept with stand-in values, since leaving them out would leave "
+            "fewer than %d.",
+            _pre,
+            n_missing,
+            min_training_points,
+        )
 
     if len(x_rows) < min_training_points:
         _LOGGER.warning(
@@ -1536,10 +1573,9 @@ def train_model(
         # directly (same pattern already used for grid_idx_val above)
         # and casting each element explicitly avoids that ambiguity.
         for idx_raw, y_true_raw in zip(grid_idx_tr, y_tr, strict=True):
-            idx = int(idx_raw)
             y_true = float(y_true_raw)
-            week_ago_idx = idx - week_steps
-            week_val = load_vals[week_ago_idx] if week_ago_idx >= 0 else None
+            week_ago = int(idx_raw) - week_steps
+            week_val = load_vals[week_ago] if week_ago >= 0 else None
             if week_val is not None:
                 mase_diffs.append(abs(y_true - week_val))
         # Recorded regardless of whether the threshold below is met --
@@ -1845,19 +1881,28 @@ def expected_run_hours(run_hours: tuple[float, ...], age_hours: float) -> float:
 
 
 def run_started_at(
-    readings: list[tuple[datetime, float]], threshold_kw: float
+    readings: list[tuple[datetime, float]],
+    threshold_kw: float,
+    now: datetime | None = None,
 ) -> datetime | None:
     """When the run going on now started, from raw readings: the first
     reading of the trailing stretch at or above `threshold_kw` (a dip shorter
-    than RUN_OFF_GRACE_MINUTES doesn't break it). None when not running."""
+    than RUN_OFF_GRACE_MINUTES doesn't break it). None when not running.
+
+    Home Assistant keeps only changes, so a steady load has no reading since it
+    started or stopped: how long it has been off runs from the reading that
+    said so until `now` (the last reading when not given)."""
     ordered = sorted(readings, key=lambda p: _dst_safe_key(p[0]))
     above = [p for p in ordered if p[1] >= threshold_kw]
     if not above:
         return None
     grace = timedelta(minutes=RUN_OFF_GRACE_MINUTES)
-    off_for = _dst_safe_key(ordered[-1][0]) - _dst_safe_key(above[-1][0])
-    if ordered[-1][1] < threshold_kw and off_for >= grace:
-        return None
+    last_on = _dst_safe_key(above[-1][0])
+    off_since = next((t for t, _v in ordered if _dst_safe_key(t) > last_on), None)
+    if ordered[-1][1] < threshold_kw and off_since is not None:
+        until = _dst_safe_key(now if now is not None else ordered[-1][0])
+        if until - _dst_safe_key(off_since) >= grace:
+            return None
     start = above[-1][0]
     for t, v in reversed(ordered):
         if v >= threshold_kw:
@@ -1889,6 +1934,7 @@ def predict(
     learned_when_off: bool = False,
     run_started: datetime | None = None,
     burst_stopped: bool = False,
+    now: datetime | None = None,
 ) -> PredictionResult:
     """Predict load at each of `timestamps` (must be ascending, evenly
     spaced by `resample_minutes`), given matching `temps`/`humidities`/
@@ -2057,7 +2103,10 @@ def predict(
         ordered = sorted(recent_load_values, key=lambda p: _dst_safe_key(p[0]))
         above = [p for p in ordered if p[1] >= threshold]
         if above:
-            age = _dst_safe_key(ordered[-1][0]) - _dst_safe_key(run_started)
+            # To now, not to the last reading: a steady load's last one is the
+            # moment it started, and it always looked as if it just had.
+            until = _dst_safe_key(now if now is not None else ordered[-1][0])
+            age = until - _dst_safe_key(run_started)
             total = expected_run_hours(
                 trained.run_hours, max(0.0, age.total_seconds() / 3600.0)
             )

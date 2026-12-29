@@ -1039,9 +1039,12 @@ def update_solar_nowcast_disagreement(
         # a tight +/-10min window around one instant, so its first sample
         # is genuinely representative, and falling through to 0.0 would
         # fabricate "solar delivered nothing".
+        # In kW like the anchor it is graded against: the anchor is the PV
+        # sensor's state times _kw_scale_factor() (build_solar_arrays()), so
+        # a sensor in W graded raw read errors of thousands of "kW".
         actual_kw = sw.resample_history_nearest(
             hist, [target_time], backfill_first=True
-        )[0]
+        )[0] * sw._kw_scale_factor(solar_sensor)
         events.append(
             {
                 "time": now.isoformat(),

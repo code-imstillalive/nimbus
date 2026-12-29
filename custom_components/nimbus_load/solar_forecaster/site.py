@@ -24,6 +24,14 @@ from . import physics as ph
 
 SLOT_S = 300.0  # measured output arrives as 5-minute means, labelled by their start
 
+# An inverter that clips sits flat at its output limit around midday on clear days while the
+# panels could give more. A string is clipping when at least CLIP_MIN_SLOTS clear readings
+# (2 hours over the fit window) sit within CLIP_NEAR of its top, and the shape of the
+# readings below that top asks at least CLIP_OVER more there. The top is then its limit.
+CLIP_MIN_SLOTS = 24
+CLIP_NEAR = 0.98
+CLIP_OVER = 1.05
+
 
 def local_offset(t, tz) -> np.ndarray:
     """Seconds to add to UTC seconds for local time: `tz` is a fixed offset in seconds, or a tzinfo
@@ -92,12 +100,17 @@ def clear_points(t, y, zen, tz, window_days: int = 7, frac: float = 0.92):
     return keep
 
 
-def _score(y, g, dni, dhi, zen, az, tilt, azim, tc, air):
-    """Best (rmse, kWp, scattered-light gain) for one orientation."""
+def _unit(g, dni, dhi, zen, az, tilt, azim, tc, air):
+    """Direct and scattered kW of 1 kWp facing (tilt, azim), after heat loss."""
     d, s = ph.poa_parts(g, dni, dhi, zen, az, tilt, azim, tc)
     tot = d + s
     heat = ph.dc_power(tot, 1.0, air) / np.maximum(tot / 1000.0, 1e-9)
-    xd, xs = d / 1000.0 * heat, s / 1000.0 * heat
+    return d / 1000.0 * heat, s / 1000.0 * heat
+
+
+def _score(y, g, dni, dhi, zen, az, tilt, azim, tc, air):
+    """Best (rmse, kWp, scattered-light gain) for one orientation."""
+    xd, xs = _unit(g, dni, dhi, zen, az, tilt, azim, tc, air)
     (k1, k2), *_ = np.linalg.lstsq(np.vstack([xd, xs]).T, y, rcond=None)
     gain = float(np.clip(k2 / k1, 0.5, 3.0)) if k1 > 0 else 1.0
     x = xd + gain * xs
@@ -138,24 +151,56 @@ def fit(site: Site, arrays: list[Array], t, measured: dict, tz, air_c=None):
             a.learned.update({"note": "no output: unused input"})
             continue
         a.active = True
-        args = (g[mk], dni[mk], dhi[mk], zen[mk], az[mk])
         owner = a.owner_set
-        if owner:
-            e, kwp, gain = _score(y[mk], *args, a.tilt, a.azimuth, tc[mk], air[mk])
-        else:
+
+        def orient(k, a=a, y=y):
+            """(rmse, kWp, gain, tilt, azimuth) from the readings in mask k."""
+            args = (g[k], dni[k], dhi[k], zen[k], az[k])
+            if a.owner_set:
+                return (
+                    *_score(y[k], *args, a.tilt, a.azimuth, tc[k], air[k]),
+                    a.tilt,
+                    a.azimuth,
+                )
             best = None
             for tilt in range(0, 91, 5):
                 for azim in range(0, 360, 10):
-                    r = _score(y[mk], *args, tilt, azim, tc[mk], air[mk])
+                    r = _score(y[k], *args, tilt, azim, tc[k], air[k])
                     if best is None or r[0] < best[0]:
                         best = (*r, tilt, azim)
             _, _, _, t0, a0 = best
             for tilt in range(max(0, t0 - 5), min(90, t0 + 5) + 1):
                 for azim in range(a0 - 10, a0 + 11, 2):
-                    r = _score(y[mk], *args, tilt, azim % 360, tc[mk], air[mk])
+                    r = _score(y[k], *args, tilt, azim % 360, tc[k], air[k])
                     if r[0] < best[0]:
                         best = (*r, tilt, azim % 360)
-            e, kwp, gain, a.tilt, a.azimuth = best
+            return best
+
+        e, kwp, gain, tilt, azim = orient(mk)
+        # its inverter's output limit, learned again each fit: an inverter swapped or re-set
+        # is followed (a tester's two SolarEdge strings sat flat at 7.1 kW for 3 hours on clear
+        # days while their panels could give about 9, 7 Dec 2026)
+        a.learned.pop("limit_kw", None)
+        top = float(np.nanpercentile(y[mk], 99.5))
+        flat = mk & (y >= CLIP_NEAR * top)
+        below = mk & ~flat
+        if flat.sum() >= CLIP_MIN_SLOTS and below.sum() >= 100:
+            fit_args = (g, dni, dhi, zen, az, tilt, azim, tc, air)
+            xd, xs = _unit(*fit_args)
+            _, k_b, g_b = _score(
+                y[below],
+                *(v[below] for v in fit_args[:5]),
+                tilt,
+                azim,
+                tc[below],
+                air[below],
+            )
+            asked = k_b * (xd[flat] + g_b * xs[flat])
+            if float(np.median(asked)) >= CLIP_OVER * top:
+                # the size and direction come from the readings below the limit only
+                e, kwp, gain, tilt, azim = orient(below)
+                a.learned["limit_kw"] = round(top, 3)
+        a.tilt, a.azimuth = tilt, azim
         a.kwp, a.diffuse_gain = round(kwp, 3), round(gain, 3)
         # update, not replace: the caller keeps its own keys here (Home Assistant: the label
         # and whether the owner set the direction)
@@ -168,6 +213,12 @@ def fit(site: Site, arrays: list[Array], t, measured: dict, tz, air_c=None):
             }
         )
     return site, arrays
+
+
+def _limited(a: Array, kw):
+    """kW no higher than the array's inverter limit, when it has one."""
+    lim = a.learned.get("limit_kw")
+    return np.minimum(kw, lim) if lim else kw
 
 
 def power(
@@ -190,7 +241,7 @@ def power(
         if not a.active or not a.kwp:
             continue
         p = ph.poa(ghi, dni, dhi, zen, az, a.tilt, a.azimuth, t, a.diffuse_gain)
-        parts[a.key] = ph.dc_power(p, a.kwp, air_c)
+        parts[a.key] = _limited(a, ph.dc_power(p, a.kwp, air_c))
         tot = tot + parts[a.key]
     return (tot, parts) if per_array else tot
 
@@ -207,7 +258,7 @@ def clear_power(
         if not a.active or not a.kwp:
             continue
         p = ph.poa(cs, dni, dhi, zen, az, a.tilt, a.azimuth, t, a.diffuse_gain)
-        parts[a.key] = ph.dc_power(p, a.kwp)
+        parts[a.key] = _limited(a, ph.dc_power(p, a.kwp))
         tot = tot + parts[a.key]
     return (tot, parts) if per_array else tot
 

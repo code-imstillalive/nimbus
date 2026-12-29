@@ -509,6 +509,18 @@ def _map_part_of(
         for d in devices
         if d.get("kind") == "load" and d.get("history_subentry_id")
     }
+    # A subentry on the whole house's own sensor (a power signal or a load:
+    # the house seen again) stands for `load_house`, so a circuit set as part
+    # of it is "inside the whole house" (13 Dec 2026: the household's car
+    # charger, part of the house total, was cleared by Keep my change).
+    house = next((d for d in devices if d.get("id") == "load_house"), None)
+    house_entity = (
+        ((house or {}).get("bindings") or {}).get("power", {}).get("source", {})
+    ).get("entity_id")
+    for sub in subentries:
+        sensor = (sub.get("data") or {}).get("load_sensor")
+        if house is not None and house_entity and sensor == house_entity:
+            by_sid.setdefault(sub.get("subentry_id"), house)
     answers = {
         sub.get("subentry_id"): (sub.get("data") or {}).get(PART_OF_KEY)
         for sub in subentries
@@ -537,6 +549,7 @@ def _map_part_of(
                 "provenance": {
                     "origin": "legacy_import",
                     "source_path": f"subentry:{sid}.{PART_OF_KEY}",
+                    "parent_subentry_id": parent_sid,
                 },
             }
         )
@@ -937,17 +950,19 @@ def legacy_view(document: dict[str, Any]) -> dict[str, Any]:
         for d in document.get("devices") or ()
         if d.get("kind") == "load" and d.get("history_subentry_id")
     }
-    parent_of = {
-        r.get("child"): r.get("parent")
-        for r in document.get("relationships") or ()
-        if r.get("kind") == "included_in_measurement"
-        and r.get("confirmed")
-        and r.get("parent") in sid_of
-    }
+    parent_sid: dict[Any, Any] = {}
+    for r in document.get("relationships") or ():
+        if r.get("kind") != "included_in_measurement" or not r.get("confirmed"):
+            continue
+        prov = r.get("provenance") or {}
+        if str(prov.get("source_path", "")).endswith(f".{PART_OF_KEY}") and prov.get(
+            "parent_subentry_id"
+        ):
+            parent_sid[r.get("child")] = prov["parent_subentry_id"]
+        elif r.get("parent") in sid_of:
+            parent_sid.setdefault(r.get("child"), sid_of[r.get("parent")])
     for device_id, sid in sid_of.items():
-        view["subentries"].setdefault(sid, {})[PART_OF_KEY] = sid_of.get(
-            parent_of.get(device_id)
-        )
+        view["subentries"].setdefault(sid, {})[PART_OF_KEY] = parent_sid.get(device_id)
     view["subentries"] = {k: v for k, v in view["subentries"].items() if v}
     # A list setting keeps its order; a binding removed since leaves no gap.
     if isinstance(view["options"].get(LOAD_CIRCUITS_KEY), list):
@@ -1124,6 +1139,27 @@ def adopt(
                     if path:
                         _set_at(keep, path, current)
     return import_legacy(keep)
+
+
+def keeps_value(
+    document: dict[str, Any],
+    snapshot: dict[str, Any],
+    part: str,
+    subentry_id: str | None,
+    key: str,
+) -> bool:
+    """Whether `document`'s settings give back the setting's current value
+    for this one key (an absent key counts as empty)."""
+    view = legacy_view(document)
+    path = f"subentry:{subentry_id}.{key}" if part == "subentries" else f"{part}.{key}"
+    if part == "subentries":
+        wanted = view["subentries"].get(subentry_id or "", {}).get(key)
+    else:
+        wanted = view[part].get(key)
+    return bool(
+        wanted == _value_at(snapshot, path)
+        or (not wanted and not _value_at(snapshot, path))
+    )
 
 
 def _split_path(path: str) -> tuple[str, str | None, str]:

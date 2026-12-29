@@ -31,6 +31,11 @@ except ImportError:  # pragma: no cover - standalone/cron path
 
 
 try:
+    from .. import price_intervals, report_helper
+except ImportError:  # pragma: no cover - standalone/cron path
+    import price_intervals  # type: ignore[no-redef]
+    import report_helper  # type: ignore[no-redef]
+try:
     from .. import solver_shared
 except ImportError:  # pragma: no cover - standalone/cron path
     import solver_shared  # type: ignore[no-redef]
@@ -115,11 +120,17 @@ def compute_efficiency_backtest_report(cfg: dict, now: datetime) -> dict | None:
     if not solar_hist or not load_hist:
         return None
 
-    import_price_hist = sw.fetch_entity_history_range(
-        cfg["solver_import_price_sensor"], day_start, day_end
+    import_price_hist = price_intervals.history_in_dollars(
+        cfg["solver_import_price_sensor"],
+        sw.fetch_entity_history_range(
+            cfg["solver_import_price_sensor"], day_start, day_end
+        ),
     )
-    export_price_hist = sw.fetch_entity_history_range(
-        cfg["solver_export_price_sensor"], day_start, day_end
+    export_price_hist = price_intervals.history_in_dollars(
+        cfg["solver_export_price_sensor"],
+        sw.fetch_entity_history_range(
+            cfg["solver_export_price_sensor"], day_start, day_end
+        ),
     )
 
     # Same fix as compute_daily_quality_report() -- see _kw_scale_
@@ -232,7 +243,8 @@ def compute_efficiency_backtest_report(cfg: dict, now: datetime) -> dict | None:
     # get a doubled candidate.
     configured_pct = sw._cfg_num(cfg, "solver_efficiency_percent", 90.0)
     swept = tuple(sorted({*sw.EFFICIENCY_CANDIDATES_PERCENT, round(configured_pct, 2)}))
-    results = sw.run_efficiency_sensitivity_sweep(
+    results = report_helper.run(
+        sw.run_efficiency_sensitivity_sweep,
         periods=periods,
         grid=grid_cfg,
         base_battery=base_battery,
@@ -321,7 +333,10 @@ def publish_efficiency_backtest_report(cfg: dict, now: datetime) -> None:
         # solver_shared.resolve_real_entity_id() -- see publish_daily_quality_report()'s
         # matching comment / that function's own docstring for the full
         # entity-id-collision incident this guards against.
-        existing = sw.ha_get(solver_shared.resolve_real_entity_id(BACKTEST_ENTITY_ID))
+        existing = solver_shared.held_report(
+            BACKTEST_ENTITY_ID,
+            sw.ha_get(solver_shared.resolve_real_entity_id(BACKTEST_ENTITY_ID)),
+        )
         if existing.get("attributes", {}).get("latest_date") == yesterday_key:
             sw.ha_post_state(
                 BACKTEST_ENTITY_ID, existing["state"], existing["attributes"]

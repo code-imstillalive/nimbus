@@ -34,6 +34,72 @@
 // than a framework, for consistency with the household's established
 // custom-card style.
 
+// The home's own clock: a Date that reads and sets hours and days in Home
+// Assistant's time zone, not in that of the device showing the card (Forgejo
+// nimbus-issues 52). The same block in every Nimbus card; the first one loaded
+// defines it. Without a zone it is the device's own Date.
+window.NimbusHouseDate = window.NimbusHouseDate || (() => {
+  const Device = window.Date, offsets = new Map(), formats = {};
+  let zone, forZone;
+  const offset = (t) => {
+    if (!zone || !Number.isFinite(t)) return Number.isFinite(t) ? -new Device(t).getTimezoneOffset() * 6e4 : NaN;
+    if (forZone !== zone) { offsets.clear(); forZone = zone; }
+    const slot = Math.floor(t / 9e5);
+    let o = offsets.get(slot);
+    if (o === undefined) {
+      const f = formats[zone] || (formats[zone] = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }));
+      const p = {};
+      for (const x of f.formatToParts(slot * 9e5)) p[x.type] = +x.value;
+      o = Device.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - slot * 9e5;
+      if (offsets.size > 2e4) offsets.clear();
+      offsets.set(slot, o);
+    }
+    return o;
+  };
+  // a wall-clock reading (kept as if it were UTC) -> the moment it names
+  const moment = (w) => { const t = w - offset(w - offset(w)); return t + offset(t) === w ? t : w - offset(w); };
+  const WALL = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?$/;
+  class HouseDate extends Device {
+    constructor(...a) {
+      if (!a.length) super();
+      else if (a.length > 1) super(moment(Device.UTC(...a)));
+      else if (typeof a[0] === "string" && WALL.test(a[0])) super(moment(Device.parse(a[0] + "Z")));
+      else super(a[0]);
+    }
+    static parse(s) { return new HouseDate(String(s)).getTime(); }
+    static get zone() { return zone; }
+    static set zone(z) { if (z) { try { new Intl.DateTimeFormat("en-US", { timeZone: z }); zone = z; } catch (_e) { /* a zone this browser does not know: the device's */ } } }
+    getTimezoneOffset() { return -offset(this.getTime()) / 6e4; }
+  }
+  for (const part of ["FullYear", "Month", "Date", "Day", "Hours", "Minutes", "Seconds", "Milliseconds"]) {
+    HouseDate.prototype["get" + part] = function () { const t = this.getTime(); return new Device(t + offset(t))["getUTC" + part](); };
+    if (part !== "Day") HouseDate.prototype["set" + part] = function (...a) { const t = this.getTime(), w = new Device(t + offset(t)); w["setUTC" + part](...a); return this.setTime(moment(w.getTime())); };
+  }
+  for (const say of ["toLocaleString", "toLocaleDateString", "toLocaleTimeString"]) {
+    HouseDate.prototype[say] = function (lang, o) { return Device.prototype[say].call(this, lang, zone ? { timeZone: zone, ...o } : o); };
+  }
+  return HouseDate;
+})();
+
+// The home's own currency sign and the name of its hundredth, from Home
+// Assistant's currency (nimbus #2872): "$" and "c" for every dollar, "€" and
+// "ct" for the euro. `amount` is the sign as it stands before a number.
+function nimbusRegretMoney(hass) {
+  const code = (hass && hass.config && hass.config.currency) || "AUD";
+  let sign = "$";
+  try {
+    const parts = new Intl.NumberFormat("en", { style: "currency", currency: code, currencyDisplay: "narrowSymbol" }).formatToParts(0);
+    sign = parts.find((p) => p.type === "currency").value;
+  } catch (e) { /* not a currency code: the dollar sign, as before */ }
+  const cent = { EUR: "ct", GBP: "p", INR: "p", CHF: "Rp", SEK: "öre", NOK: "øre", DKK: "øre", PLN: "gr" }[code];
+  return {
+    sign,
+    amount: /[A-Za-zł]$/.test(sign) && sign !== "R" ? sign + " " : sign,
+    cent: cent || "c",
+    centSign: cent || "\u00a2",
+  };
+}
+
 class NimbusRegretCard extends HTMLElement {
   // nimbus issue #551 (Mark Purcell): this card's own setConfig() below
   // already tolerates a missing config (`config || {}`) -- no config
@@ -70,6 +136,7 @@ class NimbusRegretCard extends HTMLElement {
   }
 
   set hass(hass) {
+    window.NimbusHouseDate.zone = hass && hass.config && hass.config.time_zone;
     this._hass = hass;
     const dateKey = this._targetDateKey();
     // Real incident, 2026-09-01: fetching on every hass tick whenever
@@ -125,7 +192,7 @@ class NimbusRegretCard extends HTMLElement {
 
   _targetDateKey() {
     const daysAgo = Number.isFinite(this._config.days_ago) ? this._config.days_ago : 1;
-    const y = new Date();
+    const y = new window.NimbusHouseDate();
     y.setDate(y.getDate() - daysAgo);
     return this._formatLocalDate(y);
   }
@@ -143,7 +210,7 @@ class NimbusRegretCard extends HTMLElement {
       // install outside Brisbane, or on daylight saving, on Brisbane's
       // midnight.
       const start = `${dateKey}T00:00:00`;
-      const endDateObj = new Date(`${dateKey}T00:00:00`);
+      const endDateObj = new window.NimbusHouseDate(`${dateKey}T00:00:00`);
       endDateObj.setDate(endDateObj.getDate() + 1);
       const end = `${this._formatLocalDate(endDateObj)}T00:00:00`;
       const result = await this._hass.callService(
@@ -336,9 +403,9 @@ class NimbusRegretCard extends HTMLElement {
   // fail is worse than offering none, so every re-score affordance below is
   // gated on this.
   _isRescorable(dateKey) {
-    const target = new Date(`${dateKey}T00:00:00`);
+    const target = new window.NimbusHouseDate(`${dateKey}T00:00:00`);
     if (Number.isNaN(target.getTime())) return false;
-    const today = new Date();
+    const today = new window.NimbusHouseDate();
     today.setHours(0, 0, 0, 0);
     const back = Math.round((today - target) / 86400000);
     return back >= 1 && back <= 30;
@@ -431,7 +498,7 @@ class NimbusRegretCard extends HTMLElement {
           j_star: d.j_star,
           regret_dollars: d.regret_dollars,
         };
-    subEl.textContent = this._cache.dateKey + " (Brisbane)"
+    subEl.textContent = this._cache.dateKey
       + (tableDay ? "" : " — not yet in table, showing live estimate");
 
     const caveat = this._caveatFor(
@@ -460,6 +527,7 @@ class NimbusRegretCard extends HTMLElement {
     // date -- see _isRescorable().
     const rescorable = this._isRescorable(this._cache.dateKey);
 
+    const money = nimbusRegretMoney(this._hass);
     bodyEl.innerHTML = `
       ${caveat ? `<div class="caveat">${caveat}</div>` : ""}
       ${provisional && rescorable ? `<div class="caveat">
@@ -484,10 +552,10 @@ class NimbusRegretCard extends HTMLElement {
       </div>` : ""}
       <div class="stats">
         <div class="stat"><div class="l">EPR</div><div class="v">${stats.epr_pct.toFixed(1)}%</div></div>
-        <div class="stat"><div class="l">J_ref</div><div class="v">$${stats.j_ref.toFixed(2)}</div></div>
-        <div class="stat"><div class="l">J_ach</div><div class="v">$${stats.j_ach.toFixed(2)}</div></div>
-        <div class="stat"><div class="l">J_star</div><div class="v">$${stats.j_star.toFixed(2)}</div></div>
-        <div class="stat"><div class="l">Regret</div><div class="v">$${stats.regret_dollars.toFixed(2)}</div></div>
+        <div class="stat"><div class="l">J_ref</div><div class="v">${money.amount}${stats.j_ref.toFixed(2)}</div></div>
+        <div class="stat"><div class="l">J_ach</div><div class="v">${money.amount}${stats.j_ach.toFixed(2)}</div></div>
+        <div class="stat"><div class="l">J_star</div><div class="v">${money.amount}${stats.j_star.toFixed(2)}</div></div>
+        <div class="stat"><div class="l">Regret</div><div class="v">${money.amount}${stats.regret_dollars.toFixed(2)}</div></div>
       </div>
       <div class="sub" style="margin-bottom:8px;">Charts below show hourly shape only (live solver re-run) -- may not sum exactly to the table totals above.</div>
       <div class="legend">

@@ -9,7 +9,8 @@
 // against its own entity ids. Here the same configuration is built in the
 // browser from whatever Nimbus entities the install actually has, so any
 // household gets the same charts with no entity list to maintain. Rendering
-// is delegated to apexcharts-card (HACS), exactly as on the reference install.
+// is Nimbus's own nimbus-chart-card (ECharts, shipped with Nimbus), which
+// reads the same settings apexcharts-card did (household, 10 Dec 2026).
 //
 // What is discovered, never listed:
 //   * every Nimbus Load forecast            -> Load Forecasts chart
@@ -59,6 +60,10 @@ const NIMBUS_FC_GEN = {
   value: "return entity.attributes.forecast.map(p => [new Date(p.time).getTime(), p.value]);",
   lower: "return entity.attributes.forecast.map(p => [new Date(p.time).getTime(), p.lower]);",
   upper: "return entity.attributes.forecast.map(p => [new Date(p.time).getTime(), p.upper]);",
+  // turned over: the low end of what is charged is the high end of what is discharged
+  valueOver: "return entity.attributes.forecast.map(p => [new Date(p.time).getTime(), p.value == null ? null : -p.value]);",
+  lowerOver: "return entity.attributes.forecast.map(p => [new Date(p.time).getTime(), p.upper == null ? null : -p.upper]);",
+  upperOver: "return entity.attributes.forecast.map(p => [new Date(p.time).getTime(), p.lower == null ? null : -p.lower]);",
 };
 
 class NimbusForecastCard extends HTMLElement {
@@ -140,11 +145,11 @@ class NimbusForecastCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
-    if (!customElements.get("apexcharts-card")) {
+    if (!customElements.get("nimbus-chart-card")) {
       this._renderMissing();
       if (!this._waiting) {
         this._waiting = true;
-        customElements.whenDefined("apexcharts-card").then(() => {
+        customElements.whenDefined("nimbus-chart-card").then(() => {
           this._waiting = false;
           this._signature = null;
           if (this._hass) this.hass = this._hass;
@@ -161,6 +166,8 @@ class NimbusForecastCard extends HTMLElement {
       found.house && found.house.entity_id,
       found.weather.map((s) => s.entity_id),
       !!found.solver,
+      // its config can arrive after the forecasts, or change while the page is open
+      found.signals.map((s) => this._countsCharging(s)),
       this._batteryNames(found),
       this._batteryNames(found).length ? this._batteryViewKey() : "",
       this._batteryNames(found).map((n) => this._carLabel(n, this._batteryNames(found))),
@@ -213,6 +220,12 @@ class NimbusForecastCard extends HTMLElement {
     if (eid.includes("battery")) return "battery";
     if (eid.includes("meter") || eid.includes("grid")) return "grid";
     return "solar";
+  }
+
+  // Whether this forecast's sensor is the home battery's, set up as positive = charging.
+  _countsCharging(s) {
+    const cfg = (this._hass.states["sensor.nimbus_solver_config"] || {}).attributes || {};
+    return cfg.solver_battery_power_positive_is_charge === true && !!s.attributes.source_sensor && s.attributes.source_sensor === cfg.solver_battery_power_sensor;
   }
 
   _shortName(s) {
@@ -283,7 +296,7 @@ class NimbusForecastCard extends HTMLElement {
 
   _base(title, height) {
     return {
-      type: "custom:apexcharts-card",
+      type: "custom:nimbus-chart-card",
       header: { title, show: true },
       // nimbus #1602: without an interval apexcharts-card refreshes on EVERY
       // state change of any series entity. These charts carry the live
@@ -329,17 +342,21 @@ class NimbusForecastCard extends HTMLElement {
     for (const s of f.signals) {
       const cat = this._category(s);
       const st = styles[cat];
-      const name = "Nimbus " + st.label + (counts[cat] > 1 ? " " + this._shortName(s) : "");
+      const name = st.label + " forecast" + (counts[cat] > 1 ? " " + this._shortName(s) : "");
+      // The plan counts discharging as up. A battery sensor set up as counting
+      // charging as up is turned over, so the two lines can be compared.
+      const over = cat === "battery" && this._countsCharging(s);
       const h = this._history(s, name, st.color, "power", st.hist);
+      if (h && over) h.transform = "return -(" + (h.transform || "return x;").slice(7, -1) + ");";
       if (h) series.push(h);
       series.push({
-        entity: s.entity_id, name, extend_to: false, data_generator: NIMBUS_FC_GEN.value,
+        entity: s.entity_id, name, extend_to: false, data_generator: NIMBUS_FC_GEN[over ? "valueOver" : "value"],
         yaxis_id: "power", show: { in_header: true }, color: st.color, ...st.extra,
       });
       for (const b of ["lower", "upper"]) {
         series.push({
           entity: s.entity_id, name: name + " (" + b + " bound)", extend_to: false,
-          data_generator: NIMBUS_FC_GEN[b], color: st.color, opacity: 0.85, stroke_width: 2, stroke_dash: 4,
+          data_generator: NIMBUS_FC_GEN[over ? b + "Over" : b], color: st.color, opacity: 0.85, stroke_width: 2, stroke_dash: 4,
           yaxis_id: "power", show: { in_header: false, in_legend: true },
         });
       }
@@ -381,19 +398,19 @@ class NimbusForecastCard extends HTMLElement {
       series.push(
         {
           ...step,
-          entity: f.solver.entity_id, name: "Solver Battery (proposed)", extend_to: false,
+          entity: f.solver.entity_id, name: "Battery plan", extend_to: false,
           data_generator: g("battery_kw"), yaxis_id: "power", color: "#AB47BC", type: "area", opacity: 0.2,
           stroke_width: 2.5, stroke_dash: 2, show: { in_header: true, in_legend: true },
         },
         {
           ...step,
-          entity: f.solver.entity_id, name: "Solver Grid import (proposed)", extend_to: false,
+          entity: f.solver.entity_id, name: "Grid import plan", extend_to: false,
           data_generator: g("grid_import_kw"), yaxis_id: "power", color: "#9575CD", stroke_width: 1.5,
           stroke_dash: 2, show: { in_header: false, in_legend: true },
         },
         {
           ...step,
-          entity: f.solver.entity_id, name: "Solver Grid export (proposed)", extend_to: false,
+          entity: f.solver.entity_id, name: "Grid export plan", extend_to: false,
           data_generator: g("grid_export_kw", true), yaxis_id: "power", color: "#4DB6AC", stroke_width: 1.5,
           stroke_dash: 2, show: { in_header: false, in_legend: true },
         },
@@ -403,7 +420,7 @@ class NimbusForecastCard extends HTMLElement {
           // drawn there: drawn at the row's start, a 30-minute sale's SoC
           // drop showed a period before the battery bar (household, 12 Oct
           // 2026: "purple should be sitting same period over the sell event").
-          entity: f.solver.entity_id, name: "Solver SoC % (proposed)", extend_to: false,
+          entity: f.solver.entity_id, name: "Battery level plan", extend_to: false,
           data_generator:
             this._rowsCode() + "return rows.map(p => [new Date(p.time).getTime() + (p.hours || 0) * 3600000, p.soc_pct]);", yaxis_id: "soc", color: "#C2185B", stroke_width: 4, stroke_dash: 8,
           // The plan sensor's own unit is kW; this series is a percentage.
@@ -519,7 +536,7 @@ class NimbusForecastCard extends HTMLElement {
       return;
     }
     for (const cfg of configs) {
-      const el = document.createElement("apexcharts-card");
+      const el = document.createElement("nimbus-chart-card");
       try {
         el.setConfig(cfg);
       } catch (err) {
@@ -542,11 +559,10 @@ class NimbusForecastCard extends HTMLElement {
     this._charts = [];
     this.shadowRoot.innerHTML =
       "<style>.empty{padding:16px;color:var(--secondary-text-color);font-size:13px}</style>" +
-      '<ha-card><div class="empty"><b>Nimbus Forecaster needs ApexCharts Card.</b> Install ' +
-      "<i>apexcharts-card</i> from HACS (Frontend), then refresh the browser.</div></ha-card>";
+      '<ha-card><div class="empty">Loading the Nimbus chart card… If this stays, refresh the browser.</div></ha-card>';
   }
 
-  // The generated apexcharts-card configs, for tests and for anyone who
+  // The generated chart configs, for tests and for anyone who
   // wants to copy the YAML into their own dashboard and edit it.
   buildConfigs() {
     const f = this._discover();
@@ -589,5 +605,5 @@ window.customCards.push({
   type: "nimbus-forecast-card",
   name: "Nimbus Forecaster",
   description:
-    "The Nimbus Power Signals and Load Forecasts charts, built automatically from this install's own Nimbus entities (needs ApexCharts Card).",
+    "The Nimbus Power Signals and Load Forecasts charts, built automatically from this install's own Nimbus entities.",
 });

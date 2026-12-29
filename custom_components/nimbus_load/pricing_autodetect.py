@@ -194,7 +194,8 @@ def _one_for_home_region(
     a guessed region."""
     if len(candidates) > 1:
         region, _ = sensor_discovery.resolve_geocoded_region_and_prefix(
-            hass.states.async_all("sensor")
+            hass.states.async_all("sensor"),
+            (hass.config.latitude, hass.config.longitude),
         )
         if region:
             tag = f"_{region.lower()}_"

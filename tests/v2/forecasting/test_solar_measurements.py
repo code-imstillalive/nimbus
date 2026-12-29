@@ -114,16 +114,23 @@ def test_what_the_nowcast_check_queues_before_reality_arrives(state):
 
 
 @pytest.mark.parametrize(
-    ("actual", "closer", "anchor_err", "forecast_err"),
-    [(17.875, "forecast", 16.095, 1.985), (2.10, "anchor", None, None)],
-    ids=["the_1259_event", "the_other_answer"],
+    ("actual", "closer", "anchor_err", "forecast_err", "scale"),
+    [
+        (17.875, "forecast", 16.095, 1.985, 1.0),
+        (2.10, "anchor", None, None, 1.0),
+        # The same event from a PV sensor in W: graded in kW, like the anchor
+        # (devhub, 3-6 Dec 2026: mean errors read ~5,000 "kW").
+        (17875.0, "forecast", 16.095, 1.985, 0.001),
+    ],
+    ids=["the_1259_event", "the_other_answer", "a_pv_sensor_in_watts"],
 )
 def test_once_reality_arrives_the_closer_of_the_two_is_recorded(
-    state, actual, closer, anchor_err, forecast_err
+    state, monkeypatch, actual, closer, anchor_err, forecast_err, scale
 ):
     """The event that opened #1259: the forecast was closer by 8x, which is
     why the anchor is not blended forward. The reverse must be recordable
     too, or the instrument measures nothing."""
+    monkeypatch.setattr(sw, "_kw_scale_factor", lambda e: scale)
     _r, grid = _nowcast(NOON, 1.78, 15.89)
     state.readings["rows"] = [(grid[1], actual)]
     result, _ = _nowcast(grid[1], 15.89, 15.89)

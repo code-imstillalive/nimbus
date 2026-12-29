@@ -1,3 +1,52 @@
+
+
+// The home's own clock: a Date that reads and sets hours and days in Home
+// Assistant's time zone, not in that of the device showing the card (Forgejo
+// nimbus-issues 52). The same block in every Nimbus card; the first one loaded
+// defines it. Without a zone it is the device's own Date.
+window.NimbusHouseDate = window.NimbusHouseDate || (() => {
+  const Device = window.Date, offsets = new Map(), formats = {};
+  let zone, forZone;
+  const offset = (t) => {
+    if (!zone || !Number.isFinite(t)) return Number.isFinite(t) ? -new Device(t).getTimezoneOffset() * 6e4 : NaN;
+    if (forZone !== zone) { offsets.clear(); forZone = zone; }
+    const slot = Math.floor(t / 9e5);
+    let o = offsets.get(slot);
+    if (o === undefined) {
+      const f = formats[zone] || (formats[zone] = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }));
+      const p = {};
+      for (const x of f.formatToParts(slot * 9e5)) p[x.type] = +x.value;
+      o = Device.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - slot * 9e5;
+      if (offsets.size > 2e4) offsets.clear();
+      offsets.set(slot, o);
+    }
+    return o;
+  };
+  // a wall-clock reading (kept as if it were UTC) -> the moment it names
+  const moment = (w) => { const t = w - offset(w - offset(w)); return t + offset(t) === w ? t : w - offset(w); };
+  const WALL = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?$/;
+  class HouseDate extends Device {
+    constructor(...a) {
+      if (!a.length) super();
+      else if (a.length > 1) super(moment(Device.UTC(...a)));
+      else if (typeof a[0] === "string" && WALL.test(a[0])) super(moment(Device.parse(a[0] + "Z")));
+      else super(a[0]);
+    }
+    static parse(s) { return new HouseDate(String(s)).getTime(); }
+    static get zone() { return zone; }
+    static set zone(z) { if (z) { try { new Intl.DateTimeFormat("en-US", { timeZone: z }); zone = z; } catch (_e) { /* a zone this browser does not know: the device's */ } } }
+    getTimezoneOffset() { return -offset(this.getTime()) / 6e4; }
+  }
+  for (const part of ["FullYear", "Month", "Date", "Day", "Hours", "Minutes", "Seconds", "Milliseconds"]) {
+    HouseDate.prototype["get" + part] = function () { const t = this.getTime(); return new Device(t + offset(t))["getUTC" + part](); };
+    if (part !== "Day") HouseDate.prototype["set" + part] = function (...a) { const t = this.getTime(), w = new Device(t + offset(t)); w["setUTC" + part](...a); return this.setTime(moment(w.getTime())); };
+  }
+  for (const say of ["toLocaleString", "toLocaleDateString", "toLocaleTimeString"]) {
+    HouseDate.prototype[say] = function (lang, o) { return Device.prototype[say].call(this, lang, zone ? { timeZone: zone, ...o } : o); };
+  }
+  return HouseDate;
+})();
+
 /**
  * Topology Card — a real SVG power-flow diagram: Switchboard, 2 Inverters
  * (each with PV strings + battery towers), auto-discovered Loads, whole-
@@ -170,6 +219,19 @@ function numOf(state) {
   return parseFloat(state.state);
 }
 
+// A price sensor's value in dollars (euro, ...) per kWh, by its own unit:
+// 7.32 ct/kWh is 0.0732 (nimbus #2872). The spellings are
+// price_intervals.MINOR_UNIT_SPELLINGS; anything else is taken as it stands.
+const TOPOLOGY_MINOR_UNITS = ["c", "\u00a2", "ct", "cts", "cent", "cents", "€ct", "ct€", "eurocent", "eurocents", "p", "pence", "\u00f8re", "\u00f6re", "ore", "rp", "rp.", "rappen", "gr", "grosz", "groszy"];
+function topologyPrice(state) {
+  const unit = String((state && state.attributes && state.attributes.unit_of_measurement) || "").trim().toLowerCase().replace(/ /g, "");
+  let scale = 1;
+  for (const [per, factor] of [["/kwh", 1], ["/mwh", 0.001]]) {
+    if (unit.endsWith(per)) scale = factor * (TOPOLOGY_MINOR_UNITS.includes(unit.slice(0, -per.length)) ? 0.01 : 1);
+  }
+  return numOf(state) * scale;
+}
+
 // Normalizes a power reading to watts before any magnitude/threshold
 // comparison -- entities on this system report power in either W or kW
 // depending on the sensor, and a raw-number threshold silently breaks
@@ -323,6 +385,25 @@ function topologyIgnoredEntries(config, attrs) {
 function liveEntityFromForecast(forecastEntityId) {
   const m = /^sensor\.nimbus_(.+)_forecast$/.exec(forecastEntityId);
   return m ? `sensor.${m[1]}` : null;
+}
+
+// The home's own currency sign and the name of its hundredth, from Home
+// Assistant's currency (nimbus #2872): "$" and "c" for every dollar, "€" and
+// "ct" for the euro. `amount` is the sign as it stands before a number.
+function nimbusTopologyMoney(hass) {
+  const code = (hass && hass.config && hass.config.currency) || "AUD";
+  let sign = "$";
+  try {
+    const parts = new Intl.NumberFormat("en", { style: "currency", currency: code, currencyDisplay: "narrowSymbol" }).formatToParts(0);
+    sign = parts.find((p) => p.type === "currency").value;
+  } catch (e) { /* not a currency code: the dollar sign, as before */ }
+  const cent = { EUR: "ct", GBP: "p", INR: "p", CHF: "Rp", SEK: "öre", NOK: "øre", DKK: "øre", PLN: "gr" }[code];
+  return {
+    sign,
+    amount: /[A-Za-zł]$/.test(sign) && sign !== "R" ? sign + " " : sign,
+    cent: cent || "c",
+    centSign: cent || "\u00a2",
+  };
 }
 
 class TopologyCard extends HTMLElement {
@@ -600,6 +681,7 @@ class TopologyCard extends HTMLElement {
   }
 
   set hass(hass) {
+    window.NimbusHouseDate.zone = hass && hass.config && hass.config.time_zone;
     this._hass = hass;
     this._render();
   }
@@ -684,10 +766,12 @@ class TopologyCard extends HTMLElement {
 
   // Thin outlined box: small vector icon + label top row, big value
   // centered, optional extra sub-lines stacked at the bottom.
+  // `kind` says what the box is, for a page that restyles this drawing: the
+  // words in it are the owner's own and say nothing about it.
   _box(x, y, w, h, opts) {
-    const { iconKind, label, valueText, subLines, color, healthy, active } = opts;
+    const { iconKind, label, valueText, subLines, color, healthy, active, kind } = opts;
     const strokeColor = healthy === false ? COLORS.unavailable : color;
-    const group = svgEl("g", {});
+    const group = svgEl("g", kind ? { "data-kind": kind } : {});
     group.appendChild(svgEl("rect", {
       x: x - w / 2, y: y - h / 2, width: w, height: h, rx: 10,
       fill: "#161619", stroke: strokeColor, "stroke-width": 1.8,
@@ -761,7 +845,7 @@ class TopologyCard extends HTMLElement {
     // flowing -- `active` is passed down from the per-inverter real signal.
     const color = !healthy ? COLORS.unavailable : active ? COLORS.battery : COLORS.textDim;
 
-    const group = svgEl("g", {});
+    const group = svgEl("g", { "data-kind": "tower" });
     group.appendChild(svgEl("rect", {
       x: x - w / 2, y: y - h / 2, width: w, height: h, rx: 10,
       fill: "#161619", stroke: color, "stroke-width": 1.8,
@@ -786,10 +870,13 @@ class TopologyCard extends HTMLElement {
     socEl.textContent = Number.isNaN(soc) ? "—" : `${soc.toFixed(0)}%`;
     group.appendChild(socEl);
 
+    // a sensor that is there but has no reading ("unavailable") is a dash too, not NaN
+    const whole = (e) => (e && Number.isFinite(numOf(e)) ? numOf(e).toFixed(0) : null);
+    const [soh, volts, temp] = [whole(sohState), whole(vState), whole(tState)];
     const stats = [
-      sohState ? `SOH ${numOf(sohState).toFixed(0)}%` : "SOH —",
-      vState ? `${numOf(vState).toFixed(0)}V` : "—V",
-      tState ? `${numOf(tState).toFixed(0)}°C` : "—°C",
+      soh === null ? "SOH —" : `SOH ${soh}%`,
+      `${volts === null ? "—" : volts}V`,
+      `${temp === null ? "—" : temp}°C`,
     ];
     const statEl = svgEl("text", { x, y: y + h / 2 - 6, "text-anchor": "middle", class: "node-value-sub", style: `fill:${COLORS.textDim}` });
     statEl.textContent = stats.join("  ·  ");
@@ -932,6 +1019,13 @@ class TopologyCard extends HTMLElement {
 
   // Live proportional supply mix (solar / battery-discharge / grid-import)
   // feeding the switchboard right now -- null when idle. Unit-normalized.
+  // 1 for a grid meter that reads positive while importing, -1 for one that
+  // counts the other way (Solver tab: grid meter positive is import).
+  _gridSign() {
+    const s = this._hass && this._hass.states["sensor.nimbus_solver_config"];
+    return s && (s.attributes || {}).solver_grid_meter_positive_is_import === false ? -1 : 1;
+  }
+
   _busMix(cfg) {
     let solarW = 0;
     (cfg.inverters || []).forEach((inv) => (inv.pv_strings || []).forEach((s) => {
@@ -940,7 +1034,7 @@ class TopologyCard extends HTMLElement {
     }));
     const battW = cfg.switchboard.battery_power ? toWatts(this._entityState(cfg.switchboard.battery_power)) : NaN;
     const batteryW = !Number.isNaN(battW) && battW > 0 ? battW : 0;
-    const gridW = toWatts(this._entityState(cfg.switchboard.grid_meter));
+    const gridW = toWatts(this._entityState(cfg.switchboard.grid_meter)) * this._gridSign();
     const gridImportW = !Number.isNaN(gridW) && gridW > 0 ? gridW : 0;
     const total = solarW + batteryW + gridImportW;
     if (total < 5) return null;
@@ -1165,6 +1259,7 @@ class TopologyCard extends HTMLElement {
         // present; falls back to the legacy static config's own
         // MPPT-number-derived label otherwise.
         const node = this._box(px, tapY, pvW, pvH, {
+          kind: "string",
           iconKind: "sun", label: str.label || `MPPT${str.mppt}`, valueText: val.text,
           color: isActive ? COLORS.solar : COLORS.textDim, healthy: val.healthy, active: isActive,
         });
@@ -1436,13 +1531,14 @@ class TopologyCard extends HTMLElement {
     const gmY = busTop - 70;
     const meterState = this._entityState(cfg.switchboard.grid_meter);
     const meterVal = fmtValue(meterState);
-    const buyPrice = cfg.switchboard.import_price ? numOf(this._entityState(cfg.switchboard.import_price)) : NaN;
-    const sellPrice = cfg.switchboard.export_price ? numOf(this._entityState(cfg.switchboard.export_price)) : NaN;
+    const buyPrice = cfg.switchboard.import_price ? topologyPrice(this._entityState(cfg.switchboard.import_price)) : NaN;
+    const sellPrice = cfg.switchboard.export_price ? topologyPrice(this._entityState(cfg.switchboard.export_price)) : NaN;
     const impDaily = cfg.switchboard.import_energy_daily ? fmtValue(this._entityState(cfg.switchboard.import_energy_daily)) : null;
     const expDaily = cfg.switchboard.export_energy_daily ? fmtValue(this._entityState(cfg.switchboard.export_energy_daily)) : null;
     const gmSub = [];
+    const money = nimbusTopologyMoney(this._hass);
     if (!Number.isNaN(buyPrice) || !Number.isNaN(sellPrice)) {
-      gmSub.push(`Buy ${Number.isNaN(buyPrice) ? "—" : "$" + buyPrice.toFixed(2)}  ·  Sell ${Number.isNaN(sellPrice) ? "—" : "$" + sellPrice.toFixed(2)}`);
+      gmSub.push(`Buy ${Number.isNaN(buyPrice) ? "—" : money.amount + buyPrice.toFixed(2)}  ·  Sell ${Number.isNaN(sellPrice) ? "—" : money.amount + sellPrice.toFixed(2)}`);
     }
     if (impDaily || expDaily) {
       gmSub.push(`↓${impDaily ? impDaily.text : "—"}  ↑${expDaily ? expDaily.text : "—"}`);
@@ -1451,11 +1547,13 @@ class TopologyCard extends HTMLElement {
     // against a live reading (-11.5kW while genuinely selling): negative =
     // exporting/selling, positive = importing/buying -- matches how
     // _busMix() already treats this same entity elsewhere in this file.
-    const meterW = toWatts(meterState);
+    // A meter that counts the other way is turned round (_gridSign).
+    const meterW = toWatts(meterState) * this._gridSign();
     const exporting = meterVal.healthy && !Number.isNaN(meterW) && meterW < -5;
     const importing = meterVal.healthy && !Number.isNaN(meterW) && meterW > 5;
     const gridActive = exporting || importing;
     const gmNode = this._box(busX, gmY, gmW, gmH, {
+      kind: "grid",
       iconKind: "bolt", label: "Grid", valueText: meterVal.text, subLines: gmSub,
       color: exporting ? COLORS.gridSell : COLORS.gridNode, healthy: meterVal.healthy,
       active: gridActive,
@@ -1528,7 +1626,7 @@ class TopologyCard extends HTMLElement {
         const wxVal = svgEl("text", { x: wxX + 26, y: 60, class: "stat-value", style: `fill:${wxHealthy ? COLORS.wh : COLORS.unavailable}` });
         wxVal.textContent = wxHealthy && typeof wxTemp === "number" ? `${wxTemp.toFixed(0)}${wxUnit}` : "—";
         whGroup.appendChild(wxVal);
-        const now = new Date();
+        const now = new window.NimbusHouseDate();
         const hh = String(now.getHours()).padStart(2, "0");
         const mm = String(now.getMinutes()).padStart(2, "0");
         const conditionLabel = wxHealthy ? wxState.state.replace(/-/g, " ") : "unavailable";
@@ -1644,6 +1742,7 @@ class NimbusTopologyCardEditor extends HTMLElement {
   }
 
   set hass(hass) {
+    window.NimbusHouseDate.zone = hass && hass.config && hass.config.time_zone;
     this._hass = hass;
     this._draw();
   }

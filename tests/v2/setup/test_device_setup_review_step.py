@@ -191,6 +191,122 @@ def test_review_with_nothing_new_says_so():
     )
     assert form["step_id"] == "device_setup_nothing"
 
+    # test_what_may_be_already_there_is_asked_on_its_own_page_with_nothing_ticked
+    # nimbus-issues 53: two strings and a battery under other sensors.
+    def unsure(ident, kind, *yours):
+        return {
+            "kind": "new_device",
+            "device": {"id": ident, "kind": kind, "name": ident},
+            "may_be": [{"id": y, "name": y} for y in yours],
+        }
+
+    found = {
+        "revision": 4,
+        "differences": [
+            unsure("pack", "battery", "battery", "battery_2"),
+            unsure("east", "solar", "solar"),
+            unsure("west", "solar", "solar"),
+        ],
+        "linked": [],
+    }
+
+    async def walk(found, *answers):
+        flow = _Flow()
+        confirm = AsyncMock(return_value={"ok": True})
+        discover = AsyncMock(
+            side_effect=lambda *_a: {**found, "differences": list(found["differences"])}
+        )
+        with (
+            patch.object(device_contract_ha, "async_discover", discover),
+            patch.object(device_contract_ha, "async_confirm", confirm),
+        ):
+            shown = [await flow.async_step_device_setup_review(None)]
+            for answer in answers:
+                step = getattr(flow, f"async_step_{shown[-1]['step_id']}")
+                shown.append(await step(answer))
+        return shown, confirm
+
+    shown, confirm = asyncio.run(
+        walk(
+            found,
+            {"same": ["0", "1"], "separate": ["1"]},
+            {"same": ["0", "1"], "separate": []},
+            {"same": ["0"], "separate": []},
+            {"same": [], "separate": ["0"]},
+            {"same": ["0"], "stored_device": "battery_2"},
+        )
+    )
+    solar, both, battery, which, size, done = shown
+    # Nothing else to review, so it opens on the question: both strings on
+    # one page, solar first, nothing ticked.
+    assert solar["step_id"] == "device_setup_match"
+    fields = _schema(solar)
+    assert [o["label"] for o in fields["same"][1].config["options"]] == ["east", "west"]
+    assert fields["same"][0].default() == fields["separate"][0].default() == []
+    assert "stored_device" not in fields and "capacity_kwh_1" not in fields
+    assert both["errors"] == {"base": "match_both"}
+    # With two batteries stored it asks which; one of its own needs its size.
+    assert {"stored_device", "capacity_kwh_1"} <= set(_schema(battery))
+    assert which["errors"] == {"base": "match_which"}
+    assert size["errors"] == {"base": "match_capacity"}
+    assert done["type"] == "create_entry"
+    assert confirm.call_args.args[3] == [
+        {"kind": "same_device", "device": "east", "stored_device": "solar"},
+        {"kind": "same_device", "device": "west", "stored_device": "solar"},
+        {"kind": "same_device", "device": "pack", "stored_device": "battery_2"},
+    ]
+    assert confirm.await_count == 1  # every answer is saved together
+
+    # test_loads_that_may_be_there_are_asked_on_one_page
+    # nimbus-issues 58: a row for each pair, and each found load once more.
+    loads = {
+        "revision": 6,
+        "differences": [
+            unsure("clamp", "load", "oven", "dryer"),
+            unsure("pool pump", "load", "filter"),
+        ],
+        "linked": [],
+    }
+    # With no name of its own, a load is its sensor: shown once, not twice.
+    loads["differences"][0]["device"]["bindings"] = {
+        "energy": {"source": {"statistic_id": "clamp"}}
+    }
+    shown, confirm = asyncio.run(
+        walk(
+            loads,
+            {"same": ["0", "1"], "separate": []},
+            {"same": ["1"], "separate": ["0"]},
+            {"same": ["1"], "separate": ["1"]},
+        )
+    )
+    page, twice, both, done = shown
+    assert page["step_id"] == "device_setup_match_loads"
+    fields = _schema(page)
+    assert [o["label"] for o in fields["same"][1].config["options"]] == [
+        "clamp = your oven",
+        "clamp = your dryer",
+        "pool pump = your filter",
+    ]
+    assert fields["same"][0].default() == fields["separate"][0].default() == []
+    assert twice["errors"] == both["errors"] == {"base": "match_once"}
+    assert done["type"] == "create_entry"
+    assert confirm.call_args.args[3] == [
+        {"kind": "same_device", "device": "clamp", "stored_device": "dryer"},
+        {"kind": "new_device", "device": "pool pump"},
+    ]
+
+    # test_an_answer_can_be_left_out_or_taken_back
+    shown, confirm = asyncio.run(walk(found, {}, {}))
+    assert shown[-1]["type"] == "create_entry" and confirm.await_count == 0
+    answered = {
+        "revision": 5,
+        "differences": [],
+        "linked": [{"device": found["differences"][1]["device"], "stored_device": "s"}],
+    }
+    shown, confirm = asyncio.run(walk(answered, {"linked": []}))
+    assert _schema(shown[0])["linked"][0].default() == ["0"]
+    assert confirm.call_args.args[3] == [{"kind": "unlink", "device": "east"}]
+
 
 def test_a_refused_or_empty_step_says_why_on_its_own_screen():
     """A mode change Nimbus refuses is shown on the same form; a site with no
