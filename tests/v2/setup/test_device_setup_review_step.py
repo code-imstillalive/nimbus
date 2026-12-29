@@ -267,6 +267,10 @@ def test_review_with_nothing_new_says_so():
         ],
         "linked": [],
     }
+    # With no name of its own, a load is its sensor: shown once, not twice.
+    loads["differences"][0]["device"]["bindings"] = {
+        "energy": {"source": {"statistic_id": "clamp"}}
+    }
     shown, confirm = asyncio.run(
         walk(
             loads,

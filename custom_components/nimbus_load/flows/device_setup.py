@@ -54,7 +54,9 @@ def _describe(difference: dict[str, Any]) -> str:
         device = difference.get("device") or {}
         name = device.get("name") or device.get("id")
         source = _first_source(device)
-        return f"New device: {name} ({source})" if source else f"New device: {name}"
+        if source in (None, name):  # the Energy Dashboard has no name for it
+            return f"New device: {name}"
+        return f"New device: {name} ({source})"
     return f"{kind}: {where}"
 
 
