@@ -840,11 +840,15 @@ _DIAGNOSTICS: _Card = (
         ("nimbus_counterfactual_soc", "Counterfactual SoC"),
         ("nimbus_solver_planned_curtailment_kw", "Solar held back now"),
         ("nimbus_solver_expected_curtailment_kwh_today", "Held back today"),
-        ("section", "Solver config: configured once the wizard is complete."),
-        ("section", "Own dispatcher: what it would command, in dry run."),
-        ("section", "Counterfactual SoC: yesterday's real closing SoC."),
-        ("section", "Discharge efficiency: one leg of the round trip."),
-        ("section", "Solar held back: solar the plan leaves unused; kWh expected."),
+        # Two notes, not five: the card keeps its row's height (10 rows).
+        (
+            "section",
+            "Solver config: configured once the wizard is complete. Own dispatcher: what it would command, in dry run.",
+        ),
+        (
+            "section",
+            "Counterfactual SoC: yesterday's real closing SoC. Discharge efficiency: one leg of the round trip. Solar held back: solar the plan leaves unused; kWh expected.",
+        ),
     ],
     "Readings only, for checking the plan.",
 )
