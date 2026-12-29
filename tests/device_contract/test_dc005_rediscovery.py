@@ -361,3 +361,88 @@ def test_dc_r02_f06_confirming_a_rename_or_a_new_device_applies_only_what_was_of
     ]
     r = dd.rediscover(empty, east_west_pack)
     assert len(new(r)) == 3 and not any("may_be" in d for d in new(r))
+
+    # test_a_load_under_other_sensors_may_be_one_already_there
+    # nimbus-issues 58: loads set up by their power sensors, and an Energy
+    # Dashboard that lists the same ones by their energy counters.
+    def circuit(ident, name, sensor):
+        source = {"kind": "entity_state", "entity_id": sensor}
+        return {
+            "id": ident,
+            "kind": "load",
+            "name": name,
+            "load_class": "circuit",
+            "bindings": {"power": {"source": source}},
+        }
+
+    def dashboard(*stats):
+        return _propose(
+            {"device_consumption": [{"stat_consumption": s} for s in stats]}, {}
+        )
+
+    loads = copy.deepcopy(empty)
+    loads["devices"] += [
+        circuit("pump", "Filter", "sensor.pool_pump_power"),
+        circuit("oven", "Oven", "sensor.meter_ch1_power"),
+        circuit("dryer", "Dryer", "sensor.meter_ch2_power"),
+        circuit("fan", "Fan", "sensor.ch3_kwh"),
+        circuit("spare", "Spare", "sensor.unused"),
+    ]
+    held(loads, "spare")["bindings"]["power"]["source"] = {
+        "kind": "recorder_statistic",
+        "statistic_id": "sensor.spare_kwh",
+    }
+    seen = dashboard(
+        "sensor.pool_pump_energy",  # the pump's name
+        "sensor.clamp_total",  # the meter two loads share
+        "sensor.garage_fridge_energy",  # nothing in common
+        "sensor.ch3_kwh",  # the fan's very sensor, bound as an entity there
+        "sensor.spare_kwh",  # found by its own sensor
+    )
+    owner = dict.fromkeys(
+        ("sensor.meter_ch1_power", "sensor.meter_ch2_power", "sensor.clamp_total"),
+        "one meter",
+    )
+    r = dd.rediscover(loads, seen, equipment=owner)
+    pump, clamp, fridge, fan = new(r)
+    assert [m["name"] for m in fan["may_be"]] == ["Fan"]
+    assert [m["name"] for m in pump["may_be"]] == ["Filter"]
+    assert [m["name"] for m in clamp["may_be"]] == ["Oven", "Dryer"]
+    assert "may_be" not in fridge
+    ids = [d["device"]["id"] for d in (pump, clamp, fridge)]
+    named, refusals, changed = dd.apply_confirmation(
+        loads, r, [same(ids[0], "pump"), same(ids[1], "dryer")]
+    )
+    # Its counter fills the empty role; its power sensor stays.
+    assert (refusals, sorted(changed)) == (
+        [],
+        [("dryer", "energy"), ("pump", "energy")],
+    )
+    kept = held(named, "pump")["bindings"]["power"]
+    assert kept == held(loads, "pump")["bindings"]["power"]
+    again = dd.rediscover(named, seen, equipment=owner)
+    assert [d["device"]["id"] for d in new(again)] == [ids[2], fan["device"]["id"]]
+    # Two said to be one load are its parts: neither's counter is the whole's.
+    parts = dashboard("sensor.dryer_energy", "sensor.dryer_total_kwh")
+    r = dd.rediscover(loads, parts)
+    dryer = [same(d["device"]["id"], "dryer") for d in new(r)]
+    both, refusals, changed = dd.apply_confirmation(loads, r, dryer)
+    assert (len(dryer), refusals, changed) == (2, [], [])
+    assert dd.rediscover(both, parts).differences == []
+    # A name with all the other's words in it is asked about; the same name
+    # settles it, so one "pump" among two is not asked about both.
+    loads["devices"] += [
+        circuit("spa", "CB-3 Spa Pump", "sensor.ch7_power"),
+        circuit("kiln", "Kiln", "sensor.ch8_power"),
+    ]
+    r = dd.rediscover(
+        loads, dashboard("sensor.spa_pump_energy", "sensor.pool_pump_kwh")
+    )
+    assert [[m["id"] for m in d["may_be"]] for d in new(r)] == [["spa"], ["pump"]]
+    # Without the registry the sensor and the name are left to go by.
+    assert ["may_be" in d for d in new(dd.rediscover(loads, seen))] == [
+        True,
+        False,
+        False,
+        True,
+    ]

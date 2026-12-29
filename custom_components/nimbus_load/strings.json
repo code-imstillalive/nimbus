@@ -355,6 +355,14 @@
           "capacity_kwh_4": "Battery 4's usable capacity"
         }
       },
+      "device_setup_match_loads": {
+        "title": "Are these loads you already have?",
+        "description": "Home Assistant's Energy Dashboard lists the loads below, which may already be in your device setup. Each uses the sensor or has a name like a load you have, or its sensor belongs to the same Home Assistant device.\n\nTick each one once, where it belongs. Nothing is ticked for you, and one you leave out is asked about again next time. Saying it is one you have replaces none of your sensors.",
+        "data": {
+          "same": "One I already have",
+          "separate": "A load of its own, not in the setup yet"
+        }
+      },
       "device_setup_nothing": {
         "title": "Review what Nimbus finds",
         "description": "Nothing new: what Nimbus finds matches your device setup."
@@ -438,6 +446,7 @@
       "revision_conflict": "The device setup changed while you were reviewing. Open the review again.",
       "nothing_to_confirm": "Nothing to save.",
       "match_both": "One is ticked in both lists. Tick it in one of them only.",
+      "match_once": "One is ticked more than once. Tick each load in one place only.",
       "match_which": "Choose which of your devices the ticked ones are part of.",
       "match_capacity": "A battery of its own needs its usable capacity.",
       "confirm_refused": "The changes could not be saved.",

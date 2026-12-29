@@ -257,6 +257,44 @@ def test_review_with_nothing_new_says_so():
     ]
     assert confirm.await_count == 1  # every answer is saved together
 
+    # test_loads_that_may_be_there_are_asked_on_one_page
+    # nimbus-issues 58: a row for each pair, and each found load once more.
+    loads = {
+        "revision": 6,
+        "differences": [
+            unsure("clamp", "load", "oven", "dryer"),
+            unsure("pool pump", "load", "filter"),
+        ],
+        "linked": [],
+    }
+    # With no name of its own, a load is its sensor: shown once, not twice.
+    loads["differences"][0]["device"]["bindings"] = {
+        "energy": {"source": {"statistic_id": "clamp"}}
+    }
+    shown, confirm = asyncio.run(
+        walk(
+            loads,
+            {"same": ["0", "1"], "separate": []},
+            {"same": ["1"], "separate": ["0"]},
+            {"same": ["1"], "separate": ["1"]},
+        )
+    )
+    page, twice, both, done = shown
+    assert page["step_id"] == "device_setup_match_loads"
+    fields = _schema(page)
+    assert [o["label"] for o in fields["same"][1].config["options"]] == [
+        "clamp = your oven",
+        "clamp = your dryer",
+        "pool pump = your filter",
+    ]
+    assert fields["same"][0].default() == fields["separate"][0].default() == []
+    assert twice["errors"] == both["errors"] == {"base": "match_once"}
+    assert done["type"] == "create_entry"
+    assert confirm.call_args.args[3] == [
+        {"kind": "same_device", "device": "clamp", "stored_device": "dryer"},
+        {"kind": "new_device", "device": "pool pump"},
+    ]
+
     # test_an_answer_can_be_left_out_or_taken_back
     shown, confirm = asyncio.run(walk(found, {}, {}))
     assert shown[-1]["type"] == "create_entry" and confirm.await_count == 0
