@@ -14,6 +14,7 @@ seam back into `solver_writer`.
 from __future__ import annotations
 
 import json
+import math
 import statistics
 import urllib.error
 from collections.abc import Callable
@@ -58,7 +59,9 @@ def fetch_price_history(entity_id: str, days: int = 5) -> list[tuple[datetime, f
     """
     end = datetime.now(UTC)
     start = end - timedelta(days=days)
-    return solver_shared.fetch_entity_history_range(entity_id, start, end)
+    return price_intervals.history_in_dollars(
+        entity_id, solver_shared.fetch_entity_history_range(entity_id, start, end)
+    )
 
 
 def resample_generic_price_forecast(
@@ -130,6 +133,30 @@ def _price_scale_of_state(state: dict) -> float:
     return price_intervals.price_unit_scale((attrs or {}).get("unit_of_measurement"))
 
 
+def price_now_and_state(
+    entity_id: str, fallback: float = 0.0
+) -> tuple[float, dict | None]:
+    """`price_now()` plus the state it read (None when the read failed), so a
+    caller that also needs the attributes makes no second read."""
+    try:
+        state = solver_shared.ha_get(entity_id)
+    except Exception as err:  # noqa: BLE001 -- solver_shared.safe_num() decides, as it always has
+        solver_shared._LOGGER.debug(
+            "price_now(%s): read failed (%s); via solver_shared.safe_num()",
+            entity_id,
+            err,
+        )
+        return solver_shared.safe_num(entity_id, fallback=fallback), None
+    scale = _price_scale_of_state(state)
+    try:
+        return solver_shared.finite_float(state["state"]) * scale, state
+    except (KeyError, TypeError, ValueError):
+        return (
+            solver_shared.safe_num(entity_id, fallback=fallback / scale) * scale,
+            state,
+        )
+
+
 def price_now(entity_id: str, fallback: float = 0.0, *, quiet: bool = False) -> float:
     """A price sensor's current state in $/kWh, scaled by its own unit (nimbus
     #1537 -- a c/kWh sensor used to be read 100x too high). One read of the
@@ -153,6 +180,109 @@ def price_now(entity_id: str, fallback: float = 0.0, *, quiet: bool = False) -> 
             solver_shared.safe_num(entity_id, fallback=fallback / scale, quiet=quiet)
             * scale
         )
+
+
+def needed_price(entity_id: str, what: str) -> float:
+    """`price_now()` for a price the plan can't do without: never a stand-in
+    zero, which would be free power (see solver_shared.needed_num)."""
+    return solver_shared.needed_num(
+        entity_id, what, lambda: price_now(entity_id, math.nan, quiet=True)
+    )
+
+
+#: Row qualities that mean the retailer is still showing its forecast for
+#: the interval (LocalVolts v2: "Fcst"; its firm rows are "Exp" and "Act").
+_PROVISIONAL_QUALITIES = frozenset({"fcst", "forecast", "estimate"})
+
+
+def price_state_intervals_old(state: dict | None, block_start: datetime) -> int:
+    """How many whole intervals before `block_start` the price state's own
+    interval ended (0 when current or unknown): Amber's `end_time`, or a
+    LocalVolts first row's `intervalEnd`. purcell-lab nimbus#43: a state more
+    than one interval old is a stuck feed."""
+    attrs = (state or {}).get("attributes") if isinstance(state, dict) else None
+    if not isinstance(attrs, dict):
+        return 0
+    end_text = attrs.get("end_time")
+    minutes = 5.0
+    if end_text is None:
+        rows = attrs.get("detailedForecast")
+        row = rows[0] if isinstance(rows, list) and rows else None
+        if not isinstance(row, dict):
+            return 0
+        end_text = row.get("intervalEnd")
+        try:
+            minutes = float(row.get("intervalDuration") or 5)
+        except (TypeError, ValueError):
+            minutes = 5.0
+    try:
+        end = datetime.fromisoformat(str(end_text))
+        behind = (block_start - end).total_seconds()
+    except (TypeError, ValueError):
+        return 0
+    if behind <= 0 or minutes <= 0:
+        return 0
+    return int(behind // (minutes * 60)) + 1
+
+
+def _estimate_firmness(attrs: dict | None, now: datetime) -> bool | None:
+    """Purcell-lab nimbus-issues#37 (Mark's recorder, 21 Dec 2026): Amber
+    Express marks a provisional price with a boolean `estimate` on the state,
+    beside its interval's `start_time` / `end_time`. At hh:mm:59 it moves to
+    the next interval with `estimate: true`, still carrying the previous
+    interval's firm price; the firm price arrives 15-26 s in with
+    `estimate: false`. None when the state has no boolean `estimate` or its
+    times can't be read, so the LocalVolts row logic decides."""
+    if not isinstance(attrs, dict) or not isinstance(attrs.get("estimate"), bool):
+        return None
+    try:
+        end = datetime.fromisoformat(str(attrs["end_time"]))
+        if end <= now:
+            return False  # the interval is over: a stale state
+        if attrs["estimate"]:
+            return False
+        start = datetime.fromisoformat(str(attrs["start_time"]))
+        if start <= now:
+            return True
+    except (KeyError, TypeError, ValueError):
+        return None
+    return None
+
+
+def current_price_firmness(state: dict | None, now: datetime) -> bool | None:
+    """Household, 20 Dec 2026: whether a price sensor's current state is the
+    retailer's firm price for the interval containing `now` (True), still its
+    forecast (False: a row of forecast quality, or a row for an interval
+    already over), or unknown (None: the sensor publishes no per-interval
+    quality). Reads the sensor's own `detailedForecast` rows (LocalVolts v2
+    shape: `intervalEnd`, `intervalDuration` in minutes, `quality`), or, first,
+    Amber Express's state attributes (`_estimate_firmness()`)."""
+    attrs = (state or {}).get("attributes") if isinstance(state, dict) else None
+    amber = _estimate_firmness(attrs, now)
+    if amber is not None:
+        return amber
+    rows = (attrs or {}).get("detailedForecast")
+    if not isinstance(rows, list) or not rows:
+        return None
+    for row in rows[:3]:
+        if not isinstance(row, dict) or "quality" not in row:
+            return None
+        try:
+            end = datetime.fromisoformat(str(row["intervalEnd"]))
+            minutes = float(row.get("intervalDuration") or 5)
+        except (KeyError, TypeError, ValueError):
+            return None
+        if end <= now:
+            # The first row is an interval already over: the state is the
+            # previous interval's price until the next poll.
+            return False
+        if end - timedelta(minutes=minutes) <= now:
+            return (
+                str(row.get("quality") or "").strip().lower()
+                not in _PROVISIONAL_QUALITIES
+            )
+        return None
+    return None
 
 
 def _openadr_forecast_rows(entity_id: str) -> list | None:
@@ -493,7 +623,7 @@ def extend_generic_price_tails(
     regional spot forecast sensor, the regional current-price sensor and
     that side's own recorded history all exist -- an install without them
     keeps today's flat hold. A markup bucket with no history uses the mean
-    markup. History is scaled by the sensor's own unit (#1537 item 1)."""
+    markup. fetch_price_history() reads in the sensor's own unit (#1537 item 1)."""
     regional = cfg.get("solver_regional_spot_forecast_sensor")
     current = cfg.get("solver_regional_spot_current_price_sensor")
     if not regional or not current:
@@ -510,9 +640,9 @@ def extend_generic_price_tails(
         if not has_fc or last is None or last >= len(values) - 1:
             out.append(values)
             continue
-        scale = price_unit_scale_of_history(cfg[key])
-        history = [(t, v * scale) for t, v in fetch_price_history(cfg[key])]
-        offset = compute_5min_offset(history, regional_spot_sensor=current)
+        offset = compute_5min_offset(
+            fetch_price_history(cfg[key]), regional_spot_sensor=current
+        )
         if not offset:
             out.append(values)
             continue
@@ -534,18 +664,6 @@ def extend_generic_price_tails(
             extended[i] = float(wholesale + offset.get(bucket, mean))
         out.append(extended)
     return out[0], out[1]
-
-
-def price_unit_scale_of_history(entity_id: str) -> float:
-    """The unit factor for `entity_id`'s recorded history (nimbus #1537):
-    the sensor's current unit, as HA records the state in it."""
-    try:
-        return _price_scale_of_state(solver_shared.ha_get(entity_id))
-    except Exception as err:  # noqa: BLE001 -- unknown unit reads as before, x1
-        solver_shared._LOGGER.debug(
-            "price history unit %s: read failed (%s); x1", entity_id, err
-        )
-        return 1.0
 
 
 def compute_5min_offset(

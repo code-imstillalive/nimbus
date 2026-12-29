@@ -92,12 +92,39 @@ _CARDS: tuple[_CardAsset, ...] = (
     _CardAsset("nimbus-flow-card.js", "nimbus-flow-card"),
     # Nimbus's own solar forecast (sensor.nimbus_solar_forecast) on one phone-friendly card.
     _CardAsset("nimbus-solar-card.js", "nimbus-solar-card"),
+    # Household, 10 Dec 2026: Nimbus's own chart card, drawn with ECharts, in
+    # place of apexcharts-card (HACS) on the Forecaster and Solver tabs.
+    _CardAsset("nimbus-chart-card.js", "nimbus-chart-card"),
+    # Household, 27 Dec 2026: Nimbus in two modes, Standard and Lightstream.
+    # This card opens the Lightstream page (frontend/lightstream/) in a frame.
+    _CardAsset("nimbus-lightstream-card.js", "nimbus-lightstream-card"),
+    # Household, 27 Dec 2026: last night's plan against what happened, and
+    # what the learned prices are worth here, with their switch.
+    _CardAsset("nimbus-scorecard-card.js", "nimbus-scorecard-card"),
 )
+
+# Served beside the cards but not loaded at startup: the chart card loads
+# ECharts (Apache-2.0, ~1.1 MB) itself, the first time a chart is shown.
+_LIBRARIES: tuple[str, ...] = ("echarts.min.js",)
+
+# The Lightstream page with its own fonts and 3D library, so it needs nothing
+# from the internet. Served whole; only its card is loaded at startup.
+_LIGHTSTREAM = "lightstream"
 
 
 def _file_digest(path: Path) -> str:
     """The first 8 hex digits of the file's SHA-256, for the cache-buster."""
     return hashlib.sha256(path.read_bytes()).hexdigest()[:8]
+
+
+def _card_digest(filename: str) -> str:
+    """A card's digest. The Lightstream card's covers its page and every card
+    the page asks for data, since its version is theirs as well."""
+    if filename != "nimbus-lightstream-card.js":
+        return _file_digest(_FRONTEND_DIR / filename)
+    page = [p for p in (_FRONTEND_DIR / _LIGHTSTREAM).rglob("*") if p.is_file()]
+    digests = [_file_digest(p) for p in sorted([*page, *_FRONTEND_DIR.glob("*.js")])]
+    return hashlib.sha256("".join(digests).encode()).hexdigest()[:8]
 
 
 async def async_register_frontend(hass: HomeAssistant, version: str) -> None:
@@ -121,6 +148,34 @@ async def async_register_frontend(hass: HomeAssistant, version: str) -> None:
     # suite at collection time.
     from homeassistant.components.frontend import add_extra_js_url
     from homeassistant.components.http import StaticPathConfig
+
+    for lib in _LIBRARIES:
+        lib_flag = f"{DOMAIN}_frontend_registered_{lib}"
+        lib_path = _FRONTEND_DIR / lib
+        if hass.data.get(lib_flag) or not lib_path.is_file():
+            continue
+        await hass.http.async_register_static_paths(
+            [
+                StaticPathConfig(
+                    url_path=f"/{DOMAIN}/{lib}", path=str(lib_path), cache_headers=True
+                )
+            ]
+        )
+        hass.data[lib_flag] = True
+
+    page_flag = f"{DOMAIN}_frontend_registered_{_LIGHTSTREAM}"
+    page_dir = _FRONTEND_DIR / _LIGHTSTREAM
+    if not hass.data.get(page_flag) and page_dir.is_dir():
+        await hass.http.async_register_static_paths(
+            [
+                StaticPathConfig(
+                    url_path=f"/{DOMAIN}/{_LIGHTSTREAM}",
+                    path=str(page_dir),
+                    cache_headers=False,
+                )
+            ]
+        )
+        hass.data[page_flag] = True
 
     for card in _CARDS:
         url_path = f"/{DOMAIN}/{card.filename}"
@@ -160,9 +215,7 @@ async def async_register_frontend(hass: HomeAssistant, version: str) -> None:
         # Household, 6 Nov 2026: a test build carries the release's version,
         # so a browser kept the old card; the file's own digest changes the
         # URL whenever the file does.
-        digest = await hass.async_add_executor_job(
-            _file_digest, _FRONTEND_DIR / card.filename
-        )
+        digest = await hass.async_add_executor_job(_card_digest, card.filename)
         versioned_url = f"{url_path}?v={version}-{digest}"
         add_extra_js_url(hass, versioned_url)
         _LOGGER.info(

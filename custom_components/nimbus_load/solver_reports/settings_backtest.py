@@ -24,6 +24,11 @@ from datetime import datetime, timedelta
 import numpy as np
 
 try:
+    from .. import price_intervals, report_helper
+except ImportError:  # pragma: no cover - standalone/cron path
+    import price_intervals  # type: ignore[no-redef]
+    import report_helper  # type: ignore[no-redef]
+try:
     from ..solver import backtest, elements
 except ImportError:  # pragma: no cover - standalone/cron path
     from solver import backtest, elements  # type: ignore[no-redef]
@@ -96,11 +101,17 @@ def _real_day(cfg: dict, day_start: datetime) -> dict | None:
     load_hist = sw.fetch_entity_history_range(load_sensor, day_start, day_end)
     if not solar_hist or not load_hist:
         return None
-    imp_hist = sw.fetch_entity_history_range(
-        cfg["solver_import_price_sensor"], day_start, day_end
+    imp_hist = price_intervals.history_in_dollars(
+        cfg["solver_import_price_sensor"],
+        sw.fetch_entity_history_range(
+            cfg["solver_import_price_sensor"], day_start, day_end
+        ),
     )
-    exp_hist = sw.fetch_entity_history_range(
-        cfg["solver_export_price_sensor"], day_start, day_end
+    exp_hist = price_intervals.history_in_dollars(
+        cfg["solver_export_price_sensor"],
+        sw.fetch_entity_history_range(
+            cfg["solver_export_price_sensor"], day_start, day_end
+        ),
     )
     s_scale, l_scale = (
         sw._kw_scale_factor(solar_sensor),
@@ -183,7 +194,8 @@ def compute_settings_change_backtest(
         if inputs
         else round(24.0 / sw.TIER2_PERIOD_HOURS)
     )
-    out = backtest.compare_settings_over_days(
+    out = report_helper.run(
+        backtest.compare_settings_over_days,
         days=inputs,
         live_battery=_battery(cfg, n),
         candidate_battery=_battery(proposed, n),

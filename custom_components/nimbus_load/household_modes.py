@@ -150,6 +150,7 @@ household, not for this table.
 from __future__ import annotations
 
 MULTIPLY = "multiply"
+ACTIVATIONS_KEY = "controllable_load_max_activations_per_day"
 DELTA = "delta"
 
 # The two thermal BOUND keys, named rather than repeated: `_repair_
@@ -296,6 +297,10 @@ def _apply(
         # is not, and a DELTA on a small baseline is how you get there by
         # accident.)
         new = max(0.0, new)
+        # A cap of one start a day less one is no start at all: the load never
+        # ran again until the mode was changed back. Fewer, not none.
+        if key == ACTIVATIONS_KEY and base >= 1.0:
+            new = max(1.0, new)
         if new != base:
             out[key] = new
             applied[key] = new

@@ -136,6 +136,41 @@ blueprint:
               max: 10
               unit_of_measurement: min
               mode: box
+        stale_block_keep:
+          name: Keep a P2P block going on a stale plan
+          description: >-
+            If the plan stops updating (stale, failed or missing) inside one of
+            the Solver's P2P blocks, keep discharging at the block's rate
+            instead of the fallback, so the committed export is still
+            delivered, until the plan is back, the block ends or the battery
+            reaches the Solver's reserve. Outside a block, or at the reserve,
+            the fallback runs as usual. Off by default.
+          default: false
+          selector:
+            boolean: {}
+        house_load_sensor:
+          name: House load (for a stale P2P block)
+          description: >-
+            Optional, used only by "Keep a P2P block going on a stale plan" in
+            Battery power mode: your house load sensor, kW, added to the
+            block's rate so the meter still exports the block rate. Not needed
+            in Grid export mode.
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+        soc_sensor:
+          name: Battery level (for a stale P2P block)
+          description: >-
+            Optional, used only by "Keep a P2P block going on a stale plan":
+            your battery level sensor, %. Empty uses the one the plan names
+            (its source_sensor), which may be missing if Nimbus itself is down.
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: sensor
         max_power_kw:
           name: Maximum battery power
           description: >-
@@ -189,7 +224,10 @@ blueprint:
             and the plan exports 0.5 kW or less, for a sell-power inverter that
             imports a little when asked for 0 (a tester's imported about
             0.22 kW at 0; 0.25 kW gave a small export instead). Above 0.5 kW
-            the export bias applies instead. 0 (the default) changes nothing.
+            the export bias applies instead. With an offset set, a battery
+            covering the house (a plan the Solver calls Self-Consume) is sent
+            Discharge at the offset instead of Self-Consume, for an inverter
+            whose own self-consumption imports. 0 (the default) changes nothing.
             Never above your maximum battery power. Charging is not changed.
           default: 0
           selector:
@@ -395,6 +433,13 @@ triggers:
   - trigger: homeassistant
     event: start
     id: start
+  # Household, 20 Dec 2026: a Control Panel button acts at once, not at the
+  # next minute. An event trigger, so an empty (unset) select is valid.
+  - trigger: event
+    event_type: state_changed
+    event_data:
+      entity_id: !input mode_select
+    id: manual
   - trigger: state
     entity_id: !input arm_switch
     to: "on"
@@ -423,6 +468,12 @@ variables:
   absorb_on: !input use_absorb
   resend_min: !input resend_minutes
   hold_has_actions: !input hold_actions
+  stale_keep_on: !input stale_block_keep
+  house_entity: !input house_load_sensor
+  soc_input: !input soc_sensor
+  # First, because Home Assistant works these out in order and what follows
+  # needs them: until 26 Dec 2026 `stale_keep` came before `plan_ok`, read it as
+  # false, and held the block rate through every block, whatever the plan said.
   plan_raw: "{{ states(plan_entity) }}"
   # A tester, 21 Nov 2026: a Nimbus reload (any settings save) leaves the plan
   # unavailable for a few seconds. True while it has only just gone missing:
@@ -441,6 +492,35 @@ variables:
     {{ s is not none and is_number(plan_raw)
        and state_attr(plan_entity, 'status') == 'optimal'
        and age_s <= (stale_min | float(10)) * 60 }}
+  # Household, 9 Dec 2026 (golden rule 13): the P2P block running now, by the
+  # Solver's own block settings: its rate in kW, or 0 outside every block.
+  stale_block_kw: >-
+    {% set ns = namespace(rate=0) %}
+    {% set nowm = now().hour * 60 + now().minute %}
+    {% for i in [1, 2, 3] %}
+      {% set rate = states('number.nimbus_solver_p2p_block_' ~ i ~ '_rate_kw') | float(0) %}
+      {% set s = states('time.nimbus_solver_p2p_block_' ~ i ~ '_start_hour') %}
+      {% set e = states('time.nimbus_solver_p2p_block_' ~ i ~ '_end_hour') %}
+      {% if rate > 0 and s.count(':') >= 1 and e.count(':') >= 1 %}
+        {% set sm = (s.split(':')[0] | int(0)) * 60 + (s.split(':')[1] | int(0)) %}
+        {% set em = (e.split(':')[0] | int(0)) * 60 + (e.split(':')[1] | int(0)) %}
+        {# over midnight up to 12 hours, as the Solver counts it #}
+        {% if (sm < em and nowm >= sm and nowm < em)
+              or (sm > em and (em == 0 or em + 1440 - sm <= 720)
+                  and (nowm >= sm or nowm < em)) %}
+          {% set ns.rate = rate %}
+        {% endif %}
+      {% endif %}
+    {% endfor %}
+    {{ ns.rate }}
+  stale_above_reserve: >-
+    {% set src = soc_input if soc_input else (state_attr(plan_entity, 'source_sensor') or '') %}
+    {% set soc = states(src) if src else 'unknown' %}
+    {{ is_number(soc) and soc | float(0)
+       > states('number.nimbus_solver_battery_reserve_percent') | float(100) }}
+  stale_keep: >-
+    {{ stale_keep_on and not plan_ok and stale_block_kw | float(0) > 0
+       and stale_above_reserve }}
   # nimbus #2573: the HOME battery's own planned power when the plan carries
   # it (a site with a car or second battery as a participant); the state is
   # the whole fleet. Plans from before #2573 have no home_battery_kw.
@@ -462,6 +542,15 @@ variables:
         {% set a = f[0] %}{% set b = f[ns.i] %}
         {% if a.import_price == b.import_price and a.export_price == b.export_price
               and a.p2p_rate == b.p2p_rate %}{% set ns.i = 0 %}{% endif %}
+      {% endif %}
+      {# 20 Dec 2026: a new plan normally lands within seconds of a price
+         change (median 1 s, 90 % within 16 s), and the old plan's row for
+         the new minute disagreed with it at about 5 % of price changes,
+         sending a command for a few seconds. Use that row only when no new
+         plan has come 20 s into it. #}
+      {% if ns.i > 0 %}
+        {% set t = as_datetime(f[ns.i].time) %}
+        {% if (now() - t).total_seconds() < 20 %}{% set ns.i = 0 %}{% endif %}
       {% endif %}
     {% endif %}
     {{ ns.i }}
@@ -555,9 +644,19 @@ variables:
     {{ (f[i].get('dispatch_mode') or '')
        if f is iterable and f is not string and f | length > i
           and f[i] is mapping else '' }}
+  # A tester, 20 Dec 2026: since the plan calls a battery covering the house
+  # Self-Consume (6 Dec), a sell-power inverter whose own self-consumption
+  # imports was left in it overnight, and the Zero-export offset set for that
+  # (25 Nov) no longer applied. With Grid export mode and an offset set, the
+  # battery covering the house stays in Discharge at the offset, as before;
+  # not while the plan sells spare solar.
+  cover_with_sell: >-
+    {{ setpoint_basis == 'export' and zero_offset | float(0) > 0
+       and plan_kw > dead_kw | float(0.05) and not solar_export }}
   want: >-
     {%- if manual == 'HOLD' and hold_has_actions | length == 0 -%}SC
     {%- elif manual -%}{{ manual }}
+    {%- elif stale_keep -%}DIS
     {%- elif not plan_ok -%}FALLBACK
     {%- elif absorb -%}SC
     {%- elif plan_mode in ['export', 'import'] -%}
@@ -565,7 +664,8 @@ variables:
           else ('CHG' if plan_kw < -(dead_kw | float(0.05)) else 'SC') -}}
     {%- elif plan_mode == 'hold' -%}
       {{- 'HOLD' if hold_entity != '' and hold_has_actions | length > 0 else 'SC' -}}
-    {%- elif plan_mode == 'self_consume' -%}SC
+    {%- elif plan_mode == 'self_consume' -%}
+      {{- 'DIS' if cover_with_sell else 'SC' -}}
     {%- elif plan_kw > dead_kw | float(0.05) and solar_export -%}SC
     {%- elif plan_kw > dead_kw | float(0.05) -%}DIS
     {%- elif plan_kw < -(dead_kw | float(0.05)) and solar_charge -%}SC
@@ -589,8 +689,23 @@ variables:
   # The value the power action sends (household, 23 Nov 2026: a setting a
   # user picks, not a template to edit). Battery power unless "Grid export"
   # is chosen and the battery is discharging.
+  # A mode held for its minimum time does not carry out a plan that has turned
+  # the other way: 0 kW until it may switch, never a charge at the power the
+  # plan wants to discharge.
+  held_against_plan: >-
+    {{ manual == '' and not may_switch
+       and ((target_mode == 'CHG' and plan_kw > 0)
+            or (target_mode == 'DIS' and plan_kw < 0)) }}
   power_kw: >-
-    {% if target_mode == 'DIS' %}
+    {% if held_against_plan %}0
+    {% elif target_mode == 'DIS' and manual == '' and stale_keep %}
+      {% set own = export_bias | float(0) %}
+      {% set tab = states('number.nimbus_solver_p2p_export_bias_kw') | float(0) %}
+      {% set bias = own if own > 0 else tab %}
+      {% set house = 0 if setpoint_basis == 'export' or not house_entity
+         else [states(house_entity) | float(0), 0] | max %}
+      {{ ([stale_block_kw | float(0) + house + bias, max_kw | float(0)] | min) | round(2) }}
+    {% elif target_mode == 'DIS' %}
       {% set p = export_kw if setpoint_basis == 'export' else battery_power_kw %}
       {% set own = export_bias | float(0) %}
       {% set tab = states('number.nimbus_solver_p2p_export_bias_kw') | float(0) %}
@@ -627,7 +742,7 @@ conditions:
   - condition: template
     value_template: >-
       {{ trigger.id != 'allowed'
-         or (plan_kw < 0
+         or ((plan_kw < 0 or manual == 'CHG')
              and trigger.from_state is not none and trigger.to_state is not none
              and is_number(trigger.from_state.state)
              and is_number(trigger.to_state.state)

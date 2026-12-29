@@ -303,16 +303,20 @@ def _a_top_up_is_cheaper_than_the_shortfall(site, ap) -> bool:
 def test_a_battery_below_its_floor_never_sinks_further(site, depth):
     """Soft SoC bounds (#328, #781): a battery starting below its minimum
     is never planned lower than it starts, and the penalty is zero exactly
-    when every period's SoC is within bounds."""
+    when every period's SoC is within bounds. The lower bound is where it
+    starts for the first day (`soc_floor_kwh`), then the minimum."""
     b = site["battery"]
     start = b["min_soc_kwh"] * depth
     plan = _solve(site, initial_soc_kwh=start)
     assert plan.status == "optimal"
     soc = plan.battery_soc_kwh
     assert soc.min() >= min(start, b["min_soc_kwh"]) - 1e-4
+    ends = np.cumsum(site["hours"])
+    floor = np.where(
+        ends <= 24.0 + 1e-9, min(start, b["min_soc_kwh"]), b["min_soc_kwh"]
+    )
     inside = bool(
-        (soc >= b["min_soc_kwh"] - 1e-6).all()
-        and (soc <= b["max_soc_kwh"] + 1e-6).all()
+        (soc >= floor - 1e-6).all() and (soc <= b["max_soc_kwh"] + 1e-6).all()
     )
     assert (plan.soc_penalty_cost <= 1e-6) == inside
 

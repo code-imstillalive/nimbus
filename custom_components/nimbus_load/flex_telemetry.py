@@ -279,6 +279,14 @@ def _round_or_none(value: float | None, digits: int) -> float | None:
     return None if value is None else round(value, digits)
 
 
+# Names the one field that fixes it (purcell-lab/nimbus-issues #56).
+_WHERE_LOCATION_COMES_FROM = (
+    "set Site postcode in Configure. With none set, Nimbus reads it from the "
+    "Companion App's geocoded location, which needs exactly one phone at or "
+    "near home that has it"
+)
+
+
 def location_problem(
     region: str | None, postcode_prefix: str | None
 ) -> RecordBuild | None:
@@ -291,11 +299,7 @@ def location_problem(
             reason_code="region_unresolved",
             reason=(
                 f"region {region!r} is not one of {sorted(VALID_REGIONS)} -- "
-                "Nimbus resolves it from the Companion App's own "
-                "geocoded-location sensor (see "
-                "sensor_discovery.resolve_geocoded_region_and_prefix for "
-                "the exact naming rule); exactly one usable such sensor "
-                "is needed"
+                f"{_WHERE_LOCATION_COMES_FROM}"
             ),
         )
     if not (postcode_prefix and _POSTCODE_PREFIX_RE.match(postcode_prefix)):
@@ -303,7 +307,7 @@ def location_problem(
             reason_code="postcode_unresolved",
             reason=(
                 f"postcode_prefix {postcode_prefix!r} is not three digits -- "
-                "same geocoded-location source as region above"
+                f"{_WHERE_LOCATION_COMES_FROM}"
             ),
         )
     return None

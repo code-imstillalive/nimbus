@@ -37,6 +37,7 @@ import asyncio
 import copy
 import functools
 import logging
+import re
 from datetime import timedelta
 from typing import Any
 
@@ -722,6 +723,13 @@ async def async_keep(
         )
         if kept.conflicts or kept.problems:
             return "keep_not_possible"
+        # The new revision must give back the value being kept; one the
+        # document can't hold would otherwise be written back as something
+        # else, after the household was told it was kept (13 Dec 2026).
+        if not device_import.keeps_value(
+            kept.document, snapshot(hass, entry), part, subentry_id, key
+        ):
+            return "keep_not_possible"
         result = await _async_commit_active(
             hass, entry, state["revision"], kept.document, f"drift_keep:{key}"
         )
@@ -919,6 +927,11 @@ async def _async_discovery(hass: Any, entry: Any):
             state["document"],
             proposal,
             present_registry_ids=frozenset(regs.values()),
+            equipment={
+                e.entity_id: e.device_id
+                for e in er.async_get(hass).entities.values()
+                if e.device_id
+            },
         )
         if state["document"] is not None
         else None
@@ -950,6 +963,7 @@ async def async_discover(hass: Any, entry: Any) -> dict[str, Any]:
                 "differences": rediscovery.differences,
                 "questions": rediscovery.questions,
                 "findings": rediscovery.findings,
+                "linked": rediscovery.linked,
             }
         )
     return out
@@ -1095,7 +1109,7 @@ async def async_confirm(
         )
         if refused:
             return {"ok": False, "code": "choice_refused", "refused": refused}
-        if not changed:
+        if not changed and document == state["document"]:
             return {"ok": False, "code": "nothing_to_confirm"}
         invalid, flags = await _async_validate(hass, document, changed)
         if invalid:
@@ -1298,6 +1312,77 @@ def _is_power_sensor(hass: Any, entity_id: str) -> bool:
     unit = state.attributes.get("unit_of_measurement")
     factor, _unit, _refused = device_bindings.unit_scale("power", unit, None)
     return factor is not None
+
+
+#: Integrations whose sensors are calculated from others': their config entry
+#: says nothing about where the owner's meters come from.
+_CALCULATED = frozenset(
+    {"integration", "utility_meter", "template", "derivative", "statistics"}
+    | {"min_max", "filter", "group", "powercalc", "threshold", "trend"}
+)
+#: Words of a whole-house power reading in an integration's own (English) keys,
+#: and those of every other reading beside it.
+_HOUSE_WORDS = re.compile(r"load|consum|house|home")
+_NOT_HOUSE = re.compile(
+    r"batter|grid|solar|pv|photo|export|feed|phase|_l[123]\b|charg|import|meter|"
+    r"heat|pump|backup|eps|appliance|limit|max|min|rated|forecast"
+)
+#: A part of a battery, not the battery: offered after the whole one.
+_A_PART = re.compile(r"modul|cell|pack|tower|slave|string|rack|bms|unit|_\d+(_|$)")
+
+
+def sensors_beside_meters(hass: Any, proposal: Any) -> dict[str, list[str]]:
+    """{"soc": [...], "load": [...]}: battery level and whole-house power sensors
+    of the integrations the Energy Dashboard's own meters come from, for
+    `device_discovery.ask_for_sensors`. Offered to the owner, never chosen."""
+    registry = er.async_get(hass)
+    meters = {
+        (binding.get("source") or {}).get("statistic_id")
+        or (binding.get("source") or {}).get("entity_id")
+        for device in proposal.document.get("devices") or ()
+        if device.get("kind") in ("grid", "solar", "battery")
+        for role, binding in (device.get("bindings") or {}).items()
+        if not str(role).endswith("price")
+    }
+    entries = {
+        e.config_entry_id
+        for e in (registry.async_get(m) for m in meters if m)
+        if e is not None and e.config_entry_id and e.platform not in _CALCULATED
+    }
+    out: dict[str, list[str]] = {"soc": [], "load": []}
+    for e in registry.entities.values():
+        if (
+            e.config_entry_id not in entries
+            or e.domain != "sensor"
+            or e.disabled_by is not None
+            or e.entity_category is not None
+        ):
+            continue
+        state = hass.states.get(e.entity_id)
+        try:
+            value = float(state.state)
+        except (AttributeError, TypeError, ValueError):
+            continue
+        attrs = state.attributes
+        if attrs.get("device_class") == "battery" and (
+            attrs.get("unit_of_measurement") == "%"
+        ):
+            out["soc"].append(e.entity_id)
+        elif _is_power_sensor(hass, e.entity_id) and value > 0:
+            # A reading that is negative while the house draws is another sign
+            # convention, not a load the forecast can learn.
+            # Its own name only: the integration's ("SolarNet") says nothing.
+            words = f"{e.translation_key or ''} {e.original_name or ''}".lower()
+            if _HOUSE_WORDS.search(words) and not _NOT_HOUSE.search(words):
+                out["load"].append(e.entity_id)
+
+    # Every one of them, none left out without a word, the whole battery's first
+    # (Mark Purcell, 27 Dec 2026: a level for each module could push it off).
+    def order(entity_id: str) -> tuple[bool, int, str]:
+        name = entity_id.split(".", 1)[1]
+        return bool(_A_PART.search(name)), len(name), entity_id
+
+    return {key: sorted(ids, key=order) for key, ids in out.items()}
 
 
 def pairing_candidates(

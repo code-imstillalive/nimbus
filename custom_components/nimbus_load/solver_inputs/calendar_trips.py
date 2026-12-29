@@ -226,7 +226,8 @@ def resolve_trip_deadline(
     looking complete.
 
     **Only the SOONEST trip is returned, and that is a real limitation rather
-    than a simplification.** `BatteryConfig` carries ONE
+    than a simplification** (a car set to take trip energy out of its battery,
+    #2914, plans every trip: see `resolve_trip_drive()`). `BatteryConfig` carries ONE
     `must_have_soc_by_period_index`/`must_have_soc_kwh` pair, so one deadline is
     all the element can express. Returning the first is the right choice of the
     available ones: it is the binding constraint in time, and a later trip in the
@@ -264,6 +265,67 @@ def resolve_trip_deadline(
     return deadline, trip_must_have_soc_kwh(
         min_soc_kwh, trip_kwh, max_soc_kwh=max_soc_kwh
     )
+
+
+def resolve_trip_drive(
+    events: list[TripEvent],
+    grid_times: list[datetime],
+    *,
+    kwh_per_100km: float,
+    horizon_end: datetime,
+    known_home: bool = False,
+) -> tuple[tuple[float, ...], frozenset[int]] | None:
+    """What the trips drive out of the battery in each period, kWh, and the
+    periods the car is away for them (#2914). None when no trip does either.
+
+    The driving is never priced and never on the house's meter; it only lowers
+    the level, spread evenly over the event. The car counts as away for the
+    whole of the period it leaves in, so its charge target is due at the end of
+    the one before. Only in the current period, which the car is still here
+    for, does it count as home, and that period's share is driven in the next.
+
+    A trip already under way has driven part of its distance, and the level
+    read now shows it: only the time left of it is driven. With `known_home`
+    (an availability sensor says the car is here) such a trip is over early or
+    has not begun, and is left out. A trip that runs past the horizon drives
+    only its share inside it.
+
+    An event without a distance is ignored, as it is for the charge target
+    (`resolve_trip_windows()`, which logs it)."""
+    n = len(grid_times)
+    if not n:
+        return None
+    ends = [*grid_times[1:], horizon_end]
+    driven = [0.0] * n
+    away: set[int] = set()
+    for event in events:
+        distance_km = parse_trip_distance_km(event.summary, event.description)
+        if distance_km is None or event.start >= horizon_end:
+            continue
+        under_way = event.start < grid_times[0]
+        if under_way and (known_home or event.end <= grid_times[0]):
+            continue
+        kwh = trip_energy_kwh(distance_km, kwh_per_100km)
+        if kwh <= 0.0:
+            continue
+        leaves = _period_index_at(grid_times, event.start)
+        first = leaves or 0
+        if first == 0 and event.start > grid_times[0]:
+            first = 1
+        if first >= n:
+            continue
+        away.update(t for t in range(first, n) if grid_times[t] < event.end)
+        length = (event.end - event.start).total_seconds()
+        if length <= 0.0:
+            driven[first] += kwh
+            continue
+        for t in range(0 if leaves is None else leaves, n):
+            inside = min(ends[t], event.end) - max(grid_times[t], event.start)
+            share = max(inside.total_seconds(), 0.0) / length
+            driven[max(t, first)] += kwh * share
+    if not away and not any(driven):
+        return None
+    return tuple(driven), frozenset(away)
 
 
 def _period_index_at(grid_times: list[datetime], when: datetime) -> int | None:

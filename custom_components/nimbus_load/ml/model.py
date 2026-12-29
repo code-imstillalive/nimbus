@@ -461,6 +461,16 @@ class TrainedModel:
     # hours, learned by learn_run_profile(). None / () for any other load.
     run_threshold_kw: float | None = None
     run_hours: tuple[float, ...] = ()
+    # Forgejo nimbus-issues #23 (6 Dec 2026): the model for the steps whose lag
+    # inputs are still real readings, when it differs from `model_type`.
+    # `model_type` is the recursive (4 h) winner, scored with the model fed
+    # on its own output; the first steps are not fed on their own output,
+    # and there the one-step winner is the better model. Seen on a solar
+    # power signal: k-NN won the 4 h score, GBRT won one step ahead, and on
+    # a clear morning ramp k-NN's first steps read about 0.3 kW against
+    # 3-4 kW measured. None when the two winners agree, or `model_type` is
+    # naive: nothing changes then.
+    near_model_type: str | None = None
 
     def __setstate__(self, state: dict) -> None:
         """A plain @dataclass's default pickling restores an old
@@ -496,6 +506,7 @@ class TrainedModel:
                 "power_feature_sign": "native",
                 "run_threshold_kw": None,
                 "run_hours": (),
+                "near_model_type": None,
             }
         )
         self.__dict__.update(state)
@@ -782,6 +793,18 @@ def _recursive_multistep_mae(
     return float(np.mean(errors))
 
 
+def near_model_type_for(model_type: str, one_step_mae: dict[str, float]) -> str | None:
+    """The one-step winner of k-NN and GBRT, when it differs from the
+    recursive winner `model_type` (#23). None when they agree, when
+    `model_type` is naive, or when the one-step scores are missing."""
+    if model_type not in ("knn", "gbrt"):
+        return None
+    if "knn" not in one_step_mae or "gbrt" not in one_step_mae:
+        return None
+    best = "gbrt" if one_step_mae["gbrt"] < one_step_mae["knn"] else "knn"
+    return best if best != model_type else None
+
+
 def train_model(
     *,
     load_events: list[tuple[datetime, float]],
@@ -1023,6 +1046,11 @@ def train_model(
     # lines up with grid index i (it doesn't, once any rows are skipped).
     grid_indices: list[int] = []
     lag_long_vals: list[float] = []
+    # Forgejo nimbus-issues #33 (Mark Purcell): True where a CONFIGURED
+    # temperature or humidity input had no reading (an outage), so the row
+    # was built with the 22 C / 50 % stand-in. Dropped below when enough real
+    # rows remain.
+    weather_missing: list[bool] = []
     # Start at LAG_LONG_STEPS so every row has real lag history behind it
     # from this same grid -- no separate fetch needed at training time,
     # unlike at forecast time where the lag has to come from somewhere.
@@ -1068,6 +1096,10 @@ def train_model(
         _sv_raw = solar_vals[i]
         tv = _tv_raw if _tv_raw is not None else 22.0
         hv = _hv_raw if _hv_raw is not None else 50.0
+        weather_missing.append(
+            (bool(temp_events) and _tv_raw is None)
+            or (bool(humidity_events) and _hv_raw is None)
+        )
         cv = _cv_raw if _cv_raw is not None else 0.0
         bv = _bv_raw if _bv_raw is not None else 0.0
         gv = _gv_raw if _gv_raw is not None else 0.0
@@ -1090,6 +1122,34 @@ def train_model(
         y_vals.append(lv)
         grid_indices.append(i)
         lag_long_vals.append(lag_long_v)
+
+    # Forgejo nimbus-issues #33: an hour whose configured temperature or
+    # humidity input was down is not real weather. Training on the 22 C / 50 %
+    # stand-in teaches the model that a 50-hour provider outage was 50 hours
+    # of mild weather. Leave those rows out, unless that would leave too few
+    # to train on (a new sensor with little history keeps the old behaviour).
+    n_missing = sum(weather_missing)
+    if n_missing and len(x_rows) - n_missing >= min_training_points:
+        keep = [k for k, m in enumerate(weather_missing) if not m]
+        x_rows = [x_rows[k] for k in keep]
+        y_vals = [y_vals[k] for k in keep]
+        grid_indices = [grid_indices[k] for k in keep]
+        lag_long_vals = [lag_long_vals[k] for k in keep]
+        _LOGGER.info(
+            "%sLeft %d training points out: their temperature or humidity "
+            "input had no reading.",
+            _pre,
+            n_missing,
+        )
+    elif n_missing:
+        _LOGGER.info(
+            "%s%d training points have no temperature or humidity reading; "
+            "kept with stand-in values, since leaving them out would leave "
+            "fewer than %d.",
+            _pre,
+            n_missing,
+            min_training_points,
+        )
 
     if len(x_rows) < min_training_points:
         _LOGGER.warning(
@@ -1513,10 +1573,9 @@ def train_model(
         # directly (same pattern already used for grid_idx_val above)
         # and casting each element explicitly avoids that ambiguity.
         for idx_raw, y_true_raw in zip(grid_idx_tr, y_tr, strict=True):
-            idx = int(idx_raw)
             y_true = float(y_true_raw)
-            week_ago_idx = idx - week_steps
-            week_val = load_vals[week_ago_idx] if week_ago_idx >= 0 else None
+            week_ago = int(idx_raw) - week_steps
+            week_val = load_vals[week_ago] if week_ago >= 0 else None
             if week_val is not None:
                 mase_diffs.append(abs(y_true - week_val))
         # Recorded regardless of whether the threshold below is met --
@@ -1593,8 +1652,9 @@ def train_model(
     x_std_final[x_std_final < 1e-9] = 1.0
     x_all_std = (x_all - x_mean_final) / x_std_final
 
+    near_model_type = near_model_type_for(model_type, validation_mae)
     gbrt_final: GBRT | None = None
-    if model_type == "gbrt":
+    if "gbrt" in (model_type, near_model_type):
         gbrt_final = GBRT(
             n_estimators=GBRT_N_ESTIMATORS,
             max_depth=GBRT_MAX_DEPTH,
@@ -1639,6 +1699,7 @@ def train_model(
         gbrt_lower=gbrt_lower_final,
         gbrt_upper=gbrt_upper_final,
         run_threshold_kw=run_threshold_kw,
+        near_model_type=near_model_type,
         run_hours=run_hours,
         seasonal_lookup=seasonal_lookup,
     )
@@ -1820,19 +1881,28 @@ def expected_run_hours(run_hours: tuple[float, ...], age_hours: float) -> float:
 
 
 def run_started_at(
-    readings: list[tuple[datetime, float]], threshold_kw: float
+    readings: list[tuple[datetime, float]],
+    threshold_kw: float,
+    now: datetime | None = None,
 ) -> datetime | None:
     """When the run going on now started, from raw readings: the first
     reading of the trailing stretch at or above `threshold_kw` (a dip shorter
-    than RUN_OFF_GRACE_MINUTES doesn't break it). None when not running."""
+    than RUN_OFF_GRACE_MINUTES doesn't break it). None when not running.
+
+    Home Assistant keeps only changes, so a steady load has no reading since it
+    started or stopped: how long it has been off runs from the reading that
+    said so until `now` (the last reading when not given)."""
     ordered = sorted(readings, key=lambda p: _dst_safe_key(p[0]))
     above = [p for p in ordered if p[1] >= threshold_kw]
     if not above:
         return None
     grace = timedelta(minutes=RUN_OFF_GRACE_MINUTES)
-    off_for = _dst_safe_key(ordered[-1][0]) - _dst_safe_key(above[-1][0])
-    if ordered[-1][1] < threshold_kw and off_for >= grace:
-        return None
+    last_on = _dst_safe_key(above[-1][0])
+    off_since = next((t for t, _v in ordered if _dst_safe_key(t) > last_on), None)
+    if ordered[-1][1] < threshold_kw and off_since is not None:
+        until = _dst_safe_key(now if now is not None else ordered[-1][0])
+        if until - _dst_safe_key(off_since) >= grace:
+            return None
     start = above[-1][0]
     for t, v in reversed(ordered):
         if v >= threshold_kw:
@@ -1864,6 +1934,7 @@ def predict(
     learned_when_off: bool = False,
     run_started: datetime | None = None,
     burst_stopped: bool = False,
+    now: datetime | None = None,
 ) -> PredictionResult:
     """Predict load at each of `timestamps` (must be ascending, evenly
     spaced by `resample_minutes`), given matching `temps`/`humidities`/
@@ -2032,7 +2103,10 @@ def predict(
         ordered = sorted(recent_load_values, key=lambda p: _dst_safe_key(p[0]))
         above = [p for p in ordered if p[1] >= threshold]
         if above:
-            age = _dst_safe_key(ordered[-1][0]) - _dst_safe_key(run_started)
+            # To now, not to the last reading: a steady load's last one is the
+            # moment it started, and it always looked as if it just had.
+            until = _dst_safe_key(now if now is not None else ordered[-1][0])
+            age = until - _dst_safe_key(run_started)
             total = expected_run_hours(
                 trained.run_hours, max(0.0, age.total_seconds() / 3600.0)
             )
@@ -2257,6 +2331,14 @@ def predict(
         )
         x_row_std = (x_row - trained.x_mean) / trained.x_std
 
+        # #23: while this step's lags are still real readings (not this
+        # forecast's own output), the one-step winner predicts it.
+        step_model = trained.model_type
+        if trained.near_model_type is not None and (
+            real_data_cutoff_utc is not None
+            and _dst_safe_key(lag_long_t) <= real_data_cutoff_utc
+        ):
+            step_model = trained.near_model_type
         if is_naive_model:
             # The deployed model IS the seasonal baseline -- use it
             # directly rather than running the (unused) ML path at all.
@@ -2265,7 +2347,7 @@ def predict(
             # philosophy as the validation-time naive baseline above.
             seasonal_v = seasonal_at(ts)
             pred = seasonal_v if seasonal_v is not None else lag_long_v
-        elif trained.model_type == "gbrt" and (_gbrt := trained.gbrt) is not None:
+        elif step_model == "gbrt" and (_gbrt := trained.gbrt) is not None:
             # mypy issue #384: narrowing `trained.gbrt is not None` doesn't
             # carry through to a later `trained.gbrt.predict(...)` access --
             # the walrus binds a local mypy CAN narrow.

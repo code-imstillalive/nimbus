@@ -1415,6 +1415,9 @@ class Rediscovery:
     differences: list[dict[str, Any]] = field(default_factory=list)
     questions: list[dict[str, Any]] = field(default_factory=list)
     findings: list[dict[str, Any]] = field(default_factory=list)
+    # Discovered devices the household already said are part of a stored one
+    # (`LINKED_SOURCES`), so the answer can be shown and taken back.
+    linked: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _same_source(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
@@ -1431,9 +1434,106 @@ def _same_source(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
 
 
 def _sources(device: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    # A summed binding (one setting, several strings) counts each of its parts.
     return [
-        (b or {}).get("source") or {} for b in (device.get("bindings") or {}).values()
+        s
+        for b in (device.get("bindings") or {}).values()
+        for s in ((b or {}).get("sources") or [(b or {}).get("source") or {}])
     ]
+
+
+#: A stored device's other known sources: what the household said is part of
+#: it, though it is not what the device is bound to (one string of a solar
+#: system, a second counter of the same battery). Read only to recognise it.
+LINKED_SOURCES = "linked_sources"
+
+#: A device of these kinds is often listed more than once in the Energy
+#: Dashboard under other sensors (per string, per inverter, per counter), so
+#: one that shares no source with a stored device of its kind may still be it.
+_MAY_BE_KINDS = ("solar", "battery")
+
+
+def _shares(sources: Sequence[Mapping[str, Any]], found: Mapping[str, Any]) -> bool:
+    return any(_same_source(s, f) for s in sources for f in _sources(found))
+
+
+def _linked(device: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    return list(device.get(LINKED_SOURCES) or [])
+
+
+#: Words that say what a sensor measures, not which load it measures.
+_MEASURE_WORDS = frozenset(
+    (
+        "sensor",
+        "power",
+        "energy",
+        "consumption",
+        "consumed",
+        "usage",
+        "used",
+        "total",
+        "active",
+        "import",
+        "kwh",
+        "wh",
+        "kw",
+        "w",
+        "watt",
+        "watts",
+        "current",
+        "daily",
+        "today",
+    )
+)
+
+
+def _sensor_ids(device: Mapping[str, Any]) -> set[str]:
+    ids = (s.get("entity_id") or s.get("statistic_id") for s in _sources(device))
+    return {str(i) for i in ids if i}
+
+
+def _stems(device: Mapping[str, Any]) -> set[str]:
+    """What a load is called, in its name and its sensors' ids, without the
+    words for what is measured: `sensor.pool_pump_power` and
+    `sensor.pool_pump_energy` are both "pool pump"."""
+    texts = [device.get("name")] + [i.split(".", 1)[-1] for i in _sensor_ids(device)]
+    out = set()
+    for text in texts:
+        words = re.split(r"[^a-z0-9]+", str(text or "").lower())
+        stem = " ".join(w for w in words if w and w not in _MEASURE_WORDS)
+        if re.search(r"[a-z]", stem):
+            out.add(stem)
+    return out
+
+
+def _loads_it_may_be(
+    found: Mapping[str, Any],
+    loads: Sequence[Mapping[str, Any]],
+    equipment: Mapping[str, str],
+) -> list[Mapping[str, Any]]:
+    """The stored loads a discovered one may be. A home has many loads, so its
+    kind alone is no reason to ask. The best evidence decides: the very same
+    sensor (bound as a statistic in one and as an entity in the other), else
+    the same name, else a name with all the other's words in it ("Oven", "CB-PW
+    Oven") or sensors of one Home Assistant device (`equipment`)."""
+    ids = _sensor_ids(found)
+    if same := [d for d in loads if ids & _sensor_ids(d)]:
+        return same
+    called = _stems(found)
+    if named := [d for d in loads if called & _stems(d)]:
+        return named
+
+    def owners(device: Mapping[str, Any]) -> set[str]:
+        return {equipment[i] for i in _sensor_ids(device) if i in equipment}
+
+    def alike(device: Mapping[str, Any]) -> bool:
+        pairs = [
+            (set(a.split()), set(b.split())) for a in called for b in _stems(device)
+        ]
+        return any(a <= b or b <= a for a, b in pairs)
+
+    mine = owners(found)
+    return [d for d in loads if alike(d) or mine & owners(d)]
 
 
 def _site_device(device: Mapping[str, Any]) -> str | None:
@@ -1449,12 +1549,14 @@ def rediscover(
     proposal: Proposal,
     *,
     present_registry_ids: frozenset[str] | None = None,
+    equipment: Mapping[str, str] | None = None,
 ) -> Rediscovery:
     """The differences between `stored` (a DC-001 document) and a fresh
     `proposal` (section comment above). `present_registry_ids` are the entity
     registry entries that exist now, so a stored source whose entry has gone
     can be told from one that was merely renamed; without it, replaced
-    equipment is never inferred."""
+    equipment is never inferred. `equipment` is entity id -> the Home
+    Assistant device it belongs to, for `_loads_it_may_be()`."""
     out = Rediscovery(
         questions=copy.deepcopy(proposal.questions),
         findings=copy.deepcopy(proposal.findings),
@@ -1464,20 +1566,21 @@ def rediscover(
     # proposal device id -> the stored device it is, so a question about it
     # names the device the household has, not discovery's own id.
     as_stored: dict[str, str] = {}
+    pairs: list[tuple[Mapping[str, Any], Mapping[str, Any]]] = []
 
     for found in proposal.document["devices"]:
         site = _site_device(found)
         if site is not None:
             matches = [d for d in stored_devices if _site_device(d) == site]
         else:
-            matches = [
+            same_kind = [
                 d
                 for d in stored_devices
-                if d.get("kind") == found["kind"]
-                and _site_device(d) is None
-                and any(
-                    _same_source(s, f) for s in _sources(d) for f in _sources(found)
-                )
+                if d.get("kind") == found["kind"] and _site_device(d) is None
+            ]
+            # What a device is bound to says more than what was linked to it.
+            matches = [d for d in same_kind if _shares(_sources(d), found)] or [
+                d for d in same_kind if _shares(_linked(d), found)
             ]
         if len(matches) > 1:
             out.questions.append(
@@ -1492,14 +1595,54 @@ def rediscover(
             continue
         if not matches:
             if site is None:
-                out.differences.append(
-                    {"kind": D_NEW_DEVICE, "device": copy.deepcopy(found)}
-                )
+                new = {"kind": D_NEW_DEVICE, "device": copy.deepcopy(found)}
+                if found["kind"] in _MAY_BE_KINDS and same_kind:
+                    # No shared source does not make it another device: the
+                    # household says which (`same_device`, or a new one).
+                    new["may_be"] = [
+                        {"id": d["id"], "name": d.get("name") or d["id"]}
+                        for d in same_kind
+                    ]
+                out.differences.append(new)
             continue
         (target,) = matches
         matched_stored.add(target["id"])
         as_stored[found["id"]] = target["id"]
-        _compare_bindings(target, found, present_registry_ids, out)
+        if _shares(_linked(target), found):
+            out.linked.append(
+                {"device": copy.deepcopy(found), "stored_device": target["id"]}
+            )
+        pairs.append((target, found))
+
+    # A load already found by its own sensor is not also another one.
+    unseen = [
+        d
+        for d in stored_devices
+        if d.get("kind") == "load"
+        and _site_device(d) is None
+        and d["id"] not in matched_stored
+    ]
+    for new in out.differences:
+        if new["kind"] == D_NEW_DEVICE and new["device"]["kind"] == "load":
+            maybe = _loads_it_may_be(new["device"], unseen, equipment or {})
+            if maybe:
+                new["may_be"] = [
+                    {"id": d["id"], "name": d.get("name") or d["id"]} for d in maybe
+                ]
+
+    for target, found in pairs:
+        # Several discovered devices that are one stored device are parts of
+        # it: a part's sensor is never offered as the whole's.
+        parts = sum(t["id"] == target["id"] for t, _f in pairs) > 1 or any(
+            (b or {}).get("sources") for b in (target.get("bindings") or {}).values()
+        )
+        _compare_bindings(
+            target,
+            found,
+            present_registry_ids,
+            out,
+            renames_only=parts and _site_device(target) is None,
+        )
 
     # Only an empty role is proposed into. A "which one" about a role the
     # stored device already binds becomes an alternative per other candidate
@@ -1520,7 +1663,12 @@ def rediscover(
         offered: set[Any] = set()
         for cand in question.get("candidates") or ():
             new = cand.get("binding_source")
-            if not new or _same_source(old, new) or cand.get("source") in offered:
+            if (
+                not new
+                or _same_source(old, new)
+                or cand.get("source") in offered
+                or any(_same_source(s, new) for s in _linked(target))
+            ):
                 continue
             offered.add(cand.get("source"))
             out.differences.append(
@@ -1559,12 +1707,17 @@ def _compare_bindings(
     found: Mapping[str, Any],
     present: frozenset[str] | None,
     out: Rediscovery,
+    *,
+    renames_only: bool = False,
 ) -> None:
     have = stored.get("bindings") or {}
+    linked = _linked(stored)
     for role, binding in (found.get("bindings") or {}).items():
         new = binding.get("source") or {}
         old_binding = have.get(role)
         if old_binding is None:
+            if renames_only:
+                continue
             out.differences.append(
                 {
                     "kind": D_FILL,
@@ -1588,6 +1741,8 @@ def _compare_bindings(
                     }
                 )
             continue
+        if renames_only or any(_same_source(s, new) for s in linked):
+            continue  # already answered: it is part of this device
         gone = (
             present is not None
             and old.get("registry_id") is not None
@@ -1632,6 +1787,13 @@ def _compare_bindings(
 R_NOT_OFFERED = "not_offered"
 R_CAPACITY_NEEDED = "capacity_needed"
 R_UNKNOWN_DEVICE = "unknown_device"
+R_CHOSEN_TWICE = "chosen_twice"
+
+# Two more choices, about a discovered device rather than one of its roles:
+# it is a stored device already (`stored_device` names which), and taking
+# that answer back so it is asked about again.
+C_SAME_DEVICE = "same_device"
+C_UNLINK = "unlink"
 
 # Where an accepted binding came from, in DC-001's provenance vocabulary. A
 # history match has no origin of its own in DC-001: the household chose it,
@@ -1668,6 +1830,80 @@ def _confirmed(binding: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _link(
+    rediscovery: Rediscovery,
+    devices: Mapping[Any, dict[str, Any]],
+    found_id: Any,
+    choice: Mapping[str, Any],
+    choices: Sequence[Mapping[str, Any]],
+    changed: list[tuple[Any, Any]],
+) -> bool:
+    """Record a discovered device as part of the stored one the household named.
+    Its sources are remembered, never put in place of one the device has. Only
+    when it is the single one in question of its kind do its other roles fill
+    empty ones: one of several may be a part, and a part is not the whole. A
+    home has many loads, so for them "several" is several said to be this one."""
+    unsure = [
+        d
+        for d in rediscovery.differences
+        if d["kind"] == D_NEW_DEVICE and d.get("may_be")
+    ]
+    offer = next((d for d in unsure if d["device"]["id"] == found_id), None)
+    if offer is None or choice.get("stored_device") not in [
+        m["id"] for m in offer["may_be"]
+    ]:
+        return False
+    found = offer["device"]
+    target = devices[choice["stored_device"]]
+    known = target.setdefault(LINKED_SOURCES, [])
+    known.extend(
+        copy.deepcopy(dict(s))
+        for s in _sources(found)
+        if not any(_same_source(k, s) for k in known)
+    )
+    if found["kind"] == "load":
+        several = [
+            c
+            for c in choices
+            if c.get("kind") == C_SAME_DEVICE and c.get("stored_device") == target["id"]
+        ]
+    else:
+        several = [d for d in unsure if d["device"]["kind"] == found["kind"]]
+    alone = len(several) == 1
+    if alone and not any(
+        x["stored_device"] == target["id"] for x in rediscovery.linked
+    ):
+        have = target.setdefault("bindings", {})
+        for role, binding in (found.get("bindings") or {}).items():
+            if role not in have:
+                have[role] = _confirmed(binding)
+                changed.append((target["id"], role))
+    return True
+
+
+def _unlink(
+    rediscovery: Rediscovery, devices: Mapping[Any, dict[str, Any]], found_id: Any
+) -> bool:
+    """Take back a link: its sources are forgotten, with any role `_link`
+    filled from them (before the link the device held none of them)."""
+    link = next((x for x in rediscovery.linked if x["device"]["id"] == found_id), None)
+    if link is None:
+        return False
+    target = devices[link["stored_device"]]
+    gone = _sources(link["device"])
+    left = [s for s in _linked(target) if not any(_same_source(s, g) for g in gone)]
+    if left:
+        target[LINKED_SOURCES] = left
+    else:
+        target.pop(LINKED_SOURCES, None)
+    target["bindings"] = {
+        r: b
+        for r, b in (target.get("bindings") or {}).items()
+        if not any(_same_source((b or {}).get("source") or {}, g) for g in gone)
+    }
+    return True
+
+
 def apply_confirmation(
     stored: Mapping[str, Any],
     rediscovery: Rediscovery,
@@ -1677,7 +1913,8 @@ def apply_confirmation(
 
     Each choice is `{"kind", "device", "role", "entity_id"}`; a `new_device`
     choice names the discovered device by `device` (its proposed id) and, for
-    a battery, carries `capacity: {value, unit, basis}`. With any refusal the
+    a battery, carries `capacity: {value, unit, basis}`; a `same_device` one
+    names the stored device it is by `stored_device`. With any refusal the
     document returned is `stored`, unchanged."""
     document = copy.deepcopy(dict(stored))
     devices = {d["id"]: d for d in document.get("devices") or []}
@@ -1687,11 +1924,28 @@ def apply_confirmation(
     def refuse(choice: Mapping[str, Any], reason: str) -> None:
         refusals.append({"choice": dict(choice), "reason": reason})
 
+    placed: set[Any] = set()  # discovered devices this confirmation has placed
     for choice in choices:
         kind = choice.get("kind")
         device_id = choice.get("device")
         role = choice.get("role")
         entity_id = choice.get("entity_id")
+
+        if kind in (D_NEW_DEVICE, C_SAME_DEVICE):
+            if device_id in placed:
+                refuse(choice, R_CHOSEN_TWICE)
+                continue
+            placed.add(device_id)
+
+        if kind == C_SAME_DEVICE:
+            if not _link(rediscovery, devices, device_id, choice, choices, changed):
+                refuse(choice, R_NOT_OFFERED)
+            continue
+
+        if kind == C_UNLINK:
+            if not _unlink(rediscovery, devices, device_id):
+                refuse(choice, R_NOT_OFFERED)
+            continue
 
         if kind == D_NEW_DEVICE:
             offer = next(
@@ -1816,6 +2070,70 @@ def apply_confirmation(
 
 #: The devices a new install always keeps: DC-R01's minimal valid site.
 _ALWAYS_KEPT = frozenset({_GRID_ID, _HOUSE_ID})
+
+
+def ask_for_sensors(
+    proposal: Proposal,
+    found: Mapping[str, Sequence[str]],
+    *,
+    registry_ids: Mapping[str, str] | None = None,
+) -> Proposal:
+    """`proposal` with a question for each essential reading it has no source
+    for, listing `found`: {"soc": [...], "load": [...]}, sensors of the same
+    integration as the Energy Dashboard's own meters.
+
+    27 Dec 2026, a brand-new install walked through: the Energy Dashboard names
+    no battery level and no house power, so a new owner was told "nothing bound
+    yet" while both sensors sat beside the meters it did name. They are offered,
+    never assumed: a name is a hint, the owner decides."""
+    regs = registry_ids or {}
+    questions = copy.deepcopy(proposal.questions)
+    asked = {(q.get("device"), q.get("role")) for q in questions}
+
+    def candidate(entity_id: str, direction: str | None) -> dict[str, Any]:
+        source = {"kind": "entity_state", "entity_id": entity_id}
+        if entity_id in regs:
+            source["registry_id"] = regs[entity_id]
+        out: dict[str, Any] = {
+            "source": entity_id,
+            "binding_source": source,
+            "evidence": [{"kind": "same_integration"}],
+        }
+        if direction:
+            out["normalization"] = {
+                "positive_direction": direction,
+                "native_positive_direction": direction,
+            }
+        return out
+
+    for kind, role, key, direction in (
+        ("load", "power", "load", "consumption"),
+        ("battery", "soc", "soc", None),
+    ):
+        offered = list(dict.fromkeys(found.get(key) or ()))
+        for device in proposal.document.get("devices") or ():
+            if (
+                not offered
+                or device.get("kind") != kind
+                or (kind == "load" and device.get("id") != _HOUSE_ID)
+                or role in (device.get("bindings") or {})
+                or (device.get("id"), role) in asked
+            ):
+                continue
+            questions.append(
+                {
+                    "code": Q_SEVERAL_SOURCES,
+                    "device": device["id"],
+                    "role": role,
+                    "candidates": [candidate(e, direction) for e in offered],
+                }
+            )
+    return Proposal(
+        document=proposal.document,
+        questions=questions,
+        findings=proposal.findings,
+        problems=proposal.problems,
+    )
 
 
 def answer_proposal(
