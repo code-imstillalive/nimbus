@@ -40,6 +40,7 @@ real training range).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import timedelta
 
 
 @dataclass(frozen=True)
@@ -159,3 +160,111 @@ def detect_residual_drift(
         baseline_mean_error=baseline_mean,
         ratio=ratio,
     )
+
+
+#: How far ahead each forecast is judged beside "it stays as it is": far
+#: enough that the reading really can change, near enough to be the plan's
+#: next decisions.
+SKILL_LEAD = timedelta(minutes=15)
+#: Forecasts waiting for their time: 15 minutes at 2-minute cycles, with room.
+SKILL_PENDING_MAX = 20
+#: The last day is judged against up to this many days before it, each a whole
+#: 24 hours, so a night is always weighed with a day around it.
+SKILL_DAYS_BEFORE = 7
+SKILL_MIN_DAYS_BEFORE = 4
+#: A day counts with readings in at least this many of its 24 hours.
+SKILL_MIN_HOURS = 20
+SKILL_HOURS_STORED = 24 * (SKILL_DAYS_BEFORE + 1)
+#: Warn at this many times the worst of the days before. Against their median a
+#: load that runs some days and not others (an air conditioner) kept warning:
+#: 17 times in 27 days over eight signals, against 5 (replayed, 29 Dec 2026).
+SKILL_WORSE_BY = 1.5
+#: Below this mean change (kW, or the signal's own unit) a day is flat, and the
+#: change is counted as this much.
+SKILL_FLAT = 1e-3
+
+#: One hour's judged forecasts: (hour since 1970, sum of the forecast's errors,
+#: sum of how much the reading moved in the same steps, how many).
+SkillHour = tuple[int, float, float, int]
+
+
+@dataclass(frozen=True)
+class SkillLoss:
+    """A forecast is worse than on any of the days before, and the readings
+    don't explain it (household, 13 Dec 2026: warn by design and logic, with no
+    forecast left out).
+
+    `times_error` is the last day's mean error over the worst of the days
+    before. `times_for_the_change` is the same with each day's error divided
+    by how much the reading moved that day: a stormy day, or a battery
+    following a busier plan, moves the reading more, so it doesn't count
+    against the forecast. Both must be high."""
+
+    times_error: float
+    times_for_the_change: float
+    day_error: float
+    worst_before: float
+
+
+def add_skill(
+    hours: list[SkillHour], hour: int, error: float, change: float
+) -> list[SkillHour]:
+    """`hours` with one judged forecast added, the oldest hours dropped."""
+    out = [h for h in hours if hour - SKILL_HOURS_STORED < h[0] <= hour]
+    if out and out[-1][0] == hour:
+        _, e, c, n = out.pop()
+        return [*out, (hour, e + error, c + change, n + 1)]
+    return [*out, (hour, error, change, 1)]
+
+
+def skill_status(hours: list[SkillHour]) -> dict[str, float | int | bool | None]:
+    """The last day against the days before, always reported (watching or not)."""
+    out: dict[str, float | int | bool | None] = {
+        "watching": False,
+        "hours_kept": len(hours),
+        "days_before": 0,
+        "day_error": None,
+        "worst_before": None,
+        "times_error": None,
+        "times_for_the_change": None,
+    }
+    if not hours:
+        return out
+    newest = hours[-1][0]
+    days: list[tuple[float, float] | None] = []
+    for back in range(SKILL_DAYS_BEFORE + 1):
+        day = [h for h in hours if back * 24 <= newest - h[0] < (back + 1) * 24]
+        n = sum(h[3] for h in day)
+        days.append(
+            (sum(h[1] for h in day) / n, sum(h[2] for h in day) / n)
+            if len(day) >= SKILL_MIN_HOURS
+            else None
+        )
+    before = [d for d in days[1:] if d is not None]
+    out["days_before"] = len(before)
+    last = days[0]
+    if last is None or len(before) < SKILL_MIN_DAYS_BEFORE:
+        return out
+    worst = max(e for e, _c in before)
+    worst_for_change = max(e / max(c, SKILL_FLAT) for e, c in before)
+    out.update(watching=True, day_error=last[0], worst_before=worst)
+    if worst > 1e-9:
+        out["times_error"] = last[0] / worst
+        out["times_for_the_change"] = (
+            last[0] / max(last[1], SKILL_FLAT) / worst_for_change
+        )
+    return out
+
+
+def detect_skill_loss(hours: list[SkillHour]) -> SkillLoss | None:
+    """Flags a forecast whose last day is SKILL_WORSE_BY times the worst of the
+    days before, both in error and for how much the reading moved. None while
+    there are too few days, or all of them were exactly right."""
+    s = skill_status(hours)
+    error, change = s["times_error"], s["times_for_the_change"]
+    day, worst = s["day_error"], s["worst_before"]
+    if error is None or change is None or day is None or worst is None:
+        return None
+    if min(error, change) < SKILL_WORSE_BY:
+        return None
+    return SkillLoss(float(error), float(change), float(day), float(worst))

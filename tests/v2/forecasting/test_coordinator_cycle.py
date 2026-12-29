@@ -463,10 +463,12 @@ def test_a_retrain_then_refresh_publishes_the_learned_forecast(
         # The retrain's own refresh left a prediction, so every refresh scores one.
         assert len(coord._residuals) == 20 + 12
         assert coord._residual_drift_status.watching is True
-        assert (
-            sum("residual drift detected" in r.getMessage() for r in caplog.records)
-            == 1
-        )
+        # 13 Dec 2026: the drift warning weighs a whole day against the days
+        # before it. Each refresh judges one forecast 15 minutes ahead, and
+        # three hours is too little history to warn on.
+        assert sum(h[3] for h in coord._skill_hours) >= 10
+        assert coord._skill_path.exists()
+        assert not any("has got worse" in r.getMessage() for r in caplog.records)
         assert coord._residual_path.exists()
 
     # test_a_loads_running_hold_reaches_the_predict_call: #1703: the subentry's threshold and hold length are what predict() runs with.
