@@ -9,6 +9,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 ## [Unreleased]
 
 - **Device setup asks before it adds a load you already have.** A load set up by its power sensor and listed in the Energy Dashboard by its energy counter was offered as new, and ticked. When the two use the same sensor or have a matching name, or their sensors belong to the same Home Assistant device, it now asks which it is, on one page for all loads, with nothing ticked. Found by Mark Purcell.
+- **Fees shows fees only.** Past the first price source's own rows a second source sets the price, and the forecast tables showed the difference between the two as *Fees*, on a home with none. A price event was shown as a fee too. The plan now says what each such row cost before fees (`import_price_before_fees`), and *Buy* and *Fees* in the Control Panel, the Solver tab and Lightstream go by it. The *Fees* and *Cons* columns are hidden when none of the rows shown has one; before, one anywhere in the plan kept them. The plan itself is unchanged. Found by Mark Purcell.
 
 ## [0.157.0] - 2026-12-29
 
