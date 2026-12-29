@@ -19,6 +19,16 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **An unknown region names its fix.** With no region or postcode, `sensor.nimbus_flex_telemetry` now says to set **Site postcode** in Configure; it only described the phone. Reported by Mark Purcell.
 - Install shapes (#2394): the tabs: every install, once the new dashboard is added. Device setup: homes whose Energy Dashboard lists solar as strings, or a battery under other counters. Trips: homes with a car, a Trip calendar and the new switch on. The allowed charge: homes with a car outside the house meter. The region: homes with no region or postcode.
 - Internal: tests 1020 -> 1020 (named parts in existing tests).
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at fb09ae57** (the same files, installed untagged and restarted at 12:34 AEST, 29 Dec; read through 12:35).
+  - 127 Nimbus entities read 0.157.0; the other four are the daily reports, which keep the version that wrote them. Plan `optimal`, all 67 Solver numbers unchanged, no Nimbus ERROR line and no Nimbus repair.
+  - **Self-updating tabs:** the dashboard opened at 1900 px in a browser; all nine tabs drew from the installed release, with no error card and no browser error.
+  - **Card heights:** the changed Help card and Lightstream fit. The Solver tab is unchanged since 0.156.0; where its cards are narrower than about 420 px (1900 px window, sidebar open), some of the price, guard, slider and cost cards scroll inside. That is not fixed here.
+  - **Trips:** the test car got a Trip calendar with trips of 120, 40 and 150 km and the new switch on. Its planned level fell 36, 12 and 45 points of a 60 kWh battery, each in its trip's own hours, and it charged between them. Switched off again afterwards.
+  - **Device setup:** the discovery now marks both solar inverters of the Energy Dashboard as possibly the solar already set up. The page itself was driven through Home Assistant's form interface before the merge, not looked at in a browser.
+  - **The allowed charge:** `cars_outside_not_reading` is there and empty.
+  - **Solve time:** plans took 12 s, or 22 to 25 s where a second pass was needed; 0.156.0 showed both on the same day. The same inputs gave the same plans on both versions, 505 of 505 in an offline run.
+  - Not exercised on devhub, covered by tests: a car outside the house meter whose sensor gives no number; the unknown region's message.
+- Consumer check: one new optional setting per car (*Take trip energy out of the battery*, off) and one new attribute (`cars_outside_not_reading`). No entity id, name or existing setting changes. To get the new tabs, press **Self-updating tabs** on the Help tab once; dashboards you already have stay as they are.
 
 ## [0.156.0] - 2026-12-29
 
