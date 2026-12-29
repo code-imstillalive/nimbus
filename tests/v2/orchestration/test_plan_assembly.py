@@ -11,14 +11,17 @@ from __future__ import annotations
 
 import dataclasses
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
+from itertools import pairwise
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pytest
 import solver_plan
 import solver_publish as publish
 import solver_writer as sw
+from solver import elements
 from solver_inputs import battery_soc
 
 AEST = timezone(timedelta(hours=10))
@@ -105,7 +108,7 @@ def baseline():
 
 
 def test_a_forecast_swapped_with_its_own_band_cannot_build(
-    diagnostic_on, caplog, monkeypatch, cadence
+    diagnostic_on, caplog, monkeypatch, cadence, tmp_path
 ):
     # test_a_forecast_swapped_with_its_own_band_cannot_build
     for a, b in [
@@ -262,8 +265,7 @@ def test_a_forecast_swapped_with_its_own_band_cannot_build(
     # block is a commitment, so the cap counts the house at the load forecast's upper
     # band where there is one, never below the central forecast. 17:00-20:00 at 5 kW
     # plus the house: 0.5 kW central gives 17.82 kWh at the opening, 0.6 kW upper 18.14.
-    # A block whose end is not after its start (22:00-02:00) is not configured, so a
-    # block's evening never runs past midnight.
+    # A block that ends the next morning (22:00-02:00) runs over midnight: tested below.
     block_cfg = {
         "solver_p2p_block_1_rate_kw": 5.0,
         "solver_p2p_block_1_start_hour": 17.0,
@@ -291,9 +293,52 @@ def test_a_forecast_swapped_with_its_own_band_cannot_build(
         "solver_p2p_block_2_start_hour": 22.0,
         "solver_p2p_block_2_end_hour": 2.0,
     }
-    assert solver_plan.solver_shared._configured_p2p_blocks(past_midnight) == [
-        (5.0, 1020, 1200)
+    shared = solver_plan.solver_shared
+    assert shared._configured_p2p_blocks(past_midnight) == [
+        (5.0, 1020, 1200),
+        (4.0, 1320, 1560),
     ]
+    assert shared.p2p_block_active(past_midnight, 90)
+    assert not shared.p2p_block_active(past_midnight, 120)
+    assert shared.p2p_block_start_minutes(past_midnight) == {1020, 1320}
+    assert shared.p2p_blocks_daily_energy_kwh(past_midnight) == 31.0
+    # The evening's need counts it to its own end: 15 + 16 kWh and 9 h of house.
+    long_times = [spike_now + timedelta(minutes=30 * i) for i in range(40)]
+    need = solver_plan.block_need_caps_kwh(
+        past_midnight, long_times, [3], [0.5] * 40, [0.5] * 40, 1.0
+    )
+    assert need == {3: pytest.approx(35.5)}
+    # 20:00 to 17:00 is a slip, not a 21-hour block.
+    slip = {**past_midnight, "solver_p2p_block_2_end_hour": 21.0}
+    slip["solver_p2p_block_2_start_hour"] = 23.0
+    assert len(shared._configured_p2p_blocks(slip)) == 1
+
+    # test_a_block_off_the_half_hour_carries_its_own_energy (26 Dec 2026): far
+    # ahead a half hour was in the block or out of it by its first minute.
+    off_half = {
+        "solver_p2p_block_1_rate_kw": 6.0,
+        "solver_p2p_block_1_start_hour": 17.75,
+        "solver_p2p_block_1_end_hour": 20 + 10 / 60,
+        "solver_p2p_block_lead_time_minutes": 1,
+    }
+    midnight = datetime(2026, 9, 21, tzinfo=spike_now.tzinfo)
+    halves = [midnight + timedelta(minutes=30 * i) for i in range(48)]
+    rates = np.nan_to_num(shared.fetch_p2p_fixed_export_kw(off_half, halves))
+    assert rates.sum() * 0.5 == pytest.approx(6.0 * (20 + 10 / 60 - 17.75))
+    assert rates[35] == pytest.approx(3.0) and rates[34] == 0.0  # no lead time
+    # Near now the periods are commands: in the block or out, lead time counted.
+    fines = [midnight + timedelta(hours=17, minutes=40 + i) for i in range(8)]
+    rates = np.nan_to_num(shared.fetch_p2p_fixed_export_kw(off_half, fines))
+    assert list(rates) == [0, 0, 0, 0, 6, 6, 6, 6]
+
+    # test_the_grid_keeps_real_time_when_the_clocks_change: 96 hours are 96 hours.
+    sydney = ZoneInfo("Australia/Sydney")
+    for day in ((2026, 10, 2), (2027, 4, 2)):
+        times, hours = shared.build_tiered_grid(datetime(*day, 20, 2, tzinfo=sydney))
+        utc = [t.astimezone(UTC) for t in times]
+        steps = [(b - a).total_seconds() / 3600 for a, b in pairwise(utc)]
+        assert steps == pytest.approx(hours[:-1])
+        assert {t.minute % 30 for t in times[-100:]} == {0}
 
     # test_a_previous_first_period_the_reserve_forbids_is_named_and_changes_nothing: Half a kWh above the floor, cheap import now: the solve charges. The
     caplog.clear()
@@ -328,6 +373,130 @@ def test_a_forecast_swapped_with_its_own_band_cannot_build(
         diagnostic_on.setLevel(logging.INFO)
         off = _assemble(**dict(kwargs, previous_plan=previous))
         assert _fingerprint(on) == _fingerprint(off)
+
+    # test_a_car_that_was_charging_keeps_charging_through_the_stored_plan
+    # (13 Dec 2026; a tester's charger switched about 12 times in 2 hours).
+    # Two solves of the live path, through the real store. Selling pays 2 c
+    # in the first half hour, so the home battery (10 kW) and the car (7 kW)
+    # both charge. Then selling pays 0.15 c/kWh more in the first half hour
+    # than after: the new plan stops both, the car for 0.5 c. The home
+    # battery stops (its own rule: keeping its 10 kW charge costs more than
+    # the margin). The car keeps charging.
+    with monkeypatch.context() as mp:
+        mp.setattr(sw, "PLAN_STATE_PATH", str(tmp_path / "keep_rule_state.json"))
+        # the parts above leave the solver in its cooldown (no tie-break)
+        mp.setattr(solver_plan.lp, "_lex_calibration_failed_until", 0.0)
+        car = elements.BatteryConfig(
+            name="car",
+            capacity_kwh=60.0,
+            initial_soc_kwh=45.0,
+            min_soc_kwh=0.0,
+            max_soc_kwh=54.0,
+            max_charge_kw=7.0,
+            max_discharge_kw=0.0,
+            charge_efficiency=0.95,
+            discharge_efficiency=0.95,
+            charge_cost=0.005,
+            discharge_cost=0.01,
+            salvage_value=0.12,
+        )
+        mp.setattr(
+            solver_plan.extra_batteries_inputs,
+            "build_extra_batteries",
+            lambda periods=None: [car],
+        )
+        tied_to = []
+        real_build = solver_plan.network.build_plan
+
+        def _spy(**kw):
+            previous = kw["previous_plan"]
+            if previous is not None:
+                tied_to.append(
+                    [(b.name, float(b.charge_kw[0])) for b in previous.batteries]
+                )
+            return real_build(**kw)
+
+        mp.setattr(solver_plan.network, "build_plan", _spy)
+
+        def _sunny(first_export):
+            export = [first_export] + [0.08] * (N - 1)
+            return _inputs(
+                import_price=[0.30] * N,
+                import_price_upper=[0.30] * N,
+                export_price=export,
+                export_price_lower=export,
+                export_bonus_price=[0.0] * N,
+                solar_kw=[20.0] * N,
+                solar_lower_kw=[20.0] * N,
+                solar_upper_kw=[20.0] * N,
+                load_kw=[3.0] * N,
+                load_lower_kw=[3.0] * N,
+                load_upper_kw=[3.0] * N,
+            )
+
+        def _charge0(plan, name):
+            b = next(b for b in plan.batteries if b.name == name)
+            return float(b.charge_kw[0]) - float(b.discharge_kw[0])
+
+        cfg = {"solver_charge_taper_start_percent": 100}
+        first = solver_plan.assemble_and_solve_plan(dict(cfg), **_sunny(0.02)).plan
+        assert _charge0(first, "home") == pytest.approx(10.0)
+        assert _charge0(first, "car") == pytest.approx(7.0)
+        publish.save_plan_state(first, [0.5] * N, NOW)
+        stored = sw.load_previous_plan()
+        assert [b.name for b in stored.batteries] == ["home", "car"]
+        second = solver_plan.assemble_and_solve_plan(
+            dict(cfg), **dict(_sunny(0.0815), previous_plan=stored)
+        ).plan
+        assert second.status == "optimal"
+        # The home battery's rule read the home battery's own 10 kW (the sum,
+        # 17 kW, is more than it can charge at: that read as "blocked").
+        assert second.period0_hysteresis == "switched"
+        assert second.period0_hysteresis_delta > 0.01
+        assert _charge0(second, "home") == pytest.approx(0.0, abs=0.05)
+        assert second.participant_hysteresis == {"car": "kept"}
+        assert _charge0(second, "car") == pytest.approx(7.0)
+        # Every solve was tied to the home battery's own previous plan only.
+        assert tied_to and all(t == [("home", pytest.approx(10.0))] for t in tied_to)
+
+        # House battery first, through the live path (household, 13 Dec
+        # 2026), and the size of its weight: 8 kW of spare solar for four
+        # hours, a home battery that takes 5 kW and a car that takes 7 kW.
+        # Both fill either way, so who goes first is a tie: the home battery
+        # does, at its full rate. At a quarter of the weight
+        # (network.HOME_FIRST_EARLINESS_FACTOR 10) the smoothness term holds
+        # it at 3.7 kW.
+        def _spare():
+            flat = dict.fromkeys(("export_price", "export_price_lower"), [0.04] * N)
+            return _inputs(
+                import_price=[0.30] * N,
+                import_price_upper=[0.30] * N,
+                export_bonus_price=[0.0] * N,
+                solar_kw=[11.0] * N,
+                solar_lower_kw=[11.0] * N,
+                solar_upper_kw=[11.0] * N,
+                load_kw=[3.0] * N,
+                load_lower_kw=[3.0] * N,
+                load_upper_kw=[3.0] * N,
+                max_charge_kw=5.0,
+                **flat,
+            )
+
+        car = dataclasses.replace(car, initial_soc_kwh=30.0)
+        spare = solver_plan.assemble_and_solve_plan(dict(cfg), **_spare()).plan
+        assert _charge0(spare, "home") == pytest.approx(5.0, abs=1e-3)
+        assert _charge0(spare, "car") == pytest.approx(3.0, abs=1e-3)
+        # A car that is away for this solve does not count: the plan is the
+        # one a site with no car gets, whatever the weight.
+        car = dataclasses.replace(car, available=False)
+        away = solver_plan.assemble_and_solve_plan(dict(cfg), **_spare()).plan
+        mp.setattr(solver_plan.network, "HOME_FIRST_EARLINESS_FACTOR", 0.0)
+        away_unweighted = solver_plan.assemble_and_solve_plan(
+            dict(cfg), **_spare()
+        ).plan
+        assert np.array_equal(away.battery_charge_kw, away_unweighted.battery_charge_kw)
+        assert np.array_equal(away.grid_export_kw, away_unweighted.grid_export_kw)
+        assert away.total_cost == away_unweighted.total_cost
 
     # test_the_first_solve_of_each_wall_clock_interval_ranges_and_the_rest_defer
     first = _at(ON)

@@ -23,7 +23,7 @@ import logging
 import math
 import pickle
 from bisect import bisect_right
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
@@ -41,18 +41,29 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from . import device_observation, temp_forecast_store
+from . import (
+    device_observation,
+    forecast_hold,
+    household_members,
+    temp_forecast_store,
+    temperature_history,
+)
 from .anomaly import (
     SKILL_LEAD,
-    SKILL_PAIRS_STORED,
     SKILL_PENDING_MAX,
     ResidualDriftStatus,
+    SkillHour,
+    add_skill,
     detect_skill_loss,
     residual_drift_status,
     skill_status,
 )
 from .const import (
+    CONF_BATTERY_PARTICIPANT_CHARGER_METERING,
+    CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE,
+    CONF_BATTERY_PARTICIPANT_POWER_SENSOR,
     CONF_BATTERY_SENSOR,
+    CONF_CONTROLLABLE_LOAD_POWER_SENSOR,
     CONF_CURTAILMENT_SENSOR,
     CONF_EXPECTED_LOAD_KW,
     CONF_FORECAST_HORIZON_HOURS,
@@ -60,6 +71,7 @@ from .const import (
     CONF_HUMIDITY_SENSOR,
     CONF_HYBRID_RECENT_DAYS,
     CONF_LOAD_SENSOR,
+    CONF_LOAD_WEATHER_ENABLED,
     CONF_OCCUPANCY_DEPARTURE,
     CONF_OCCUPANCY_ENTITY,
     CONF_OCCUPANCY_ON_MEANS_AWAY,
@@ -95,17 +107,21 @@ from .const import (
     LAG_LONG_STEPS,
     MIN_FORECAST_HORIZON_HOURS,
     MIN_TRAINING_POINTS,
+    PARTICIPANT_CHARGER_METERING_OUTSIDE,
     RESAMPLE_MINUTES,
     SIGNAL_ROLE_HUMIDITY,
     SIGNAL_ROLE_OTHER,
     SIGNAL_ROLE_TEMPERATURE,
     STALE_MODEL_WARN_DAYS,
+    SUBENTRY_TYPE_BATTERY_PARTICIPANT,
+    SUBENTRY_TYPE_CONTROLLABLE_LOAD,
     SUBENTRY_TYPE_SIGNAL,
     TRAINING_SOURCE_HYBRID,
     TRAINING_SOURCE_LTS,
     TRAINING_SOURCE_RECORDER,
     UPDATE_INTERVAL_MINUTES,
 )
+from .house_meter import without_charging
 from .ml import occupancy as occupancy_model
 from .ml import pattern as load_pattern
 from .ml.features import FEATURE_NAMES
@@ -287,9 +303,16 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # until the next quarter hour.
         self._pattern_grids: dict[str, dict[datetime, float]] = {}
         self._pattern_grid_end: datetime | None = None
+        self._pattern_older: dict[datetime, float] = {}
         self._pattern_tails: dict[str, tuple[datetime, float] | None] = {}
         self._pattern_state = "empty"  # empty / filling / ready
-        self._pattern_cache: tuple[datetime, list[float], dict] | None = None
+        self._pattern_home: tuple[bool, ...] = ()
+        # (quarter hour, forecast, summary, (big loads' power, level) it saw)
+        self._pattern_cache: tuple[datetime, list[float], dict, tuple] | None = None
+        # The quarter hour whose finished forecast is kept, and when the one in
+        # use was made while an earlier one is held (forecast_hold.py).
+        self._hold_quarter: datetime | None = None
+        self._held_from: datetime | None = None
         # Alert-fatigue guardrail for the anomaly layer's residual-drift
         # check (2026-08-25) -- log once when drift STARTS, not every
         # single tick while it remains ongoing. Reset to False the
@@ -310,16 +333,16 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # that's stale the moment HA restarts anyway.
         self._last_step_prediction: tuple[datetime, float] | None = None
         # Skill check (13 Dec 2026): forecasts made SKILL_LEAD ahead, each
-        # with the reading at the moment it was made (the simple guess),
-        # resolved against the reading at their target time.
+        # with the reading at the moment it was made, judged against the
+        # reading at their target time.
         self._skill_pending: list[tuple[datetime, float, float]] = []
-        # (forecast's one-step error, the simple guess's) per cycle: the
-        # drift warning judges skill against "the reading stays as it is"
-        # (13 Dec 2026), a day of them, kept across restarts.
-        self._skill_pairs: list[tuple[float, float]] = []
+        # The judged forecasts summed by hour, eight days of them, kept across
+        # restarts: the drift warning weighs the last day against the days
+        # before it.
+        self._skill_hours: list[SkillHour] = []
         self._skill_path = Path(
             hass.config.path(
-                ".storage", f"nimbus_load_{subentry.subentry_id}_skill_pairs.json"
+                ".storage", f"nimbus_load_{subentry.subentry_id}_skill_hours.json"
             )
         )
         # #269 (Mark): a failed weather.get_forecasts (often the restart race) no longer
@@ -510,7 +533,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # house (the seasonal-anchored ones), whose forecast the Solver reads.
         if threshold is None or not self._burst_eligible():
             return None
-        if run_started_at(recent, threshold) is None:
+        if run_started_at(recent, threshold, now_utc) is None:
             return None
         longest = max((*getattr(trained, "run_hours", ()), DEFAULT_RUN_HOURS))
         back = timedelta(hours=min(24.0, longest + 1.0))
@@ -524,7 +547,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception:  # the short window still answers
             _LOGGER.debug("Nimbus #2129: run-start read failed", exc_info=True)
             readings = []
-        return run_started_at(readings or recent, threshold)
+        return run_started_at(readings or recent, threshold, now_utc)
 
     # nimbus #1703: the per-load "running" hold -- see const.py.
     @property
@@ -606,11 +629,74 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         nimbus #1994 removed the last one. Blank means no load is treated
         as the Whole House.
         """
-        whole_house_sensor = self.entry.options.get(
-            CONF_SOLVER_WHOLE_HOUSE_CROSS_CHECK_SENSOR
+        return (
+            self.subentry.subentry_type == SUBENTRY_TYPE_SIGNAL or self._is_whole_house
         )
-        return self.subentry.subentry_type == SUBENTRY_TYPE_SIGNAL or bool(
-            whole_house_sensor and self._load_sensor == whole_house_sensor
+
+    @property
+    def _is_whole_house(self) -> bool:
+        """Whether this forecasts the wizard's whole-house meter."""
+        sensor = self.entry.options.get(CONF_SOLVER_WHOLE_HOUSE_CROSS_CHECK_SENSOR)
+        return bool(sensor and self._load_sensor == sensor)
+
+    def _charging_in_meter(self) -> list[tuple[str, bool, str | None]]:
+        """The Battery Participants whose charging is taken off this load's
+        history (house_meter.py): (power sensor, positive is charge, metering
+        setting). Only for the whole-house meter; they are planned on their
+        own, so the forecast must not carry them too."""
+        if not self._is_whole_house:
+            return []
+        out = []
+        for sub in (getattr(self.entry, "subentries", None) or {}).values():
+            if sub.subentry_type != SUBENTRY_TYPE_BATTERY_PARTICIPANT:
+                continue
+            sensor = sub.data.get(CONF_BATTERY_PARTICIPANT_POWER_SENSOR)
+            metering = sub.data.get(CONF_BATTERY_PARTICIPANT_CHARGER_METERING)
+            if (
+                not sensor
+                or sensor == self._load_sensor
+                or metering == PARTICIPANT_CHARGER_METERING_OUTSIDE
+            ):
+                continue
+            unit = energy_unit_of(self.hass, sensor)
+            if unit is not None:
+                warn_ignored_once(sensor, unit, "battery participant power")
+                continue
+            positive = bool(
+                sub.data.get(CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE)
+            )
+            out.append((sensor, positive, metering))
+        return out
+
+    async def _async_without_charging(
+        self,
+        events: list[tuple[datetime, float]],
+        fetch: Callable[[str], Awaitable[list[tuple[datetime, float]]]],
+        hourly_before: datetime | None = None,
+    ) -> list[tuple[datetime, float]]:
+        """This load's history with the charging inside its meter taken off.
+        Points before `hourly_before` are hourly means, not changes.
+        `fetch` reads one participant's power (kW) over the same time, the same
+        way. One that cannot be read is left in, with a warning."""
+        cars = []
+        for sensor, positive, metering in self._charging_in_meter():
+            try:
+                power = await fetch(sensor)
+            except Exception:
+                _LOGGER.warning(
+                    "%s: %s could not be read, so its charging stays in this "
+                    "load's history",
+                    self.subentry.title,
+                    sensor,
+                    exc_info=True,
+                )
+                continue
+            sign = 1.0 if positive else -1.0
+            cars.append(([(t, sign * v) for t, v in power], metering))
+        if not cars:
+            return events
+        return await self.hass.async_add_executor_job(
+            without_charging, events, cars, hourly_before
         )
 
     @property
@@ -718,8 +804,8 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._residuals = await self.hass.async_add_executor_job(
             self._load_residuals_from_disk
         )
-        self._skill_pairs = await self.hass.async_add_executor_job(
-            self._load_skill_pairs_from_disk
+        self._skill_hours = await self.hass.async_add_executor_job(
+            self._load_skill_hours_from_disk
         )
 
         self._unsub_retrain = async_track_time_change(
@@ -784,12 +870,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 start, end
             )
 
-            load_events = await self._async_fetch_training_history(
-                self._load_sensor,
-                start,
-                end,
-                convert_power=self._convert_power_for_target,
-            )
+            load_events = await self._async_fetch_load_history(start, end)
             # nimbus #1847: with occupancy, the away periods are left out of
             # training (so the home pattern isn't flattened by them) when
             # this load keeps the away profile.
@@ -1007,12 +1088,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             end = dt_util.utcnow()
             start = end - timedelta(days=self._train_days)
-            load_events = await self._async_fetch_training_history(
-                self._load_sensor,
-                start,
-                end,
-                convert_power=self._convert_power_for_target,
-            )
+            load_events = await self._async_fetch_load_history(start, end)
             await self._async_refresh_occupancy(load_events, start, end)
         except Exception:
             _LOGGER.warning(
@@ -1088,6 +1164,25 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         }
 
     # -- data access ----------------------------------------------------------
+
+    async def _async_fetch_load_history(
+        self, start: datetime, end: datetime
+    ) -> list[tuple[datetime, float]]:
+        """This load's own training history, less the charging inside its meter."""
+        events = await self._async_fetch_training_history(
+            self._load_sensor,
+            start,
+            end,
+            convert_power=self._convert_power_for_target,
+        )
+        return await self._async_without_charging(
+            events,
+            lambda sensor: self._async_fetch_training_history(
+                sensor, start, end, convert_power=True
+            ),
+            # None: hourly statistics only (the training source "lts").
+            self._change_only_from(start, end) or end + timedelta(days=1),
+        )
 
     async def _async_fetch_training_history(
         self,
@@ -2046,25 +2141,21 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
         return []
 
-    def _load_skill_pairs_from_disk(self) -> list[tuple[float, float]]:
+    def _load_skill_hours_from_disk(self) -> list[SkillHour]:
         try:
             if not self._skill_path.exists():
                 return []
             data = json.loads(self._skill_path.read_text(encoding="utf-8"))
-            return [
-                (float(m), float(g))
-                for m, g in data
-                if isinstance(m, (int, float)) and isinstance(g, (int, float))
-            ][-SKILL_PAIRS_STORED:]
+            return sorted((int(h), float(e), float(m), int(n)) for h, e, m, n in data)
         except Exception:
             _LOGGER.debug(
-                "Could not load the skill pairs, starting fresh", exc_info=True
+                "Could not load the skill record, starting fresh", exc_info=True
             )
             return []
 
-    def _save_skill_pairs_to_disk(self) -> None:
+    def _save_skill_hours_to_disk(self, hours: list[SkillHour]) -> None:
         self._skill_path.parent.mkdir(parents=True, exist_ok=True)
-        self._skill_path.write_text(json.dumps(self._skill_pairs), encoding="utf-8")
+        self._skill_path.write_text(json.dumps(hours), encoding="utf-8")
 
     def _save_residuals_to_disk(self) -> None:
         self._residual_path.parent.mkdir(parents=True, exist_ok=True)
@@ -2077,9 +2168,9 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         recent: list[tuple[datetime, float]],
         now_utc: datetime,
     ) -> None:
-        """Keep this forecast's value SKILL_LEAD ahead, with the reading now
-        as the simple guess ("it stays as it is"), to judge once real time
-        reaches it. Nothing is kept without a reading now."""
+        """Keep this forecast's value SKILL_LEAD ahead, with the reading now,
+        to judge once real time reaches it. Nothing is kept without a reading
+        now."""
         latest = max(recent, key=lambda p: p[0], default=None)
         if latest is None:
             return
@@ -2093,9 +2184,9 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_resolve_skill(
         self, recent: list[tuple[datetime, float]], now_utc: datetime
     ) -> None:
-        """Each kept forecast whose time has come: its error and the simple
-        guess's against the reading at that time. Never raises into the
-        forecast cycle."""
+        """Each kept forecast whose time has come: its error, and how much the
+        reading moved meanwhile. Saved and checked once an hour, as an hour
+        closes. Never raises into the forecast cycle."""
         try:
             due = [x for x in self._skill_pending if x[0] <= now_utc]
             if not due:
@@ -2103,15 +2194,21 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._skill_pending = [x for x in self._skill_pending if x[0] > now_utc]
             ordered = sorted(recent, key=lambda p: p[0])
             times = [p[0] for p in ordered]
-            for target, forecast, guess in due:
+            for target, forecast, then in due:
                 j = bisect_right(times, target) - 1
                 if j < 0:
                     continue
                 actual = ordered[j][1]
-                self._skill_pairs.append((abs(forecast - actual), abs(guess - actual)))
-            del self._skill_pairs[:-SKILL_PAIRS_STORED]
-            await self.hass.async_add_executor_job(self._save_skill_pairs_to_disk)
-            self._check_residual_drift()
+                hour = int(target.timestamp() // 3600)
+                if self._skill_hours and hour > self._skill_hours[-1][0]:
+                    closed = list(self._skill_hours)
+                    await self.hass.async_add_executor_job(
+                        self._save_skill_hours_to_disk, closed
+                    )
+                    self._check_residual_drift()
+                self._skill_hours = add_skill(
+                    self._skill_hours, hour, abs(forecast - actual), abs(then - actual)
+                )
         except Exception:
             _LOGGER.debug("%s: skill check skipped", self.subentry.title, exc_info=True)
 
@@ -2128,7 +2225,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """
         try:
             self._residual_drift_status = residual_drift_status(self._residuals)
-            anomaly = detect_skill_loss(self._skill_pairs)
+            anomaly = detect_skill_loss(self._skill_hours)
         except Exception:
             _LOGGER.warning(
                 "%s: residual drift check itself failed -- skipping this cycle",
@@ -2141,15 +2238,16 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
         if not self._residual_drift_flagged:
             _LOGGER.warning(
-                "%s: forecast has lost its edge -- over the last 6 hours its "
-                "one-step error (%.3f) is no better than simply assuming the "
-                "reading stays as it is (%.3f), against its usual %.0f%% of "
-                "that guess's error. This does not affect the published "
-                "forecast; the model may be slipping or its sensor changed.",
+                "%s: forecast has got worse -- over the last day its error 15 "
+                "minutes ahead was %.3f, %.1fx the worst day of the week before "
+                "(%.3f), and %.1fx for how much the reading moved. This does not affect "
+                "the published forecast; the model may be slipping or its "
+                "sensor changed.",
                 self.subentry.title,
-                anomaly.recent_mean_error,
-                anomaly.recent_guess_error,
-                anomaly.baseline_skill * 100,
+                anomaly.day_error,
+                anomaly.times_error,
+                anomaly.worst_before,
+                anomaly.times_for_the_change,
             )
             self._residual_drift_flagged = True
 
@@ -2174,12 +2272,15 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         such as a car charger inside a whole-house total. The learner takes
         them out of the total and forecasts them as their own part."""
         own = self.subentry.subentry_id
+        # Already taken off the total's own history (_async_without_charging).
+        gone = {sensor for sensor, _positive, _metering in self._charging_in_meter()}
         subs = getattr(self.entry, "subentries", None) or {}
         out = []
         for sub in subs.values():
             data = getattr(sub, "data", None) or {}
-            if data.get(CONF_PART_OF) == own and data.get(CONF_LOAD_SENSOR):
-                out.append(data[CONF_LOAD_SENSOR])
+            sensor = data.get(CONF_LOAD_SENSOR)
+            if data.get(CONF_PART_OF) == own and sensor and sensor not in gone:
+                out.append(sensor)
         return sorted(out)
 
     def _pattern_sensors(self) -> list[str]:
@@ -2211,10 +2312,21 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         end,
                         convert_power=self._convert_power_for_target,
                     )
+                    if sensor == self._load_sensor:
+                        events = await self._async_without_charging(
+                            events,
+                            lambda car: self._async_fetch_change_only_history(
+                                car, start, end, convert_power=True
+                            ),
+                        )
                     grids[sensor] = await self.hass.async_add_executor_job(
                         load_pattern.grid_means, events, start, end
                     )
                     tails[sensor] = _last_before(events, end)
+                await self._async_pattern_temperature(end)
+                self._pattern_older = await self._async_pattern_older(
+                    start, min(grids.get(self._load_sensor) or [end])
+                )
                 self._pattern_grids = grids
                 self._pattern_tails = tails
                 self._pattern_grid_end = end
@@ -2263,8 +2375,21 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 convert_power=self._convert_power_for_target,
                 gap_markers=True,
             )
+            if sensor == self._load_sensor:
+                new = await self._async_without_charging(
+                    new,
+                    lambda car: self._async_fetch_recorder_history(
+                        car,
+                        end0 - timedelta(minutes=2),
+                        quarter,
+                        convert_power=True,
+                        gap_markers=True,
+                    ),
+                )
             events = sorted({e[0]: e for e in new if e[0] >= end0}.values())
-            tail = self._pattern_tails.get(sensor)
+            # What it read as the last quarter ended. The two minutes before are
+            # read again, so a change the recorder saved late counts.
+            tail = _last_before(new, end0) or self._pattern_tails.get(sensor)
             if tail is not None:
                 events.insert(0, (end0, tail[1]))
             grid = await self.hass.async_add_executor_job(
@@ -2283,16 +2408,156 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._pattern_tails[sensor] = tail
         self._pattern_grid_end = quarter
 
+    async def _async_pattern_people(
+        self,
+        series: dict[datetime, float],
+        quarter: datetime,
+        steps: int,
+        temps: dict[datetime, float] | None,
+        metered: list[dict[datetime, float]],
+    ) -> household_members.People | None:
+        """What the household members add to this load, or None when there are
+        none or nothing was learned."""
+        if not household_members.members(self.entry):
+            return None
+        try:
+            return await household_members.async_people(
+                self.hass, self.entry, series, quarter, steps, temps, metered
+            )
+        except Exception:
+            _LOGGER.debug(
+                "%s: household members skipped", self.subentry.title, exc_info=True
+            )
+            return None
+
+    def _planned_elsewhere_now(self) -> float:
+        """What the loads Nimbus switches itself draw of this load now, kW: the
+        plan has them already. For the whole-house meter all of them, for any
+        other load the one it is."""
+        sensors = {
+            sub.data.get(CONF_CONTROLLABLE_LOAD_POWER_SENSOR)
+            for sub in (getattr(self.entry, "subentries", None) or {}).values()
+            if sub.subentry_type == SUBENTRY_TYPE_CONTROLLABLE_LOAD
+        } - {None, "", *self._pattern_sub_meters}
+        if not self._is_whole_house:
+            sensors &= {self._load_sensor}
+        return sum(max(kw, 0.0) for kw in self._drawn_now(sensors).values())
+
+    def _pattern_sub_now(self) -> dict[str, float]:
+        """What each load marked part of this one draws now, kW."""
+        return self._drawn_now(self._pattern_sub_meters)
+
+    def _drawn_now(self, sensors: Iterable[str]) -> dict[str, float]:
+        """The present reading of each sensor that has one, kW."""
+        out = {}
+        for sensor in sensors:
+            state = self.hass.states.get(sensor)
+            if state is None:
+                continue
+            try:
+                kw = float(state.state)
+            except (TypeError, ValueError):
+                continue
+            unit = state.attributes.get("unit_of_measurement")
+            if self._convert_power_for_target:
+                kw = power_to_kw(kw, unit)
+            if kw is not None and math.isfinite(kw):
+                out[sensor] = kw
+        return out
+
+    async def _async_pattern_older(
+        self, start: datetime, end: datetime
+    ) -> dict[datetime, float]:
+        """The load's hourly means from before its readings begin, on the
+        learner's quarter-hour grid, without what is taken off its readings
+        (charging, loads marked part of it). Never raises."""
+        if self._temp_sensor is None or end - start < timedelta(hours=1):
+            return {}
+
+        def _hourly(sensor: str) -> Awaitable[list[tuple[datetime, float]]]:
+            return self._async_fetch_lts_history(
+                sensor, start, end, convert_power=self._convert_power_for_target
+            )
+
+        try:
+            means = dict(
+                await self._async_without_charging(
+                    await _hourly(self._load_sensor), _hourly
+                )
+            )
+            for sensor in self._pattern_sub_meters:
+                for t, v in await _hourly(sensor):
+                    if t in means:
+                        means[t] = max(0.0, means[t] - v)
+        except Exception:
+            _LOGGER.debug("%s: no hourly history", self.subentry.title, exc_info=True)
+            return {}
+        return {
+            dt_util.as_utc(t) + timedelta(minutes=15 * i): v
+            for t, v in means.items()
+            for i in range(4)
+        }
+
+    async def _async_pattern_temperature(self, quarter: datetime) -> None:
+        """Bring the temperature sensor's history, shared by every load, up to
+        `quarter`. Never raises: without it the learner goes without weather."""
+        sensor = self._temp_sensor
+        if sensor is None:
+            return
+
+        history = temperature_history.history_for(self.hass, sensor)
+
+        async def _read(start: datetime, end: datetime) -> list[tuple[datetime, float]]:
+            events = await self._async_fetch_change_only_history(sensor, start, end)
+            if history.end is None:
+                # Hourly means for the days before the readings begin.
+                first = min((t for t, _v in events), default=end)
+                older = await self._async_fetch_lts_history(sensor, start, first)
+                events = [e for e in older if e[0] < first] + events
+            return temperature_history.celsius(self.hass, sensor, events)
+
+        try:
+            await history.async_extend(quarter, _read, self.hass.async_add_executor_job)
+        except Exception:
+            _LOGGER.debug("Temperature history not read", exc_info=True)
+
+    async def _async_pattern_temps(
+        self,
+        quarter: datetime,
+        until: datetime,
+        forecast: list[tuple[datetime, float]],
+    ) -> dict[datetime, float] | None:
+        """The temperature so far and ahead for the pattern learner, or None
+        when there is no temperature sensor or the household switched it off."""
+        if self._temp_sensor is None or self.hass.states.is_state(
+            f"switch.nimbus_{CONF_LOAD_WEATHER_ENABLED}", "off"
+        ):
+            return None
+        history = temperature_history.history_for(self.hass, self._temp_sensor)
+        if history.end is None:
+            return None  # read in the background, with the learner's own history
+        await self._async_pattern_temperature(quarter)
+        ahead = [(dt_util.as_utc(t), v) for t, v in forecast]
+        if self._temp_forecast_sensor is not None:
+            ahead = temperature_history.celsius(
+                self.hass, self._temp_forecast_sensor, ahead
+            )
+        return history.with_forecast(
+            quarter, ahead, until, dt_util.as_local(quarter).hour
+        )
+
     async def _async_pattern_adjust(
         self,
         timestamps: list[datetime],
         result: PredictionResult,
         now_utc: datetime,
+        temp_forecast: list[tuple[datetime, float]] | None = None,
+        recent: list[tuple[datetime, float]] | None = None,
     ) -> PredictionResult:
         """The forecast adjusted by the house's recent usage
         (ml/pattern.py), with the model's band moved by the same amount.
-        Recomputed once per quarter hour; between, the last adjustment is
-        reused by position. Never raises: on any error the model's own
+        Recomputed once per quarter hour, and at once when a big load starts or
+        stops; between, the last forecast stands. Never raises: on any error the model's own
         forecast is returned."""
         preds = list(result.values)
         if self._pattern_state != "ready":
@@ -2302,7 +2567,14 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             minute=now_utc.minute - now_utc.minute % 15, second=0, microsecond=0
         )
         cache = self._pattern_cache
-        if cache is None or cache[0] != quarter:
+        sub_now = self._pattern_sub_now()
+        held = _held(recent or [], now_utc)
+        planned = self._planned_elsewhere_now()
+        seen = (sub_now, held)
+        home = household_members.home_now(self.hass, self.entry)
+        if home != self._pattern_home:  # someone was tapped home or away
+            self._pattern_home, cache = home, None
+        if cache is None or cache[0] != quarter or _big_change(cache, seen):
             try:
                 await self._async_pattern_extend(quarter)
                 lookup = getattr(self._trained, "seasonal_lookup", {}) or {}
@@ -2319,37 +2591,76 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     for sensor in self._pattern_sub_meters
                 }
                 stamps = [dt_util.as_utc(t) for t in timestamps]
+                older = self._pattern_older
+                shift = dt_util.as_local(quarter).utcoffset() or timedelta()
+                offset = round(shift.total_seconds() / 900)
+                temps = await self._async_pattern_temps(
+                    quarter, stamps[-1] + timedelta(minutes=15), temp_forecast or []
+                )
+
+                usual: Callable[[datetime], float | None] = profile
+                model = preds
+                people = await self._async_pattern_people(
+                    series, quarter, len(stamps), temps, list(subs.values())
+                )
+                if people is not None:
+                    # What each person adds is learned apart: out of the
+                    # history, and back in for the hours they are expected.
+                    series = people.without(series)
+                    model = people.typical_off(preds, stamps)
+                    usual = people.typical_off_profile(profile)
+                    if held is not None:
+                        held = (held[0] - people.now, held[1] - people.now)
 
                 def job() -> tuple[list[float], dict]:
                     return load_pattern.adapt_forecast(
-                        preds, stamps, series, profile, sub_meters=subs or None
+                        model,
+                        stamps,
+                        series,
+                        usual,
+                        sub_meters=subs or None,
+                        temps=temps,
+                        local_offset_steps=offset,
+                        older=older,
+                        sub_now=sub_now,
+                        held_now=held,
+                        planned_now=planned,
                     )
 
                 adjusted, info = await self.hass.async_add_executor_job(job)
-                deltas = [a - b for a, b in zip(adjusted, preds, strict=True)]
-                # "now" (off the quarter hour) takes the first step's change.
-                if len(deltas) > 1:
-                    deltas[0] = deltas[1]
+                if people is not None:
+                    adjusted = people.back_in(adjusted, stamps)
+                    info["members"] = people.summary
                 # Only a short summary is published (the per-step lists would
                 # pass the recorder's attribute limit).
                 summary = {
                     k: info[k]
-                    for k in ("pattern", "pattern_weights", "sub_meters", "temperature")
+                    for k in (
+                        "pattern",
+                        "pattern_weights",
+                        "sub_meters",
+                        "temperature",
+                        "weather",
+                        "members",
+                    )
                     if k in info
                 }
-                self._pattern_cache = (quarter, deltas, summary)
+                self._pattern_cache = (quarter, list(adjusted), summary, seen)
             except Exception:
                 _LOGGER.debug(
                     "%s: pattern adjustment skipped", self.subentry.title, exc_info=True
                 )
-                self._pattern_cache = (quarter, [], {"pattern": "error"})
+                self._pattern_cache = (quarter, [], {"pattern": "error"}, seen)
         cached = self._pattern_cache
-        deltas = cached[1] if cached is not None else []
-        if not deltas:
+        learned = cached[1] if cached is not None else []
+        if not learned:
             return result
+        # The learned forecast stands until the next one: the model's own moves
+        # with every reading, and adding a kept change to a moved model swung
+        # the forecast by the size of a car charger. Past its end the last
+        # step's change is kept.
+        deltas = [a - b for a, b in zip(learned, preds, strict=False)]
 
-        # Reused between quarter hours: step i keeps its own change; a longer
-        # forecast keeps the last one's.
         def shifted(values: list[float]) -> list[float]:
             out = []
             for i, v in enumerate(values):
@@ -2367,6 +2678,79 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 None if result.model_upper is None else shifted(result.model_upper)
             ),
         )
+
+    def _forecast_settled(self) -> bool:
+        """Whether everything this load's forecast is adjusted by was there:
+        the pattern learner's own calculation and the away profile. Both are
+        built from history in the background after a start."""
+        if self._pattern_eligible and not (
+            self._pattern_state == "ready"
+            and self._pattern_cache is not None
+            and self._pattern_cache[1]
+        ):
+            return False
+        return self._occupancy_entity is None or self._occupancy is not None
+
+    async def _async_hold_forecast(
+        self,
+        timestamps: list[datetime],
+        result: PredictionResult,
+        preds: list[float],
+        now_utc: datetime,
+    ) -> tuple[PredictionResult, list[float]]:
+        """The finished forecast, kept when settled; while it isn't, the last
+        settled one (forecast_hold.py), with the model's band moved along."""
+        self._held_from = None
+        if not self._pattern_eligible and self._occupancy_entity is None:
+            return result, preds  # nothing adjusts it: nothing to lose
+        load_id, stamps = (
+            self.subentry.subentry_id,
+            [dt_util.as_utc(t) for t in timestamps],
+        )
+        if self._forecast_settled():
+            quarter = now_utc.replace(
+                minute=now_utc.minute - now_utc.minute % 15, second=0, microsecond=0
+            )
+            if quarter != self._hold_quarter and len(stamps) > 1:
+                self._hold_quarter = quarter
+                forecast_hold.keep(
+                    self.hass, load_id, self._load_sensor, now_utc, stamps[1], preds[1:]
+                )
+            return result, preds
+        held = await forecast_hold.async_held(
+            self.hass, load_id, self._load_sensor, stamps, now_utc
+        )
+        if held is None:
+            return result, preds
+        values, self._held_from = held
+
+        def moved(band: list[float] | None) -> list[float] | None:
+            if band is None:
+                return None
+            out = [
+                b + v - p for b, v, p in zip(band, values, result.values, strict=True)
+            ]
+            return out if self._allow_negative else [max(0.0, b) for b in out]
+
+        return (
+            dataclasses.replace(
+                result,
+                values=values,
+                model_lower=moved(result.model_lower),
+                model_upper=moved(result.model_upper),
+            ),
+            values,
+        )
+
+    def _pattern_attr(self) -> dict[str, Any] | None:
+        """What the pattern learner did, for the forecast's attributes."""
+        if self._held_from is not None:
+            return {"pattern": "held", "held_from": self._held_from.isoformat()}
+        if not self._pattern_eligible:
+            return None
+        if self._pattern_cache:
+            return self._pattern_cache[2]
+        return {"pattern": self._pattern_state}
 
     # -- coordinator tick (cheap: inference only) ------------------------------
 
@@ -2428,13 +2812,14 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "trained_at": None,
                 "training_points": 0,
                 "model_type": None,
+                "near_model_type": None,
                 "validation_mae": {},
                 "validation_mase": {},
                 "mase_scale_points": 0,
                 "resample_minutes": 0,
                 "training_span_days": 0.0,
                 "residual_drift_status": asdict(self._residual_drift_status),
-                "forecast_skill": skill_status(getattr(self, "_skill_pairs", [])),
+                "forecast_skill": skill_status(getattr(self, "_skill_hours", [])),
                 "model_schema_stale": False,
                 "last_retrain_error": self._last_retrain_error,
             }
@@ -2485,6 +2870,16 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             now_utc - lag_lookback,
             now_utc,
             convert_power=self._convert_power_for_target,
+        )
+        recent_load_values = await self._async_without_charging(
+            recent_load_values,
+            lambda sensor: self._async_fetch_recorder_history(
+                sensor,
+                now_utc - lag_lookback,
+                now_utc,
+                convert_power=True,
+                gap_markers=True,
+            ),
         )
 
         # Resolve the LAST cycle's near-term prediction against what
@@ -2557,6 +2952,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._run_hold_learned_when_off,
                 run_started,
                 burst_stopped,
+                now_utc,
             )
 
         result: PredictionResult = await self.hass.async_add_executor_job(
@@ -2564,10 +2960,15 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         preds = result.values
         if self._pattern_eligible:
-            result = await self._async_pattern_adjust(timestamps, result, now_utc)
+            result = await self._async_pattern_adjust(
+                timestamps, result, now_utc, temp_forecast, recent_load_values
+            )
             preds = result.values
         # nimbus #1847: away times take the away profile.
         preds, away = self._occupancy_adjust(timestamps, preds)
+        result, preds = await self._async_hold_forecast(
+            timestamps, result, preds, now_utc
+        )
         has_model_bounds = (
             result.model_lower is not None and result.model_upper is not None
         )
@@ -2647,6 +3048,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # added the same way should follow this same defensive pattern from day one,
             # not direct attribute access, until proven safe against every deployed .pkl.
             "model_type": getattr(self._trained, "model_type", None),
+            "near_model_type": getattr(self._trained, "near_model_type", None),
             "validation_mae": self._trained.validation_mae,
             "validation_mase": self._trained.validation_mase,
             # nimbus issue #351: the metric that actually decides
@@ -2676,15 +3078,9 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # nimbus #2129: the runs a bursty load was learned to make.
             "run_profile": _run_profile_attr(self._trained),
             # What the pattern learner did (ml/pattern.py).
-            "pattern": (
-                None
-                if not self._pattern_eligible
-                else self._pattern_cache[2]
-                if self._pattern_cache
-                else {"pattern": self._pattern_state}
-            ),
+            "pattern": self._pattern_attr(),
             "residual_drift_status": asdict(self._residual_drift_status),
-            "forecast_skill": skill_status(getattr(self, "_skill_pairs", [])),
+            "forecast_skill": skill_status(getattr(self, "_skill_hours", [])),
             # nimbus issue #373 (Mark Purcell, codebase review): operator-
             # visible signal that this is an older-schema model being
             # served as a fallback while a fresh retrain runs in the
@@ -2841,6 +3237,43 @@ def _predict_now_then_clock(
             model_upper=list(head.model_upper) + list(tail.model_upper),
         )
     return PredictionResult(values=values)
+
+
+def _held(
+    recent: list[tuple[datetime, float]], now_utc: datetime
+) -> tuple[float, float] | None:
+    """The lowest and highest reading in force over the last few minutes
+    (load_pattern.HELD_MINUTES), or None when the newest is too old to say."""
+    good = sorted((t, v) for t, v in recent if math.isfinite(v))
+    if not good or good[-1][0] < now_utc - 3 * timedelta(
+        minutes=load_pattern.HELD_MINUTES
+    ):
+        return None
+    since = now_utc - timedelta(minutes=load_pattern.HELD_MINUTES)
+    before = [v for t, v in good if t <= since]
+    values = before[-1:] + [v for t, v in good if t > since]
+    return min(values), max(values)
+
+
+def _big_change(cache: tuple, seen: tuple) -> bool:
+    """Whether a big load started or stopped since the forecast in `cache` was
+    made. Each change counts once: what that forecast had already seen and
+    could not explain is not a reason to make it again."""
+    _quarter, learned, _summary, (subs, band) = cache
+    sub_now, held = seen
+    if any(
+        abs(kw - subs.get(sensor, 0.0)) > load_pattern.SUB_ON_KW
+        for sensor, kw in sub_now.items()
+    ):
+        return True
+    if not learned or held is None:
+        return False
+    jump = load_pattern.JUMP_KW
+    if held[0] - jump <= learned[0] <= held[1] + jump:
+        return False
+    return band is None or any(
+        abs(a - b) > jump for a, b in zip(held, band, strict=True)
+    )
 
 
 def _last_before(

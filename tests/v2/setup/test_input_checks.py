@@ -350,6 +350,7 @@ def test_a_broken_registry_never_breaks_the_price_check(monkeypatch, providers):
         const.SUBENTRY_TYPE_BATTERY_TOWER,
         const.SUBENTRY_TYPE_CONTROLLABLE_LOAD,
         const.SUBENTRY_TYPE_BATTERY_PARTICIPANT,
+        const.SUBENTRY_TYPE_HOUSEHOLD_MEMBER,
     }
     assert (
         type(
@@ -376,6 +377,23 @@ def test_a_broken_registry_never_breaks_the_price_check(monkeypatch, providers):
     )
     assert sd.resolve_geocoded_region_and_prefix([phone, other]) == (None, None)
     assert sd.resolve_geocoded_region_and_prefix([asleep]) == (None, None)
+
+    # test_a_phone_that_travels_says_nothing_about_the_home (nimbus-issues 53):
+    # either app's spelling of where it is; the phone left at home still counts.
+    home = (-27.47, 153.03)
+    away = SimpleNamespace(
+        entity_id="sensor.phone_geocoded_location",
+        state="1 Elizabeth St, Hobart TAS 7000, Australia",
+        attributes={"Location": [-42.88, 147.33]},
+    )
+    here = SimpleNamespace(
+        entity_id="sensor.tablet_geocoded_location",
+        state="1 Queen St, Brisbane QLD 4000, Australia",
+        attributes={"location": [-27.5, 153.0]},
+    )
+    assert sd.resolve_geocoded_region_and_prefix([away], home) == (None, None)
+    assert sd.resolve_geocoded_region_and_prefix([away, here], home) == ("QLD1", "400")
+    assert sd.resolve_geocoded_region_and_prefix([phone], home) == ("QLD1", "400")
 
 
 # --- the pricing source profiles ------------------------------------------------------------------

@@ -22,7 +22,7 @@ def _make_bare_coordinator(title: str = "Pool Pump") -> NimbusCoordinator:
     coord = NimbusCoordinator.__new__(NimbusCoordinator)
     coord.subentry = MagicMock(title=title)
     coord._residuals = []
-    coord._skill_pairs = []
+    coord._skill_hours = []
     coord._residual_drift_flagged = False
     return coord
 
@@ -44,40 +44,59 @@ def test_a_broken_check_logs_a_warning_and_never_raises(caplog):
     assert len(caplog.records) == 1
     assert "failed" in caplog.records[0].getMessage().lower()
 
-    # test_the_warning_judges_skill_against_the_simple_guess (household, 13
-    # Dec 2026: warn only when a forecast loses its edge over "the reading
-    # stays as it is", never because its error grew for an honest reason).
+    # test_the_drift_warning_weighs_a_day_against_its_own_days (household, 13
+    # Dec 2026: warn by design, with no forecast left out).
     from custom_components.nimbus_load import anomaly
 
-    day = anomaly.SKILL_PAIRS_STORED
-    recent = anomaly.SKILL_RECENT_WINDOW
-    usual = [(0.2, 0.5)] * (day - recent)  # usually 40 % of the guess's error
+    def days(*each, hours=24):
+        """One (error, change) per day, oldest first; `hours` with readings."""
+        return [
+            (24 * d + h, e * 30, m * 30, 30)
+            for d, (e, m) in enumerate(each)
+            for h in range(24 - hours, 24)
+        ]
+
+    usual = [(0.2, 0.1)] * 7  # worse than "it stays as it is", every day: normal
     cases = [
-        # Weather turns / the plan moves a battery: both errors grow together.
-        (usual + [(0.8, 2.0)] * recent, False),
-        # The forecast really slips: now worse than the simple guess.
-        (usual + [(0.6, 0.5)] * recent, True),
-        # A little worse but still beating the guess: not flagged.
-        (usual + [(0.35, 0.5)] * recent, False),
-        # Too little history: not watching.
-        ([(0.6, 0.5)] * recent, False),
+        (days(*usual, (0.2, 0.1)), False),
+        # A stormy day, or a battery on a busier plan: the reading moved more too.
+        (days(*usual, (0.8, 0.4)), False),
+        # A calm day: worse for the change, but no bigger error than usual.
+        (days(*usual, (0.2, 0.01)), False),
+        # The forecast slips: a bigger error with the reading moving as usual.
+        (days(*usual, (0.5, 0.1)), True),
+        # It was that bad four days ago (a load that runs some days): normal here.
+        (days(*usual[:3], (0.45, 0.1), *usual[:3], (0.5, 0.1)), False),
+        # Three days before is too few to go by; so is a day of gaps.
+        (days(*usual[:3], (0.5, 0.1)), False),
+        (days(*usual, (0.5, 0.1), hours=19), False),
+        # Always exactly right (a load that is off): nothing to weigh.
+        (days(*[(0.0, 0.0)] * 7, (0.5, 0.1)), False),
     ]
-    for pairs, warned in cases:
+    for n, (hours, warned) in enumerate(cases):
         caplog.clear()
         coord = _make_bare_coordinator()
-        coord._skill_pairs = list(pairs)
+        coord._skill_hours = hours
         with caplog.at_level(logging.WARNING, logger=_LOGGER_NAME):
             coord._check_residual_drift()
-        lost = [r for r in caplog.records if "lost its edge" in r.getMessage()]
-        assert bool(lost) is warned, (pairs[-1], len(pairs))
-    status = anomaly.skill_status(usual + [(0.8, 2.0)] * recent)
-    assert status["watching"] and abs(status["recent_skill"] - 0.4) < 1e-9
+            coord._check_residual_drift()  # said once, not every hour
+        worse = [r for r in caplog.records if "has got worse" in r.getMessage()]
+        assert len(worse) == int(warned), n
+    status = anomaly.skill_status(cases[1][0])
+    assert status["watching"] and status["days_before"] == 7
+    assert abs(status["times_error"] - 4) < 1e-9
+    assert abs(status["times_for_the_change"] - 1) < 1e-9
+    # Nights are inside each day: a solar forecast that is right all night and
+    # 0.4 out by day is the same at noon and at midnight.
+    solar = [
+        (h, 0.4 if 6 <= h % 24 < 18 else 0.0, 0.3 if 6 <= h % 24 < 18 else 0.0, 1)
+        for h in range(24 * 8)
+    ]
+    for end in range(24 * 6, 24 * 8 + 1):
+        assert anomaly.detect_skill_loss(solar[:end]) is None, end
 
-    # test_skill_is_judged_fifteen_minutes_ahead_against_the_reading_then
-    # (review, 13 Dec 2026: the guess and the "actual" were the same reading,
-    # so the skill meant nothing). A forecast made now for 15 minutes ahead,
-    # with the reading now as the simple guess, is judged against the
-    # reading at that time, through the coordinator's own two steps.
+    # test_a_forecast_is_judged_fifteen_minutes_ahead_against_the_reading_then:
+    # through the coordinator's own two steps, and saved as each hour closes.
     import asyncio
     from datetime import UTC, datetime, timedelta
     from unittest.mock import AsyncMock
@@ -87,7 +106,6 @@ def test_a_broken_check_logs_a_warning_and_never_raises(caplog):
     preds = [1.0, 1.5, 2.0, 2.8, 2.9, 3.0] + [3.0] * 6
     coord = _make_bare_coordinator()
     coord._skill_pending = []
-    coord._skill_pairs = []
     coord.hass = MagicMock()
     coord.hass.async_add_executor_job = AsyncMock(return_value=None)
     coord._queue_skill_check(grid, preds, [(t0 - timedelta(seconds=20), 1.0)], t0)
@@ -96,9 +114,19 @@ def test_a_broken_check_logs_a_warning_and_never_raises(caplog):
     readings = [(t0, 1.0), (grid[3] - timedelta(seconds=10), 3.0), (later, 3.1)]
     asyncio.run(coord._async_resolve_skill(readings, later))
     assert coord._skill_pending == []
-    ((model_err, guess_err),) = coord._skill_pairs
-    assert abs(model_err - 0.2) < 1e-9 and abs(guess_err - 2.0) < 1e-9
+    ((hour, error, change, count),) = coord._skill_hours
+    assert (hour, count) == (int(t0.timestamp() // 3600), 1)
+    assert abs(error - 0.2) < 1e-9 and abs(change - 2.0) < 1e-9
+    coord.hass.async_add_executor_job.assert_not_awaited()  # the hour is still open
     # Not yet due: kept, nothing judged.
     coord._queue_skill_check(grid, preds, [(t0, 1.0)], t0)
     asyncio.run(coord._async_resolve_skill(readings, t0 + timedelta(minutes=5)))
-    assert len(coord._skill_pending) == 1 and len(coord._skill_pairs) == 1
+    assert len(coord._skill_pending) == 1 and coord._skill_hours[0][3] == 1
+    # The next hour closes this one: saved once, then the new hour starts.
+    coord._skill_pending = [(t0 + timedelta(hours=1), 3.0, 3.0)]
+    asyncio.run(coord._async_resolve_skill(readings, t0 + timedelta(hours=1)))
+    coord.hass.async_add_executor_job.assert_awaited_once()
+    assert [h[0] - hour for h in coord._skill_hours] == [0, 1]
+    # Older than eight days drops off.
+    kept = anomaly.add_skill(coord._skill_hours, hour + 192, 0.1, 0.1)
+    assert [h[0] - hour for h in kept] == [1, 192]

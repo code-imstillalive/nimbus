@@ -177,7 +177,7 @@ Do not assume that the Forecaster remains available on an unsupported platform.
 5. Check the source sensors in **History**.
 
 Use power sensors in W or kW, not cumulative energy meters in kWh.
-For prices, `30 c/kWh` means `0.30 $/kWh`, not `30 $/kWh`.
+For prices, `30 c/kWh` (or `30 ct/kWh`) means `0.30 $/kWh`, not `30 $/kWh`.
 Confirm that the selected solar forecast exposes intervals, not only a daily total.
 Use the [configuration reference](configuration-reference.md) for the available fields.
 
@@ -283,7 +283,8 @@ Do not select a forecast or an optimiser output as its source.
 4. **Role** → leave as **Other**. (Battery, Solar and Grid mark a signal for the dashboard
    cards and keep it out of the Solver's household-load list. If your inverter has a second
    sensor for the whole house's total, such as a "Total Load" beside a "Consumed Power", add it
-   with Role **Whole house** so the Power Flow card doesn't draw it again as a circuit.
+   with Role **Whole house** (not the signal the Solver plans with: the pattern learner
+   runs on role *Other* only) so the Power Flow card doesn't draw it again as a circuit.
    [§16](#16-the-topology-diagram) shows which roles the topology diagram reads.)
 5. Submit.
 
@@ -482,7 +483,7 @@ Leave the remaining fields blank initially.
 | **🔴 Live export (sell) price sensor ($/kWh)** | What you are paid to export, right now. It must follow the live price; on LocalVolts, Sell Flex Up, not Sell Rate All Var. |
 | Source 2, AEMO (regional forecast, price now, TNI and DLF code sensors) | NEM sites: your region's forecast and 5-minute price, and your provider's TNI and DLF code sensors if it has them. Otherwise **leave blank.** [§18](#18-optional-inputs) |
 | Sources 3 and 4 (other price forecasts) | **Leave blank** to start. Add another forecast later to compare; it counts in the blend only once it has been scored. |
-| Advanced (site postcode, price-event simulation, DNSP envelopes) | **Leave blank**, except **Site postcode** if you'd like Nimbus's flex telemetry to know your region and Home Assistant has no single phone location (see [Configuration reference](configuration-reference.md)). The rest: [§18](#18-optional-inputs) |
+| Advanced (site postcode, price-event simulation, DNSP envelopes) | **Leave blank**, except **Site postcode** if you'd like Nimbus to know your region without relying on a phone (see [Configuration reference](configuration-reference.md)). The rest: [§18](#18-optional-inputs) |
 
 ![Solver Grid Prices, screen 2 of 3, with the two required price sensors set](images/setup/solver-wizard-2-prices.png)
 
@@ -530,7 +531,12 @@ The UI helper route requires Home Assistant's `default_config` integration.
 
 ### Screen 3 of 3: "Solver: Solar & Load Forecasts"
 
-**Two required fields out of fourteen.**
+The Solver needs two of the fourteen fields.
+
+**Don't have one of them yet?** Leave it empty and submit: your answers so far are
+saved, and a Repair says what is still missing. Nimbus can make both for you: the
+load forecast from a Power Signal ([§5](#5-create-the-forecast-the-solver-needs)), and a
+solar forecast with **Configure → Solar forecaster**. Then come back to this page.
 
 | Field | What to put |
 |---|---|
@@ -827,19 +833,25 @@ Check power limits too. An `optimal` result can still use incorrect configuratio
 
 ## 9. Put a dashboard on it
 
-Nimbus ships four custom cards, installed automatically with the integration:
+Nimbus ships its own cards, installed automatically with the integration:
 there is nothing to copy into `www/` and no resource to register by hand.
 
 | Card | Shows |
 |---|---|
 | **Control Panel** (`custom:nimbus-dispatch-card-v4`) | The live plan: what it is doing now, why, prices, SoC, upcoming schedule |
 | **Topology** (`custom:nimbus-topology-card`) | An animated diagram of power flowing between solar, battery, house and grid. Set it up with [§16](#16-the-topology-diagram) |
+| **Scorecard** (`custom:nimbus-scorecard-card`) | Last night's plan against what happened, drawn, and what the learned prices are worth here |
+| **Lightstream** (`custom:nimbus-lightstream-card`) | Every tab on [one full-screen page](dashboards.md#lightstream), as a dashboard of its own |
 | **Regret** (`custom:nimbus-regret-card`) | Yesterday's score: what the plan captured vs what perfect foresight would have |
 | **Forecaster** (`custom:nimbus-forecast-card`) | The Power Signals and Load Forecasts charts, built automatically from your own Loads and Power Signals |
 
 ### The fastest way in
 
-Start with a sensor-only **Entities** card.
+**Settings → Dashboards → + Add Dashboard → Nimbus** gives you every standard
+tab, filled in for your home and
+[kept up to date by itself](dashboards.md#self-updating-tabs).
+
+For a single card of your own, start with a sensor-only **Entities** card.
 It needs no mode selector, armed helper or household-specific sensor placeholders.
 
 1. Open **Settings → Dashboards → + Add Dashboard**.
@@ -1079,7 +1091,7 @@ Examples include hot water, a pool pump and an EV charger.
 | Running above (kW) | For a load that runs in bursts: a washer, an oven, an AC, an EV charger. While it draws at least this much, the forecast holds its current draw for the hold below, then nothing; while it is below this, nothing is forecast for it. Checked every 2 minutes, so a run that keeps going keeps extending and a switch-off clears it. Example: `0.6`. Leave blank to use the learned forecast instead. |
 | Hold while running (hours) | How long a running load is forecast to keep going from its latest reading. Default `1`. |
 | While off, forecast its usual runs | Only with Running above. Off (the default): nothing is forecast while the load is off. On: the runs it usually makes, learned from its history, are forecast instead. Use it for a load with a regular pattern, such as an AC on hot afternoons. |
-| Part of another circuit | Only when another Load's or Power Signal's meter already measures this one: a pool pump wired on Circuit 1, a fridge on the kitchen circuit. Pick that circuit. The Power Flow card then lists this one under the circuit's bubble with its power, and the rest as "other"; the Topology card shows its tile indented under the circuit's. One level only: a circuit with devices under it can't itself be part of another. Removing the circuit unlinks them. It also changes the forecast: the circuit's learned forecast takes this one out and forecasts it as its own part (a car charger inside a whole-house total, say), so a one-off charge isn't learned as house usage and a charge in progress is expected to carry on for a typical length. The same question is on a Power Signal whose role is Other. With device setup in `active`, a change here shows once under **Settings → Repairs**; choose **Keep my change** to record it. |
+| Part of another circuit | Only when another Load's or Power Signal's meter already measures this one: a pool pump wired on Circuit 1, a fridge on the kitchen circuit. Pick that circuit. The Power Flow card then lists this one under the circuit's bubble with its power, and the rest as "other"; the Topology card shows its tile indented under the circuit's. One level only: a circuit with devices under it can't itself be part of another. Removing the circuit unlinks them. For a load that usually runs at 5 kW or more it also changes the forecast: the circuit's learned forecast takes it out and forecasts it as its own part (a car charger inside a whole-house total, say), so a one-off charge isn't learned as house usage and a charge in progress is expected to carry on for a typical length. A smaller one stays in the circuit's forecast. The same question is on a Power Signal whose role is Other. With device setup in `active`, a change here shows once under **Settings → Repairs**; choose **Keep my change** to record it. |
 
 **Expected outcome:** `sensor.nimbus_<name>_forecast` per load, plus the whole-house
 roll-up `sensor.nimbus_household_load_total_forecast`. Each Load also gets its own
@@ -1175,6 +1187,10 @@ The quoted labels match the interface. Select values appropriate to the applianc
 household battery is already configured in Solver settings and is always the `home`
 participant: do not add it again.
 
+**Which one is used first.** The home battery. Where two choices cost the same, it is
+charged and discharged before a participant. A participant goes first only where that
+earns more, for example because it loses less or has to be full by a departure time.
+
 Core fields: name, capacity, SoC sensor, power sensor, **"Positive reading means
 charging"** (check a real reading while it is charging: conventions differ by
 vendor), max charge/discharge power, min/max SoC, efficiency.
@@ -1187,10 +1203,15 @@ EV-specific fields worth knowing:
 | States that mean available | Optional, comma-separated, e.g. `Charging, Connected` for a charger status sensor (case is ignored). Blank: `on` for a binary_sensor, input_boolean or switch, `home` for a device_tracker or person. A plain sensor needs its states listed, otherwise it never counts as available. If the entity reported real states for 7 days and none is in the list, a Repair names them |
 | Departure hour + Required SoC by departure | Set both to define the planning target. Check availability, achievable charging time and actual SoC before departure. |
 | Departure / Required charge by departure (entities) | Each car also gets `time.nimbus_<car>_departure` and `number.nimbus_<car>_required_charge_by_departure`, so you can change them from a dashboard, your phone or an automation without opening Configure; the next plan uses them, with no reload. The departure counts to the minute. A required charge of 0 means no deadline. The latest change wins: a Configure save that changes these fields resets the entities to the form's values. |
+| Charger start cost (entity, cars only) | `number.nimbus_<car>_charger_start_cost`, $ per start, default 0.10. The plan pays it each time the car's charging starts, so it keeps charging in steady blocks and only stops and restarts when that gains more than this (with only solar, the house battery and the car are worth almost the same, and the charger used to switch on and off). Raise it for calmer charging; 0 turns it off. Starts are counted for the next 6 hours of the plan; any charging after that costs one start, whatever its rate. |
+| Charger minimum (entity, cars only) | `number.nimbus_<car>_charger_minimum_kw`, kW, default 1.4 (6 A on one phase; a three-phase charger's 6 A is about 4.1). While the plan charges the car it charges at no less than this, so the charger is never asked for a rate it cannot hold. It is never more than the charger can give in that period, and the last few minutes before the car is full may be planned below it. It applies to the next 6 hours of the plan; further out the plan may show less, and holds the minimum once that time is within 6 hours. Used only while Charger start cost is above 0. |
+| Car awake draw while charging (entity, cars only) | `number.nimbus_<car>_car_awake_draw_kw`, kW, default 0 (off). What the car draws at the wall while it is awake to charge, on top of the charge itself, so a slow charge (awake for longer) costs what it really does. The plan counts it as load while the car charges in the next 6 hours, and further out as if the car charged at its full rate. Leave it at 0 if the car's charging efficiency was measured from wall to battery: the draw is already in it. |
 | Live charge-limit entity | Uses the vehicle's charge limit instead of the configured Max SoC for that solve |
 | Trip calendar | Include distance in the event title, such as "Trip to Brisbane 120 km". Events without distance are ignored. |
+| Take trip energy out of the battery (experimental) | Off by default. With a Trip calendar set, the plan lowers the car's battery by each trip's energy while the event runs, so it shows how empty the car comes back and how much room it then has. The car counts as away from the start of the plan period it leaves in until the event ends, and every trip in the plan gets its own charge target, not only the next one. The driving has no price and is not part of the house's use. If a second trip is too soon after the first to charge for, the plan charges what it can and publishes the shortfall. A trip that needs more than the car holds stops at its Min SoC, as the car has to charge on the way. If an availability sensor says the car is home during an event, that trip is left out. A charge or discharge power forecast entity still decides when the car can be used |
 | Shared charger group + max kW | Constrains combined planned charging power for a shared charger. Its batteries all charge or all discharge in a period: one is never charged from another through the charger |
-| Report as | What flex telemetry calls this battery. *Automatic* (the default): a vehicle when a Departure hour or a Trip calendar is set, otherwise a stationary battery. *Vehicle* or *Stationary battery* overrides that, for a car without departure settings or a house battery given a departure deadline for another reason. Changes nothing in the plan |
+| Report as | Whether this battery is a car. A car gets the charger start cost and charger minimum (0.142.0), and flex telemetry reports it as a vehicle. *Automatic* (the default): a car when a Departure hour, a Trip calendar, a charger session entity or a charger-car entity is set, otherwise a stationary battery. *Vehicle* or *Stationary battery* overrides that |
+| Charging is in the whole-house meter | The plan's current period uses the live Whole-house cross-check sensor as the house load, and the forecast on that sensor learns from its history. If the meter includes this battery's charging, it is taken off both, so a car charging inside the house is not counted twice. *Automatic* (the default): taken off only while the meter reads at least that much (with 0.5 kW or 10 % of room for the two sensors updating at different moments), because a charge bigger than the whole meter cannot be inside it. *Inside* always takes it off. *Outside* never does: choose it for a charger the meter never sees, such as a DC charger on the inverter's DC side, where Automatic could still take off a small charge while the house uses more (a 1.4 kW DC charge against a 2 kW meter reads as 0.6 kW of house). With two cars on Automatic, the meter's room is shared out in the order the participants were added |
 
 ### Where the car is plugged in, and when it can be used
 
@@ -1564,7 +1585,7 @@ Otherwise, its step value continues into later periods.
 
 From Developer Tools → Actions, or any automation:
 
-**Configure → Device setup** does the same from the hub's own settings, with no actions to type: in `legacy`, a **dry run** of what the device setup would build from your settings, and a tick to move to `shadow` when it is clean; in `shadow` or `active`, **Review what Nimbus finds** (new sources, renames and new devices ticked, an alternative to a source you confirmed never), **Edit a source** (choose another sensor for one thing a device measures; Nimbus checks it reads, with its unit, before saving), **Control** (allow Nimbus to run a controllable load, one load at a time, recorded with who and when; untick to stop it at once; finishing setup never allows it) and **Mode**. The actions below remain for automations.
+**Configure → Device setup** does the same from the hub's own settings, with no actions to type: in `legacy`, a **dry run** of what the device setup would build from your settings, and a tick to move to `shadow` when it is clean; in `shadow` or `active`, **Review what Nimbus finds** (new sources, renames and new devices ticked, an alternative to a source you confirmed never; solar, a battery or a load that may be one you already have is asked about on its own page, with nothing ticked, and the answer can be taken back there), **Edit a source** (choose another sensor for one thing a device measures; Nimbus checks it reads, with its unit, before saving), **Control** (allow Nimbus to run a controllable load, one load at a time, recorded with who and when; untick to stop it at once; finishing setup never allows it) and **Mode**. The actions below remain for automations.
 
 Three of these change your settings, so only an administrator can run them: `nimbus_load.set_controllable_load`, `nimbus_load.device_contract_set_mode` and `nimbus_load.device_contract_confirm`.
 
@@ -1574,7 +1595,7 @@ Three of these change your settings, so only an administrator can run them: `nim
 | `nimbus_load.solve_now` | Run one solve immediately: useful on a real price change rather than guessing a cron time. If a solve is already running, one more runs straight after it |
 | `nimbus_load.compute_quality_report` | Score any past window on demand |
 | `nimbus_load.rescore_history` | Re-score the last N days after a formula change. **Each day is a full oracle solve: start with 2 or 3** |
-| `nimbus_load.flex_telemetry_record` | Returns a nem-flex-telemetry v2.0 record. Needs `switch.nimbus_solver_flex_signals_enabled` on, which costs real solve time. Each Battery Participant is reported with `kind` `ev` or `stationary_battery` by its *Report as* setting (§14); on *Automatic*, `ev` when a departure hour or a trip calendar is set |
+| `nimbus_load.flex_telemetry_record` | Returns a nem-flex-telemetry v2.0 record. Needs `switch.nimbus_solver_flex_signals_enabled` on, which costs real solve time. Each Battery Participant is reported with `kind` `ev` or `stationary_battery` by its *Report as* setting (§14); on *Automatic*, `ev` when a departure hour, a trip calendar, a session or charger-car entity is set |
 | `nimbus_load.device_contract_preview` | A dry run of the new device setup on your install: which devices it would build, any conflict between your settings, and every setting that would change (none, on a clean install). Changes nothing |
 | `nimbus_load.device_contract_set_mode` | `shadow` keeps a copy of the device setup alongside your settings, and is refused unless the dry run is clean. `legacy` goes back. `active` (from `shadow`, on a clean dry run) puts the device setup in charge; entering it changes no setting. Going back to `legacy` leaves your settings as they are. In active, a setting you change elsewhere raises a Repair: *Keep my change* or *Restore*. In active, the Forecaster's power inputs, the Solver's solar forecast and whole-house load forecast, and an import or export price sensor that isn't a recognised provider's are read through the device setup: the same sensors as before, plus Open-Meteo and Solcast when auto-include is on. A setup imported before 0.94.492 keeps the Solver's own solar and load readings until it is imported again. The same choice is `select.nimbus_device_setup_mode`, on the Solver tab under the price-safety cards. Its attributes give the dry run's counts, and `dry_run_problem_list` names each problem by its code and where it is in the setup. In shadow or active, a power sensor with no unit, or a misspelt one, raises a Repair asking whether it reads W or kW (fixing the sensor's own unit clears it too); active waits until each is answered. `sensor.nimbus_device_readiness` says how many of Nimbus's four functions (observe, forecast, plan, score) are ready, and for each one that is not, what it needs and what would satisfy it; a model still training reads `training`, not a fault |
 | `nimbus_load.device_contract_discover` | What Nimbus finds from your Energy Dashboard and recognised price providers (LocalVolts v2, Amber Express, Amber Electric): the devices and sources it proposes, the questions it needs answered, and what it read but did not use. With a stored device setup, the differences against it: a source for something the setup already reads is offered as an alternative, never asked again as a question. When the Energy Dashboard lists several grid import (or export) statistics, Home Assistant adds them together, so Nimbus names them and binds none rather than asking you to pick one. Changes nothing |

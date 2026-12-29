@@ -1241,6 +1241,21 @@ def save_plan_state(
                     "battery_name": plan.batteries[0].name
                     if plan.batteries
                     else "home",
+                    # Every battery's own plan by name, cars included (13 Dec
+                    # 2026). The arrays above are the SUM over all of them
+                    # (Plan.battery_charge_kw), so with a car the next solve
+                    # read home + car as the home battery's previous plan and
+                    # never knew the car at all: the cars' keep rule
+                    # (solver_plan.period0_participant_hysteresis, #2794) had
+                    # nothing to compare with.
+                    "batteries": [
+                        {
+                            "name": b.name,
+                            "charge_kw": [float(x) for x in b.charge_kw],
+                            "discharge_kw": [float(x) for x in b.discharge_kw],
+                        }
+                        for b in plan.batteries
+                    ],
                 },
                 f,
             )
@@ -1435,6 +1450,26 @@ _ROW_REASON_KW = solver_shared.DISPATCH_MODE_DEADBAND_KW
 
 def _sell_value(row: dict[str, Any]) -> float:
     return float(row.get("export_price") or 0.0) + float(row.get("bonus_price") or 0.0)
+
+
+def price_before_fees(
+    forecast: list[dict[str, Any]], import_price: list[float], fees: list[float]
+) -> None:
+    """Names each row's buy price before fees where neither
+    `import_price_raw` nor a consolidated price is that already.
+
+    The rest of the difference is not a fee: past the first price source's
+    rows a second source sets the price, and the trust easing, the
+    false-spike guard and the learned correction move it. The tables showed
+    all of it as Fees, on a home with none (Mark Purcell, 29 Dec 2026)."""
+    for row, price, fee in zip(forecast, import_price, fees, strict=False):
+        said = row.get("import_price_raw")
+        if row.get("import_price_source") == "consolidated":
+            moved = row.get("consolidated_import_price")
+            said = said if moved is None else moved
+        before = round(float(price) - fee, 4)
+        if said is None or abs(before - said) > 0.00015:
+            row["import_price_before_fees"] = before
 
 
 def plan_row_reasons(
@@ -2719,24 +2754,23 @@ def publish_plan(
         }
         for i in range(n_periods)
     ]
-    # nimbus #1654 step 1: a Hold while importing stands only when it pays
-    # (solver_plan.period0_hold_check re-solved it); period 0 only, the one
-    # the inverter acts on. Record-only while HOLD_CHECK_ACTS is False.
-    if (
-        solver_shared.HOLD_CHECK_ACTS
-        and forecast
-        and getattr(plan, "period0_hold_check", None)
-        in ("self_consume", "self_consume_switch_cap")
-    ):
-        forecast[0]["dispatch_hold"] = False
     if forecast:
         _steady_solar_charge(forecast[0], now)
-        # Period 0's mode follows the two adjustments above: a Hold that does
-        # not pay, or a brief shortfall under a solar charge, is self-consume.
+        # Period 0's mode follows the adjustment above: a brief shortfall
+        # under a solar charge is self-consume.
         if forecast[0].get(
             "dispatch_mode"
         ) == solver_shared.DISPATCH_MODE_HOLD and not forecast[0].get("dispatch_hold"):
             forecast[0]["dispatch_mode"] = solver_shared.DISPATCH_MODE_SELF_CONSUME
+    flat_fee = sw._cfg_num(cfg, "solver_flat_fee_rate", 0.0)
+    price_before_fees(
+        forecast,
+        import_price,
+        [
+            sw.import_fee_rate(cfg, sw._local(t).hour) + flat_fee
+            for t in grid_times[:n_periods]
+        ],
+    )
     p2p_short = p2p_block_short(plan, forecast)
     # Mark Purcell's audit, rule 12: every row says why (plan_row_reasons()),
     # after the period-0 adjustments above so period 0's code matches its mode.
@@ -2928,20 +2962,14 @@ def publish_plan(
                 plan, "direction_exclusivity", "not_checked"
             ),
             "direction_two_way_pairs": getattr(plan, "direction_two_way_pairs", 0),
-            # nimbus #1654: what the period-0 direction hysteresis did.
+            # What the rule for a change of mode in period 0 did
+            # (solver_plan.period0_mode_gate) and what the change earns, $.
             "period0_hysteresis": getattr(plan, "period0_hysteresis", "off"),
             "period0_hysteresis_delta": getattr(plan, "period0_hysteresis_delta", None),
-            # nimbus #1654 step 1: whether period 0's Hold pays (see
-            # solver_plan.period0_hold_check) and by how much, $.
+            # nimbus #1654 step 1, a record: whether period 0's Hold pays
+            # (solver_plan.period0_hold_check) and by how much, $.
             "period0_hold_check": getattr(plan, "period0_hold_check", "not_holding"),
             "period0_hold_check_delta": getattr(plan, "period0_hold_check_delta", None),
-            # Only on a record-only flip the switch backstop would have refused
-            # had the check acted (absent otherwise).
-            **(
-                {"period0_hold_check_would_cap": True}
-                if getattr(plan, "period0_hold_check_would_cap", None)
-                else {}
-            ),
             # nimbus #2573: the home battery's own planned power now (+
             # discharge, - charge). The state stays the fleet total; a
             # dispatcher driving the house inverter follows this one. On a
@@ -2990,6 +3018,7 @@ def publish_plan(
                 [row.get("hours") for row in forecast],
                 [row.get("time") for row in forecast],
                 fleet_capacity_kwh,
+                charge_discharge_efficiency,
             ),
             # nimbus issue #756-golden-CI-flake: rounded to match every
             # sibling KPI's own precision (total_cost_with_fixed_costs,

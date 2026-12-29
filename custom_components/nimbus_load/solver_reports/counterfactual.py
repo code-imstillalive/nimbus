@@ -29,6 +29,11 @@ except ImportError:  # pragma: no cover - standalone/cron path
 
 
 try:
+    from .. import price_intervals, report_helper
+except ImportError:  # pragma: no cover - standalone/cron path
+    import price_intervals  # type: ignore[no-redef]
+    import report_helper  # type: ignore[no-redef]
+try:
     from .. import solver_shared
 except ImportError:  # pragma: no cover - standalone/cron path
     import solver_shared  # type: ignore[no-redef]
@@ -118,11 +123,17 @@ def compute_nimbus_only_soc_counterfactual(cfg: dict, day: datetime) -> dict | N
     if not solar_hist or not load_hist or not soc_hist:
         return None
 
-    import_price_hist = sw.fetch_entity_history_range(
-        cfg["solver_import_price_sensor"], day_start, day_end
+    import_price_hist = price_intervals.history_in_dollars(
+        cfg["solver_import_price_sensor"],
+        sw.fetch_entity_history_range(
+            cfg["solver_import_price_sensor"], day_start, day_end
+        ),
     )
-    export_price_hist = sw.fetch_entity_history_range(
-        cfg["solver_export_price_sensor"], day_start, day_end
+    export_price_hist = price_intervals.history_in_dollars(
+        cfg["solver_export_price_sensor"],
+        sw.fetch_entity_history_range(
+            cfg["solver_export_price_sensor"], day_start, day_end
+        ),
     )
 
     min_pct = sw._cfg_num(cfg, "solver_battery_min_soc_percent", 5.0)
@@ -300,7 +311,8 @@ def compute_nimbus_only_soc_counterfactual(cfg: dict, day: datetime) -> dict | N
             # exists to honestly answer "what would Nimbus-only SoC have
             # been," which stops being true if it used a different
             # degeneracy-smoothing behaviour than the real solve did.
-            plan = network.build_plan(
+            plan = report_helper.run(
+                network.build_plan,
                 periods=periods,
                 grid=grid,
                 batteries=[battery],
@@ -430,8 +442,9 @@ def publish_nimbus_only_soc_counterfactual(cfg: dict, now: datetime) -> None:
         # solver_shared.resolve_real_entity_id() -- see publish_daily_quality_report()'s
         # matching comment / that function's own docstring for the full
         # entity-id-collision incident this guards against.
-        existing = sw.ha_get(
-            solver_shared.resolve_real_entity_id(COUNTERFACTUAL_ENTITY_ID)
+        existing = solver_shared.held_report(
+            COUNTERFACTUAL_ENTITY_ID,
+            sw.ha_get(solver_shared.resolve_real_entity_id(COUNTERFACTUAL_ENTITY_ID)),
         )
         if existing.get("attributes", {}).get("latest_date") == yesterday_key:
             sw.ha_post_state(

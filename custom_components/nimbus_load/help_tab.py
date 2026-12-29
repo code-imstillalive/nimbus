@@ -26,9 +26,10 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from . import solver_tab
+    from . import solver_tab, used_here
 except ImportError:  # pragma: no cover - loaded as a top-level module in tests
     import solver_tab  # type: ignore[no-redef]
+    import used_here  # type: ignore[no-redef]
 
 ISSUES_URL = "https://github.com/code-imstillalive/nimbus/issues"
 NEW_ISSUE_URL = f"{ISSUES_URL}/new"
@@ -119,13 +120,16 @@ _START_HERE = (
     + _TICK % "stoch.get('solar_band') == 'calibrated'"
     + " | **6. Solar band calibrated** | Stochastic | Nothing to do: needs "
     "some days of solar history; until then it says why it is waiting. |\n"
-    + "| "
-    + _TICK % "states('number.nimbus_solver_p2p_export_bias_kw') | float(0) > 0"
-    + " | **7. P2P: check what reaches the meter** (if you sell P2P) | Solver | "
-    "While a block sells, compare the grid meter with the block amount. If the "
-    "meter reads short (e.g. 13.6 kW for a 14 kW block), set **Solver tab → P2P "
-    "→ Export bias** to the gap (e.g. 0.4 kW); the battery dispatch blueprint "
-    "adds it while selling. 0 = off. |\n"
+    + solver_tab.only_for(
+        "p2p",
+        "| "
+        + _TICK % "states('number.nimbus_solver_p2p_export_bias_kw') | float(0) > 0"
+        + " | **7. P2P: check what reaches the meter** (if you sell P2P) | Solver | "
+        "While a block sells, compare the grid meter with the block amount. If the "
+        "meter reads short (e.g. 13.6 kW for a 14 kW block), set **Solver tab → P2P "
+        "→ Export bias** to the gap (e.g. 0.4 kW); the battery dispatch blueprint "
+        "adds it while selling. 0 = off. |\n",
+    )
     + "\n{% if plan %}Nimbus {{ plan.attributes.get('nimbus_version') }} · "
     "plan {{ plan.attributes.get('status') }}{% endif %}"
 )
@@ -224,6 +228,366 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: entry: tests/v2/entities/test_help_tab.py fails when manifest.json's version is
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    (
+        "0.157.0",
+        "29 Dec 2026",
+        (
+            (
+                "Tabs that update themselves: press Self-updating tabs on this "
+                "page once. After an update you only refresh the page."
+            ),
+            (
+                "Device setup asks before it adds solar or a battery the home "
+                "may already have."
+            ),
+            (
+                "Cars, experimental and off: with a Trip calendar, each trip's "
+                "energy leaves the car's battery in the plan."
+            ),
+            (
+                "The allowed charge names a car whose power sensor gives no "
+                "number, and an unknown region names the setting that fixes it."
+            ),
+        ),
+    ),
+    (
+        "0.156.0",
+        "29 Dec 2026",
+        (
+            (
+                "Every card and Lightstream show the home's own time, also on a "
+                "phone or PC in another time zone."
+            ),
+            (
+                "Forecaster: 'Battery forecast' is what the battery usually does, "
+                "'Battery plan' is what Nimbus plans. Grid and battery level the same."
+            ),
+            (
+                "If you ran the rescore_history action on 0.154.0 or 0.155.0, run it "
+                "once more: only the newest day had reached the lasting archive."
+            ),
+            (
+                "The home's region comes from the postcode in Configure first, and "
+                "never from a phone that is away from home."
+            ),
+        ),
+    ),
+    (
+        "0.155.0",
+        "28 Dec 2026",
+        (
+            (
+                "Lightstream's Solver tab opens with any number of batteries and "
+                "cars. With three or more it could stay empty."
+            ),
+            (
+                "The forecast table leaves out Fees, Cons and P2P where they say "
+                "nothing. Press show beside its legend to bring them up."
+            ),
+            (
+                "Batteries are drawn in the order of their names, and the Solver "
+                "tab's last-night tables stand side by side."
+            ),
+        ),
+    ),
+    (
+        "0.154.0",
+        "28 Dec 2026",
+        (
+            (
+                "Lightstream's Power Flow and Topology are drawn anew: your home "
+                "as one core, with everything that feeds it and everything it "
+                "feeds. On a phone they have drawings of their own."
+            ),
+            (
+                "Scoring yesterday runs beside the plan, so a slow machine no "
+                "longer stands still. A price in ct/kWh is scored right too."
+            ),
+            (
+                "New, off: Battery Reserve Hourly Cost (Solver tab) makes a short "
+                "dip under your reserve cheap and a long one dear."
+            ),
+        ),
+    ),
+    (
+        "0.153.0",
+        "27 Dec 2026",
+        (
+            (
+                "Nimbus now has two looks: Standard, and Lightstream, one "
+                "full-screen page with every tab. Press Lightstream on this "
+                "tab to add it as its own dashboard; nothing of yours changes."
+            ),
+            (
+                "The Scorecard draws the night: how the battery went down, why "
+                "it ended there, and a peg for each day of proof."
+            ),
+            (
+                "The Solver tab has a chart under each of the two night cards. "
+                "Help starts with setup, settings and the glossary."
+            ),
+        ),
+    ),
+    (
+        "0.152.0",
+        "27 Dec 2026",
+        (
+            (
+                "A battery level or a price that can't be read is never taken as "
+                "zero: Nimbus makes no plan until it reads again, and your "
+                "inverter goes to its fallback."
+            ),
+            (
+                "New tab, Scorecard: Nimbus learns from its own price forecasts "
+                "and shows what that is worth in your home."
+            ),
+            (
+                "Turn on Use Learned Prices there and the plan uses them by "
+                "itself once your own days have proved them, after about 18 "
+                "days. It leaves them when they stop earning."
+            ),
+            (
+                "A price in ct/kWh is right on the Topology card, the charts can "
+                "be read on a light theme, and each battery has its own name."
+            ),
+        ),
+    ),
+    (
+        "0.151.0",
+        "27 Dec 2026",
+        (
+            (
+                "An air conditioner or a pump marked part of another circuit "
+                "is forecast with the house, so it follows the weather again."
+            ),
+            (
+                "A new home gets through the Solver setup without losing its "
+                "answers, and the setup forms are in your own currency."
+            ),
+            (
+                "A battery back over its minimum level stays over it for the "
+                "rest of the plan."
+            ),
+        ),
+    ),
+    (
+        "0.150.0",
+        "27 Dec 2026",
+        (
+            (
+                "Outside Australia: money is in your own currency, a price in "
+                "ct/kWh is read as cents, and P2P and AEMO settings you can't "
+                "use are left out."
+            ),
+            (
+                "A load marked part of another circuit no longer drops out of "
+                "the house's forecast."
+            ),
+            (
+                "Far fewer database rows from the allowed charge sensor, and "
+                "the Solver tab's sliders no longer need the Mushroom cards "
+                "where another card has mushroom in its name."
+            ),
+        ),
+    ),
+    (
+        "0.149.0",
+        "27 Dec 2026",
+        (
+            (
+                "Household members: add who lives or stays with you (+ Add "
+                "household member on the integration page). Nimbus learns what "
+                "each one uses and forecasts it for the nights they are home. "
+                "Each has a Home switch."
+            ),
+            (
+                "Using the battery dispatch blueprint? Import it again: it "
+                "follows the plan inside P2P blocks too, where it sent the "
+                "block's rate whatever the plan said."
+            ),
+            (
+                "A P2P block may run over midnight, up to 12 hours, and one "
+                "bigger than the inverter can carry shows what is short."
+            ),
+            (
+                "A battery under its minimum is charged back at the cheapest "
+                "time within a day, not at once at any price."
+            ),
+        ),
+    ),
+    (
+        "0.148.0",
+        "26 Dec 2026",
+        (
+            (
+                "A big load that is running (a car charger, a spa, an oven) is in "
+                "the plan while it runs, with or without a meter of its own."
+            ),
+        ),
+    ),
+    (
+        "0.147.0",
+        "26 Dec 2026",
+        (
+            (
+                "Load forecasts follow the weather: each load learns what it uses "
+                "for cooling on hot days and heating on cold nights. It needs the "
+                "hub's Temperature sensor. The switch is on the Solver tab, Features."
+            ),
+        ),
+    ),
+    (
+        "0.146.1",
+        "26 Dec 2026",
+        (
+            (
+                "The Solver tab's settings and score cards no longer need a "
+                "scrollbar. Use Check for updates at the top of this tab to get it."
+            ),
+        ),
+    ),
+    (
+        "0.146.0",
+        "26 Dec 2026",
+        (
+            (
+                "New under Performance: how last night really went against the plan, "
+                "with every kWh accounted for, and, after 14 nights, how the coming "
+                "night may end."
+            ),
+            (
+                "New under Performance: what 1 % of your battery really gives, "
+                "learned from its own nights. Battery learning under Features "
+                "switches it off. No plan uses it."
+            ),
+            (
+                "After a restart the plan keeps the last good load forecast until "
+                "Nimbus has read back what it has learned. Keep forecast after "
+                "restart, under Features, sets the longest: 10 minutes to 6 hours."
+            ),
+            (
+                "Cars charging inside the house meter are no longer learned as house "
+                "load, so they aren't counted twice in tomorrow's forecast."
+            ),
+        ),
+    ),
+    (
+        "0.145.0",
+        "25 Dec 2026",
+        (
+            (
+                "With a site import limit set, the allowed charge now comes from "
+                "the house meter, so a late battery reading no longer cuts a "
+                "charge for a moment."
+            ),
+            (
+                "Cars: a charge planned for tomorrow runs at full speed from "
+                "spare solar instead of a thin trickle, a car on Report as: "
+                "Automatic is recognised from its charger settings, and a car on "
+                "a charger outside the house meter no longer hides the house's "
+                "own load."
+            ),
+            (
+                "New for each car: Car awake draw while charging (off at 0) "
+                "counts what the car uses just by being awake to charge."
+            ),
+            (
+                "On Amber Express, Charge Start Wait For Firm Price ends as soon "
+                "as Amber's price is firm."
+            ),
+        ),
+    ),
+    (
+        "0.144.0",
+        "21 Dec 2026",
+        (
+            (
+                "A grid charge no longer starts on a price that is only the "
+                "retailer's forecast: the Charge Start Firm Price Guard (on) "
+                "prices it at the dearer of the forecast and the last firm "
+                "price. A new switch, off by default, waits for the firm price "
+                "before starting a grid charge."
+            ),
+        ),
+    ),
+    (
+        "0.143.0",
+        "20 Dec 2026",
+        (
+            (
+                "One rule for a change of battery mode: a change into Hold, a "
+                "grid charge or a sale is made only when it earns at least the "
+                "Mode Change Minimum Gain (1 cent by default), and at once when "
+                "it does. The 6-changes-an-hour limit and Hold Minimum Saving "
+                "are gone."
+            ),
+        ),
+    ),
+    (
+        "0.142.0",
+        "20 Dec 2026",
+        (
+            (
+                "A car charger is no longer switched on and off for a few "
+                "cents: each start costs the plan (Charger start cost, per "
+                "car, default 0.10 $), and while charging it never goes below "
+                "the charger's minimum (Charger minimum, default 1.4 kW)."
+            ),
+        ),
+    ),
+    (
+        "0.141.0",
+        "18 Dec 2026",
+        (
+            (
+                "The update card at the top of this Help tab opens the new "
+                'tab by itself after "Add updated tabs beside mine": no '
+                "manual reload."
+            ),
+        ),
+    ),
+    (
+        "0.140.0",
+        "18 Dec 2026",
+        (
+            (
+                "Charge held for later (the orange line on the plan chart) "
+                "now counts the energy that ends up in the battery, after "
+                "charging losses, so it never reads above 100 %."
+            ),
+            (
+                "Solver tab: the cards in each row end at the same line, and "
+                "the plan chart's note no longer overlaps the graph. Add the "
+                "updated tab from the card at the top of this Help tab."
+            ),
+        ),
+    ),
+    (
+        "0.139.0",
+        "18 Dec 2026",
+        (
+            (
+                "Hold minimum saving (Solver tab): a hold that keeps the "
+                "battery idle while the house runs from the grid stands only "
+                "when it saves at least this much per kWh. 0 = off."
+            ),
+        ),
+    ),
+    (
+        "0.138.0",
+        "14 Dec 2026",
+        (
+            (
+                "A car charging from spare solar is no longer switched off "
+                "and on every few minutes."
+            ),
+            (
+                "The house battery fills first; a car or second battery "
+                "takes what it cannot (a car's departure target still comes "
+                "first)."
+            ),
+        ),
+    ),
     (
         "0.137.0",
         "13 Dec 2026",
@@ -1776,8 +2140,11 @@ def whats_new_markdown() -> str:
         f"You are on **{{{{ state_attr('{_PLAN}', 'nimbus_version') }}}}**. "
         f'<a href="{RELEASES_URL}" target="_blank">Every release, in full</a>.\n\n'
         f"{{% for r in state_attr('{_STATUS}', 'whats_new') or [] %}}"
+        "{% if loop.index == 4 %}<details><summary><b>Earlier releases</b> "
+        "({{ loop.length - 3 }})</summary>\n\n{% endif %}"
         "**{{ r.version }}** · {{ r.date }}\n"
         "{% for i in r['items'] %}- {{ i }}\n{% endfor %}\n"
+        "{% if loop.last and loop.index > 3 %}</details>{% endif %}"
         "{% endfor %}"
     )
 
@@ -1814,6 +2181,9 @@ _TABS = (
     "| **Control Panel** | Mode and kill switch, SoC gauge with the reason, risk "
     "sliders, the 96 h plan against actual, and economics. | Step 1; the actual "
     "line needs the battery power sensor (Configure → Forecaster settings). |\n"
+    "| **Scorecard** | Last night's plan against what happened, and what the "
+    "prices Nimbus has learned to correct are worth here, with their settings. | "
+    "Three days for the learning, 14 more for the proof. |\n"
     "| **Regret** | A scored day replayed: doing nothing, what happened, and "
     "perfect hindsight, with regret by hour. | Step 5. |\n"
     "| **Help** | This page. | Never. |"
@@ -1848,7 +2218,7 @@ FEATURES: tuple[tuple[str, str, str | tuple[str, ...] | None], ...] = (
             "really happened, prices ahead, each day's totals. *Plan status* "
             "should read `optimal`; anything else names its reason.\n\n"
             "**Reading the battery chart** (Plan, *Battery: plan against measured*). "
-            "kW, up is discharging. White: what the battery really did. Teal: "
+            "kW, up is discharging. White (dark on a light theme): what the battery really did. Teal: "
             "what each plan said to do at that moment (its first minute only); "
             "dashed teal: the plan ahead. Orange: the charge the plan is holding "
             "for the next P2P block, as % of the battery; high and never worked "
@@ -2181,13 +2551,15 @@ def features_markdown() -> str:
     """Every feature, collapsible, with its picture where there is one."""
     parts = ["**Every feature, explained**\n"]
     for title, body, images in FEATURES:
-        parts.append(f"<details><summary><b>{title}</b></summary>\n")
-        parts.append(body)
+        text = [f"<details><summary><b>{title}</b></summary>\n", body]
         for image in feature_images(images):
-            parts.append(
+            text.append(
                 f'\n<img src="{IMAGES_URL}/{image}" alt="{title}" width="100%">\n'
             )
-        parts.append("\n</details>")
+        text.append("\n</details>")
+        # Both halves of Price safety work from AEMO's prices.
+        what = "aemo" if title.startswith("Price safety") else None
+        parts.append(solver_tab.only_for(what, "\n".join(text)))
     return "\n".join(parts)
 
 
@@ -2471,7 +2843,10 @@ SETTINGS: dict[str, tuple[str, str]] = {
         "Usable = capacity × SoH. 122 kWh × 98% = 119.6 kWh.",
     ),
     "solver_battery_min_soc_percent": (
-        "The plan never goes below this.",
+        (
+            "The plan never goes below this. A battery already under it is charged "
+            "back at the cheapest time within a day."
+        ),
         "% of usable capacity.",
     ),
     "solver_battery_max_soc_percent": (
@@ -2565,7 +2940,10 @@ SETTINGS: dict[str, tuple[str, str]] = {
     "solver_p2p_block_1_start_hour": ("Block 1 opens.", "Local time."),
     "solver_p2p_block_1_end_hour": (
         "Block 1 closes.",
-        "A block ending at midnight shows 00:00.",
+        (
+            "A block ending at midnight shows 00:00. Earlier than it opens = the "
+            "next morning, up to 12 hours."
+        ),
     ),
     "solver_p2p_block_2_start_hour": ("Block 2 opens.", ""),
     "solver_p2p_block_2_end_hour": ("Block 2 closes.", ""),
@@ -2622,9 +3000,21 @@ SETTINGS: dict[str, tuple[str, str]] = {
         "Which load forecast the plan uses.",
         "off = Nimbus's own · measure = report only · blend · persistence.",
     ),
+    "forecast_hold_time": (
+        "The longest the last good load forecast is used after a restart.",
+        "6 hours by default; normally over in a few minutes.",
+    ),
     "solver_auto_include_known_solar": (
         "Finds Solcast / Open-Meteo solar forecasts automatically.",
         "Recommended on with Solcast.",
+    ),
+    "solver_charge_start_firm_guard_enabled": (
+        "A grid charge starts on the dearer of the retailer's forecast and the last firm price.",
+        "On by default; never delays a charge.",
+    ),
+    "solver_charge_start_wait_firm_enabled": (
+        "No grid charge starts until the interval's price is firm (about 20-60 s in).",
+        "Off by default; a price below 0 starts at once.",
     ),
     "solver_calibrated_objective_enabled": (
         "Equal-cost plans go to the steadier one.",
@@ -2633,6 +3023,26 @@ SETTINGS: dict[str, tuple[str, str]] = {
     "solver_nowcast_measurement_enabled": (
         "Records how the first forecast period tracks reality.",
         "Measurement only.",
+    ),
+    "solver_price_learning_live": (
+        "Automatic: the plan uses the prices Nimbus has learned to correct once your own days have proved them, leaves them when they earn nothing, and takes them up again when they are proved again.",
+        "Off by default; on the Scorecard tab. Blocks, limits and settings are never touched.",
+    ),
+    "solver_price_learning_enabled": (
+        "Collects your price forecasts and tests what correcting them is worth.",
+        "On by default. Off: nothing is learned or used, and what it knew is kept.",
+    ),
+    "solver_price_learning_days": (
+        "How many of your own days decide whether the learned prices are used.",
+        "10 to 30 days. More is surer, and takes longer.",
+    ),
+    "battery_learning_enabled": (
+        "Learns what 1 % of the battery really gives, and shows it under Performance.",
+        "On by default. No plan uses it.",
+    ),
+    "load_weather_enabled": (
+        "Load forecasts follow the temperature: cooling on hot days, heating on cold nights, learned from each load.",
+        "On by default. A load it doesn't help keeps its forecast as it is.",
     ),
     "solver_offer_curve_enabled": (
         "Publishes how the plan's grid use responds to price.",
@@ -2686,6 +3096,10 @@ SETTINGS: dict[str, tuple[str, str]] = {
         "The reserve is sold only when the price beats this margin.",
         "$/kWh.",
     ),
+    "solver_battery_reserve_hourly_cost": (
+        "What each kWh under the reserve costs the plan for every hour it stays there, so the battery dips into it for a spike and comes back soon.",
+        "$/kWh for each hour; 0 = off. 0.05 = 5c an hour for each kWh short.",
+    ),
     "solver_battery_need_premium": (
         "The battery keeps tonight's forecast house load until solar covers the house; selling below that must beat this.",
         "$/kWh; 0 = off.",
@@ -2703,8 +3117,8 @@ SETTINGS: dict[str, tuple[str, str]] = {
         "$/kWh; 0 = off.",
     ),
     "solver_period0_hysteresis": (
-        "Keeps the site in its mode (self-consume, hold, export or import) unless a switch saves more than this, counted over as long as the new mode would last (up to 15 minutes). At most 6 switches an hour.",
-        "$ over the plan; 0 = off.",
+        "What a change of mode must earn. The battery leaves Self-Consume or Hold for Hold, a grid charge or a sale only when that earns at least this much, counted over as long as the new mode would last (up to 15 minutes). Going back to Self-Consume, and ending a grid charge or a sale, are never held back, and nothing is ever delayed.",
+        "$ per change; 0 = off.",
     ),
     "solver_battery_reserve_start_hour": (
         "The reserve is held from this time.",
@@ -2840,6 +3254,14 @@ WIZARD_STEPS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ("options", "step", "device_setup_review"),
     ),
     (
+        "Configure → Device setup → Is this what you already have?",
+        ("options", "step", "device_setup_match"),
+    ),
+    (
+        "Configure → Device setup → Are these loads you already have?",
+        ("options", "step", "device_setup_match_loads"),
+    ),
+    (
         "Configure → Device setup → Edit a source (device)",
         ("options", "step", "device_setup_edit"),
     ),
@@ -2897,6 +3319,10 @@ WIZARD_STEPS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "Integration page → + Add battery participant",
         ("config_subentries", "battery_participant", "step", "user"),
     ),
+    (
+        "Integration page → + Add household member",
+        ("config_subentries", "household_member", "step", "user"),
+    ),
 )
 
 
@@ -2929,12 +3355,21 @@ def wizard_step(title: str, path: tuple[str, ...]) -> str:
     ]
     if data:
         lines += ["| Field | What to put |", "|:---|:---|"]
-        lines += [
-            f"| {_cell(label)} | {_cell(help_text.get(key, ''))} |"
+        rows = [
+            (key, f"| {_cell(label)} | {_cell(help_text.get(key, ''))} |")
             for key, label in data.items()
         ]
+        # A row and its line break go together, so none is left blank.
+        lines[-1] += "".join(
+            solver_tab.only_for(
+                next((w for w, keys in used_here.FIELDS.items() if key in keys), None),
+                f"\n{row}",
+            )
+            for key, row in rows
+        )
     lines.append("\n</details>")
-    return "\n".join(lines)
+    # What Home Assistant fills in on the form; `resolve()` puts the currency in.
+    return "\n".join(lines).replace("{money}", "$").replace("{cent}", "c")
 
 
 # ---- assembly ---------------------------------------------------------------
@@ -2968,23 +3403,26 @@ def _banner_name(section: Any) -> str | None:
     return content.split('title="', 1)[1].split('"', 1)[0]
 
 
-def _settings_by_card() -> list[tuple[str, str, list[str]]]:
-    """The Solver tab's entities cards in its own order: (block, card, keys)."""
-    out: list[tuple[str, str, list[str]]] = []
+def _settings_by_card() -> list[tuple[str, str, str | None, list[tuple[str, Any]]]]:
+    """The Solver tab's entities cards in its own order: (block, card, what
+    hides it, [(key, what hides that row)])."""
+    out: list[tuple[str, str, str | None, list[tuple[str, Any]]]] = []
     block = ""
 
     def walk(node: Any) -> None:
         if isinstance(node, dict):
             if node.get("type") == "entities":
-                keys: list[str] = []
+                keys: list[tuple[str, Any]] = []
                 for row in node.get("entities", []):
                     for ref in (
                         row.get("entity"),
                         (row.get("row") or {}).get("entity"),
                     ):
                         if isinstance(ref, str) and ref.startswith("@"):
-                            keys.append(ref[1:])
-                out.append((block, str(node.get("title", "")), keys))
+                            keys.append((ref[1:], row.get("nimbus_hide")))
+                out.append(
+                    (block, str(node.get("title", "")), node.get("nimbus_hide"), keys)
+                )
             for value in node.values():
                 walk(value)
         elif isinstance(node, list):
@@ -3000,22 +3438,33 @@ def _settings_by_card() -> list[tuple[str, str, list[str]]]:
 def settings_markdown() -> str:
     """Every Solver-tab row, grouped by the card it sits on."""
     parts = ["**Every figure and setting on the Solver tab, with its formula**\n"]
-    for block, title, keys in _settings_by_card():
-        parts.append(
-            f"<details><summary><b>{title}</b> · Solver tab → {block} → "
-            f"{title} card</summary>\n"
+    for block, title, hide, keys in _settings_by_card():
+        rows = "".join(
+            solver_tab.only_for(
+                row_hide, f"\n| `{key}` | {SETTINGS[key][0]} | {SETTINGS[key][1]} |"
+            )
+            for key, row_hide in keys
         )
-        parts.append("| | What it is | Formula / example |\n|:---|:---|:---|")
-        for key in keys:
-            what, formula = SETTINGS[key]
-            parts.append(f"| `{key}` | {what} | {formula} |")
-        parts.append("\n</details>")
-    return "\n".join(parts)
+        parts.append(
+            solver_tab.only_for(
+                hide,
+                f"\n<details><summary><b>{title}</b> · Solver tab → {block} → "
+                f"{title} card</summary>\n\n| | What it is | Formula / example |"
+                f"\n|:---|:---|:---|{rows}\n\n</details>",
+            )
+        )
+    return "".join(parts)
 
 
 def glossary_markdown() -> str:
-    rows = "\n".join(f"| **{t}** | {m} | {f} |" for t, m, f in GLOSSARY)
-    return f"**Glossary**\n\n| Term | Meaning | Formula / example |\n|:---|:---|:---|\n{rows}"
+    rows = "".join(
+        solver_tab.only_for(
+            "p2p" if t in ("P2P block", "Short block") else None,
+            f"\n| **{t}** | {m} | {f} |",
+        )
+        for t, m, f in GLOSSARY
+    )
+    return f"**Glossary**\n\n| Term | Meaning | Formula / example |\n|:---|:---|:---|{rows}"
 
 
 def _banner(name: str, kind: str, line: str) -> dict[str, Any]:
@@ -3023,7 +3472,10 @@ def _banner(name: str, kind: str, line: str) -> dict[str, Any]:
 
 
 def template() -> list[dict[str, Any]]:
-    """The tab's sections with `@key` placeholders, before resolution."""
+    """The tab's sections with `@key` placeholders, before resolution.
+    What someone comes here for stands first: the wizard, the settings and
+    the glossary; the release list, longest and least needed, is last
+    (household, 27 Dec 2026: "somehow everyone needs to scroll down")."""
     return [
         _banner("Start here", "error", "Set Nimbus up so every tab works."),
         _full([_markdown(_START_HERE)]),
@@ -3032,14 +3484,6 @@ def template() -> list[dict[str, Any]]:
         _full([_markdown(_WHERE)]),
         _full([_markdown(_TRAPS)]),
         _full([_markdown(_REPORT)]),
-        _full([_markdown(whats_new_markdown())]),
-        _banner("Features", "success", "What each feature does, and how to use it."),
-        _full([_markdown(features_markdown())]),
-        _banner("Each tab", "info", "What every view shows, and what it needs."),
-        _full([_markdown(_TABS)]),
-        _banner("Settings", "warning", "Every figure and dial, with its formula."),
-        _full([_markdown(settings_markdown())]),
-        _full([_markdown(glossary_markdown())]),
         _banner("Setup wizard", "success", "Every screen, in the wizard's own words."),
         _full(
             [
@@ -3049,4 +3493,14 @@ def template() -> list[dict[str, Any]]:
                 for i in range(0, len(WIZARD_STEPS), 4)
             ]
         ),
+        _banner("Settings", "warning", "Every figure and dial, with its formula."),
+        _full([_markdown(settings_markdown())]),
+        _banner("Glossary", "warning", "What the words mean."),
+        _full([_markdown(glossary_markdown())]),
+        _banner("Each tab", "info", "What every view shows, and what it needs."),
+        _full([_markdown(_TABS)]),
+        _banner("Features", "success", "What each feature does, and how to use it."),
+        _full([_markdown(features_markdown())]),
+        _banner("What's new", "info", "The latest three releases; older ones fold."),
+        _full([_markdown(whats_new_markdown())]),
     ]

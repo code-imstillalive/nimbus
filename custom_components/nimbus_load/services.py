@@ -37,7 +37,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 
-from . import solver_runtime
+from . import report_helper, solver_runtime
 from .const import (
     CONF_CONTROLLABLE_LOAD_KIND,
     CONF_CONTROLLABLE_LOAD_NAME,
@@ -360,14 +360,16 @@ def _service_schema_from_wizard() -> vol.Schema:
     stripped: dict[Any, Any] = {}
     for key, value in _controllable_load_schema({}).schema.items():
         name = getattr(key, "schema", key)
-        stripped[vol.Optional(name)] = value
+        # None clears a field on an update (see the handler); the form's own
+        # field types refused it.
+        stripped[vol.Optional(name)] = vol.Any(None, value)
     stripped.update(
         {
             vol.Optional("subentry_id"): str,
-            vol.Optional(CONF_CONTROLLABLE_LOAD_POWER_SENSOR): str,
-            vol.Optional(CONF_THERMAL_TEMPERATURE_ENTITY): str,
-            vol.Optional(CONF_DEFERRABLE_DONE_ENTITY): str,
-            vol.Optional(CONF_DEFERRABLE_VALUE_PER_KWH_ENTITY): str,
+            vol.Optional(CONF_CONTROLLABLE_LOAD_POWER_SENSOR): vol.Any(None, str),
+            vol.Optional(CONF_THERMAL_TEMPERATURE_ENTITY): vol.Any(None, str),
+            vol.Optional(CONF_DEFERRABLE_DONE_ENTITY): vol.Any(None, str),
+            vol.Optional(CONF_DEFERRABLE_VALUE_PER_KWH_ENTITY): vol.Any(None, str),
         }
     )
     return vol.Schema(stripped)
@@ -608,9 +610,10 @@ async def _async_handle_compute_quality_report(
 
     def _blocking() -> dict | None:
         cfg = solver_shared.fetch_solver_config()
-        return solver_writer._compute_report_for_window(
-            cfg, start, end, allow_partial=allow_partial
-        )
+        with report_helper.helper():
+            return solver_writer._compute_report_for_window(
+                cfg, start, end, allow_partial=allow_partial
+            )
 
     # 5 Nov 2026: the Regret tab's three cards each ask for their day on
     # every render (a page load, and every save in the dashboard editor),
@@ -786,12 +789,19 @@ async def _async_handle_rescore_history(hass: HomeAssistant, call: ServiceCall) 
 
     def _blocking() -> dict:
         cfg = solver_shared.fetch_solver_config()
-        return solver_writer.rescore_quality_history(
-            cfg, dt_util.now(), days, only_dates=only_dates
-        )
+        with report_helper.helper():
+            return solver_writer.rescore_quality_history(
+                cfg, dt_util.now(), days, only_dates=only_dates
+            )
 
     try:
-        return await hass.async_add_executor_job(_blocking)
+        result = await hass.async_add_executor_job(_blocking)
+        # Into the archive now, not after the next plan (#2911). Never raises.
+        from .quality_history_store import async_capture_quality_day
+
+        for entry in hass.config_entries.async_entries(DOMAIN):
+            await async_capture_quality_day(hass, entry.entry_id)
+        return result
     except ValueError as e:
         # Shape errors (days out of range) are the caller's, not a failure
         # of the scorer -- surfaced as a validation error so the UI says
@@ -836,9 +846,10 @@ async def _async_handle_backtest_settings_change(
 
     def _blocking() -> dict:
         cfg = solver_shared.fetch_solver_config()
-        return settings_backtest.compute_settings_change_backtest(
-            cfg, now, changes, days
-        )
+        with report_helper.helper():
+            return settings_backtest.compute_settings_change_backtest(
+                cfg, now, changes, days
+            )
 
     try:
         return await hass.async_add_executor_job(_blocking)
@@ -1043,6 +1054,10 @@ async def _async_handle_set_controllable_load(
             translation_key="controllable_load_name_required",
         )
 
+    # The kind can't be cleared: without one the load drops out of the plan.
+    if data.get(CONF_CONTROLLABLE_LOAD_KIND, "") is None:
+        del data[CONF_CONTROLLABLE_LOAD_KIND]
+
     existing = _find_controllable_load_subentry(
         entry, subentry_id=subentry_id, name=name
     )
@@ -1090,6 +1105,7 @@ async def _async_handle_set_controllable_load(
         result_subentry_id = existing.subentry_id
         created = False
     else:
+        data = {k: v for k, v in data.items() if v is not None}
         new_subentry = ConfigSubentry(
             data=data,
             subentry_type=SUBENTRY_TYPE_CONTROLLABLE_LOAD,

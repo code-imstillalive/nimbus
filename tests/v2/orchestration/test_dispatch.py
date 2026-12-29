@@ -217,6 +217,16 @@ def test_a_dip_inside_the_hold_window_does_not_turn_a_load_off_or_one_on_early(s
     assert [c[1] for c in site.calls].count("turn_on") == 1
     st = site.state("s")
     assert st.commanded_state is True and st.activations_today == 1
+    # ...nor does a reminder get round it, however long the device stays off
+    # (26 Dec 2026: 15 minutes later ON went out as a re-send, not counted).
+    site.solve(T0 + timedelta(hours=1), sheddable={"s": ON})
+    site.solve(T0 + timedelta(hours=2), sheddable={"s": ON})
+    assert [c[1] for c in site.calls].count("turn_on") == 1
+    # The next day the cap allows it: sent once, and counted.
+    site.solve(T0 + timedelta(days=1), sheddable={"s": ON})
+    site.solve(T0 + timedelta(days=1) + STEP, sheddable={"s": ON})
+    assert [c[1] for c in site.calls].count("turn_on") == 2
+    assert site.state("s").activations_today == 1
 
 
 @pytest.mark.parametrize(
@@ -764,6 +774,17 @@ def test_a_failed_resend_is_recorded_and_warned(site, caplog):
     st = site.state("s")
     assert st.commanded_state is True and st.last_dispatch_failed is True
     assert "re-send failed for controllable load 's' (switch.pump)" in caplog.text
+
+    # test_a_first_on_that_fails_is_counted_when_it_goes_out (26 Dec 2026)
+    site.load("f", "switch.fan")
+    site.solve(T0, sheddable={"f": ON})
+    site.solve(T0 + STEP, sheddable={"f": ON})
+    st = site.state("f")
+    assert st.commanded_state is True and st.activations_today == 0
+    site.failing = set()
+    site.solve(T0 + 2 * STEP, sheddable={"f": ON})
+    st = site.state("f")
+    assert st.activations_today == 1 and st.last_dispatch_failed is False
 
 
 def test_with_no_hub_entry_nothing_is_decided_or_sent(site, monkeypatch):

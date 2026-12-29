@@ -384,7 +384,8 @@ def serialize_battery_config(cfg) -> dict:
         value = getattr(cfg, f.name)
         if f.name in _ADDED_AFTER_REFERENCE:
             required = _ADDED_AFTER_REFERENCE[f.name]
-            assert value == required, (
+            ok = required(value) if callable(required) else value == required
+            assert ok, (
                 f"{f.name} must stay {required!r} on what the functions under "
                 f"characterization build, got {value!r}"
             )
@@ -404,7 +405,10 @@ _ADDED_AFTER_REFERENCE = {
     "period0_pin_periods": 1,
     "reserve_kwh": 0.0,
     "reserve_release_price": 0.0,
+    "reserve_hourly_cost": 0.0,
     "reserve_period_indices": None,
+    # 27 Dec 2026: set by build_plan() itself on a second solve, never by these.
+    "recovery_hours": None,
     # Household, 14 Oct 2026: "charge by", primary battery only, like the
     # reserve.
     "charge_by_kwh": 0.0,
@@ -416,12 +420,25 @@ _ADDED_AFTER_REFERENCE = {
     "discharge_limit_kw_by_period": None,
     "off_shared_charger_period_indices": None,
     "discharge_budgets": None,
+    # #2914: a car's trip energy and later trips' targets, off by default; no
+    # participant here switches it on.
+    "trip_energy_kwh_by_period": None,
+    "later_departure_targets": None,
     # nimbus issue #2651: the overnight need, primary battery only as well.
     "need_target_kwh": None,
     "need_premium": 0.0,
     # The P2P opening credit cap (#2756): only build_plan sets it, at a block-opening
     # checkpoint; an extra battery built here never has one, so it stays unset.
     "terminal_value_period_caps_kwh": None,
+    # A car charger's start cost and minimum (13 Dec 2026): a car gets the
+    # default 0.10 $ and its charger's 1.4 kW minimum (capped at its own
+    # rate), a stationary participant 0 for both, which builds as at the
+    # reference.
+    "charge_start_cost": lambda v: v in (0.0, 0.10),
+    "charge_min_kw": lambda v: 0.0 <= v <= 1.4,
+    # A car's draw while awake to charge (purcell-lab nimbus-issues #42): 0
+    # unless its live number is set, which builds as at the reference.
+    "charge_awake_kw": 0.0,
 }
 
 

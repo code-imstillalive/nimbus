@@ -18,6 +18,8 @@ HA-import-free, like power_units.py, so it is tested directly.
 
 from __future__ import annotations
 
+import math
+
 
 def limit_state(limit_kw: float | None, allowed_kw: float | None) -> str:
     """What the allowed-charge sensor says about itself (Mark Purcell,
@@ -53,25 +55,104 @@ def allowed_charge_kw(
     return max(0.0, charging + limit_kw - importing)
 
 
+#: nimbus-issues #41: a grid reading and a battery reading count as a pair
+#: when they were reported this close together, in seconds.
+PAIR_SETTLED_S = 2.0
+#: ... and with no house meter, a figure is published anyway once the readings
+#: have gone this long without a settled pair (Mark Purcell, #41).
+UNSETTLED_PUBLISH_S = 30.0
+#: How long the last figure stands when a reading goes missing, in seconds: a
+#: meter's own reload or a lost poll is over in less. After it there is no
+#: number, as Forgejo #26 decided.
+MISSING_HOLD_S = 120.0
+
+
+def allowance_kw(
+    *,
+    limit_kw: float | None,
+    importing_kw: float | None,
+    charging_kw: float | None,
+    house_kw: float | None,
+    outside_kw: float,
+    previous: float | None,
+    pair_gap_s: float | None,
+    unsettled_for_s: float,
+) -> tuple[float | None, str]:
+    """nimbus-issues #41: the allowance to publish (kW), and which way it was
+    worked out.
+
+    The grid meter and the battery's power sensor update at different moments
+    (on the reference household's site the grid every 1 to 10 s, the battery
+    every 10 to 20 s, while the Logger hands the charge between inverters), so
+    `charging + limit - importing` from a fresh grid reading and a stale
+    battery reading can read near 0 for a moment (21 Dec 11:31:40: grid 42.6
+    kW, battery still at -14.8, so 1.4 kW, then 16.2 and 39.1). A dispatch
+    that follows the allowance within seconds then cuts the charge for
+    nothing, and chases the meter. Mark Purcell's design (#41, 22 Dec 2026):
+
+    - **With a measured house load** (`house_kw`): `limit - house load - cars
+      charging outside that meter (outside_kw)`. One meter the battery doesn't
+      move. Solar is left out: a stale solar reading could only overstate the
+      room. Cars on Automatic count as outside here: a wrong guess costs
+      charge speed, not a trip.
+    - **The live grid meter stays the backstop:** while import is over the
+      limit, cut at once by the excess (`charging - excess`), whatever the
+      house sum says.
+    - **Without a house meter:** the grid-and-battery sum, but while import is
+      at or under the limit it is published only from a settled pair of
+      readings (reported within `PAIR_SETTLED_S`); otherwise the last value
+      holds, until `UNSETTLED_PUBLISH_S` has gone by without a settled pair.
+
+    Falls are published at once and rises in steps, as before
+    (`stepped_allowed_kw`). None when the limit is off or a reading needed is
+    missing; never a guessed 0."""
+    if limit_kw is None or limit_kw <= 0 or importing_kw is None:
+        return None, "no reading"
+    over_kw = importing_kw - limit_kw
+    if house_kw is not None:
+        value = max(0.0, limit_kw - house_kw - max(0.0, outside_kw))
+        source = "house meter"
+        if over_kw > 0 and charging_kw is not None:
+            backstop = max(0.0, charging_kw - over_kw)
+            if backstop < value:
+                value, source = backstop, "grid meter over the limit"
+        return stepped_allowed_kw(previous, value), source
+    if charging_kw is None:
+        return None, "no reading"
+    value = max(0.0, charging_kw + limit_kw - importing_kw)
+    if over_kw > 0:
+        return round(value, 2), "grid meter over the limit"
+    settled = pair_gap_s is not None and pair_gap_s <= PAIR_SETTLED_S
+    if previous is None or settled or unsettled_for_s >= UNSETTLED_PUBLISH_S:
+        return stepped_allowed_kw(previous, value), "grid and battery"
+    return previous, "grid and battery (held: readings not yet paired)"
+
+
 # A tester, 26 Nov 2026: the value changed on almost every meter tick and the
 # dispatch woke on each change. A rise is published once it reaches this much
 # (the dispatch acts only on a 0.5 kW move anyway); a fall is published at once,
 # so the value never shows more headroom under the site limit than is real.
-ALLOWED_CHARGE_STEP_KW = 0.1
+#
+# 27 Dec 2026 (a tester: 2 million rows of this sensor in the database): the
+# figure is rounded down to 0.1 kW and rises by 0.2 kW or more. It is still never
+# above the real room. On one real day: 1,440 values instead of 3,380, at most
+# 0.2 kW under it.
+ALLOWED_CHARGE_STEP_KW = 0.2
 
 
 def stepped_allowed_kw(
     previous: float | None, new: float | None, step: float = ALLOWED_CHARGE_STEP_KW
 ) -> float | None:
-    """The allowance to publish (kW, 0.01 kW): any fall at once; a rise only
-    once it reaches `step` above the last published figure. No reading
+    """The allowance to publish (kW, rounded down to 0.1): any fall at once; a
+    rise only once it reaches `step` above the last published figure. No reading
     publishes none, and a first reading is taken at once."""
     if new is None:
         return None
-    value = round(new, 2)
+    # 1e-6: 12.3 * 10 is 122.99999999999999.
+    value = math.floor(round(new, 2) * 10 + 1e-6) / 10
     if previous is None or value < previous:
         return value
-    # 1e-9: 12.1 - 12.0 is 0.0999... in floating point, still a full step.
+    # 1e-9: 12.2 - 12.0 is 0.1999... in floating point, still a full step.
     if value - previous < step - 1e-9:
         return previous
     return value

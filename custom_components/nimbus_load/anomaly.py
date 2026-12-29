@@ -162,85 +162,108 @@ def detect_residual_drift(
     )
 
 
-#: How far ahead each forecast is judged against "it stays as it is": far
-#: enough that the reading really can change (a 2-minute lead is almost
-#: always won by the guess), near enough to be the plan's next decisions.
+#: How far ahead each forecast is judged beside "it stays as it is": far
+#: enough that the reading really can change, near enough to be the plan's
+#: next decisions.
 SKILL_LEAD = timedelta(minutes=15)
 #: Forecasts waiting for their time: 15 minutes at 2-minute cycles, with room.
 SKILL_PENDING_MAX = 20
-#: Two minutes a pair: 720 is a day, the window "lost its edge" is judged over.
-SKILL_PAIRS_STORED = 720
-SKILL_RECENT_WINDOW = 720 // 4  # the last 6 hours
-SKILL_MIN_HISTORY = 720 // 2  # 12 hours before it watches
+#: The last day is judged against up to this many days before it, each a whole
+#: 24 hours, so a night is always weighed with a day around it.
+SKILL_DAYS_BEFORE = 7
+SKILL_MIN_DAYS_BEFORE = 4
+#: A day counts with readings in at least this many of its 24 hours.
+SKILL_MIN_HOURS = 20
+SKILL_HOURS_STORED = 24 * (SKILL_DAYS_BEFORE + 1)
+#: Warn at this many times the worst of the days before. Against their median a
+#: load that runs some days and not others (an air conditioner) kept warning:
+#: 17 times in 27 days over eight signals, against 5 (replayed, 29 Dec 2026).
+SKILL_WORSE_BY = 1.5
+#: Below this mean change (kW, or the signal's own unit) a day is flat, and the
+#: change is counted as this much.
+SKILL_FLAT = 1e-3
+
+#: One hour's judged forecasts: (hour since 1970, sum of the forecast's errors,
+#: sum of how much the reading moved in the same steps, how many).
+SkillHour = tuple[int, float, float, int]
 
 
 @dataclass(frozen=True)
 class SkillLoss:
-    """A forecast has lost its edge over the simplest guess, "the reading
-    stays as it is" (household, 13 Dec 2026: warn when a forecast stops
-    earning its keep, not when its error grows for an honest reason).
+    """A forecast is worse than on any of the days before, and the readings
+    don't explain it (household, 13 Dec 2026: warn by design and logic, with no
+    forecast left out).
 
-    `recent_skill` and `baseline_skill` are the forecast's mean one-step
-    error divided by the simple guess's over the same steps: below 1 the
-    forecast is better than the guess. Weather turning or a plan changing
-    a battery's power make both errors grow together, so the ratio holds
-    and nothing is flagged; a model that is really slipping falls behind
-    the guess."""
+    `times_error` is the last day's mean error over the worst of the days
+    before. `times_for_the_change` is the same with each day's error divided
+    by how much the reading moved that day: a stormy day, or a battery
+    following a busier plan, moves the reading more, so it doesn't count
+    against the forecast. Both must be high."""
 
-    recent_skill: float
-    baseline_skill: float
-    recent_mean_error: float
-    recent_guess_error: float
+    times_error: float
+    times_for_the_change: float
+    day_error: float
+    worst_before: float
 
 
-def skill_status(
-    pairs: list[tuple[float, float]],
-    *,
-    min_history: int = SKILL_MIN_HISTORY,
-    recent_window: int = SKILL_RECENT_WINDOW,
-) -> dict[str, float | int | bool | None]:
-    """The skill comparison, always reported (watching or not)."""
+def add_skill(
+    hours: list[SkillHour], hour: int, error: float, change: float
+) -> list[SkillHour]:
+    """`hours` with one judged forecast added, the oldest hours dropped."""
+    out = [h for h in hours if hour - SKILL_HOURS_STORED < h[0] <= hour]
+    if out and out[-1][0] == hour:
+        _, e, c, n = out.pop()
+        return [*out, (hour, e + error, c + change, n + 1)]
+    return [*out, (hour, error, change, 1)]
+
+
+def skill_status(hours: list[SkillHour]) -> dict[str, float | int | bool | None]:
+    """The last day against the days before, always reported (watching or not)."""
     out: dict[str, float | int | bool | None] = {
         "watching": False,
-        "pairs": len(pairs),
-        "recent_skill": None,
-        "baseline_skill": None,
+        "days_before": 0,
+        "day_error": None,
+        "worst_before": None,
+        "times_error": None,
+        "times_for_the_change": None,
     }
-    if len(pairs) < min_history or len(pairs) <= recent_window:
+    if not hours:
         return out
-    recent, baseline = pairs[-recent_window:], pairs[:-recent_window]
-    r_model = sum(m for m, _g in recent)
-    r_guess = sum(g for _m, g in recent)
-    b_model = sum(m for m, _g in baseline)
-    b_guess = sum(g for _m, g in baseline)
-    out["watching"] = True
-    out["recent_skill"] = r_model / r_guess if r_guess > 1e-9 else None
-    out["baseline_skill"] = b_model / b_guess if b_guess > 1e-9 else None
+    newest = hours[-1][0]
+    days: list[tuple[float, float] | None] = []
+    for back in range(SKILL_DAYS_BEFORE + 1):
+        day = [h for h in hours if back * 24 <= newest - h[0] < (back + 1) * 24]
+        n = sum(h[3] for h in day)
+        days.append(
+            (sum(h[1] for h in day) / n, sum(h[2] for h in day) / n)
+            if len(day) >= SKILL_MIN_HOURS
+            else None
+        )
+    before = [d for d in days[1:] if d is not None]
+    out["days_before"] = len(before)
+    last = days[0]
+    if last is None or len(before) < SKILL_MIN_DAYS_BEFORE:
+        return out
+    worst = max(e for e, _c in before)
+    worst_for_change = max(e / max(c, SKILL_FLAT) for e, c in before)
+    out.update(watching=True, day_error=last[0], worst_before=worst)
+    if worst > 1e-9:
+        out["times_error"] = last[0] / worst
+        out["times_for_the_change"] = (
+            last[0] / max(last[1], SKILL_FLAT) / worst_for_change
+        )
     return out
 
 
-def detect_skill_loss(
-    pairs: list[tuple[float, float]],
-    *,
-    min_history: int = SKILL_MIN_HISTORY,
-    recent_window: int = SKILL_RECENT_WINDOW,
-    worse_by: float = 1.5,
-) -> SkillLoss | None:
-    """Flags a forecast that, over the last `recent_window` steps, is no
-    better than the simple guess AND has lost ground against its own
-    usual skill by `worse_by`. None while there is too little history, or
-    the guess's error is ~zero (a flat reading: nothing to judge)."""
-    status = skill_status(pairs, min_history=min_history, recent_window=recent_window)
-    recent, baseline = status["recent_skill"], status["baseline_skill"]
-    if not status["watching"] or recent is None or baseline is None:
+def detect_skill_loss(hours: list[SkillHour]) -> SkillLoss | None:
+    """Flags a forecast whose last day is SKILL_WORSE_BY times the worst of the
+    days before, both in error and for how much the reading moved. None while
+    there are too few days, or all of them were exactly right."""
+    s = skill_status(hours)
+    error, change = s["times_error"], s["times_for_the_change"]
+    day, worst = s["day_error"], s["worst_before"]
+    if error is None or change is None or day is None or worst is None:
         return None
-    assert isinstance(recent, float) and isinstance(baseline, float)
-    if recent < 1.0 or recent <= worse_by * baseline:
+    if min(error, change) < SKILL_WORSE_BY:
         return None
-    window = pairs[-recent_window:]
-    return SkillLoss(
-        recent_skill=recent,
-        baseline_skill=baseline,
-        recent_mean_error=sum(m for m, _g in window) / len(window),
-        recent_guess_error=sum(g for _m, g in window) / len(window),
-    )
+    return SkillLoss(float(error), float(change), float(day), float(worst))

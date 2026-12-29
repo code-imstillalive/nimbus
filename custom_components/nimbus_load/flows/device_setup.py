@@ -8,6 +8,8 @@ install that already exists:
 - in `shadow` and `active`: **Review what Nimbus finds** (DC-005's
   rediscovery as one choice per difference: a fill, a rename or a new device
   pre-ticked, an alternative to a confirmed binding never), and **Mode**.
+  A solar, battery or load that may be one the home already has is never
+  ticked: it is asked about on a page of its own, all of a kind together.
 
 Every step goes through the same services the actions use
 (`device_contract_ha`): nothing here writes a setting or the store itself.
@@ -52,7 +54,9 @@ def _describe(difference: dict[str, Any]) -> str:
         device = difference.get("device") or {}
         name = device.get("name") or device.get("id")
         source = _first_source(device)
-        return f"New device: {name} ({source})" if source else f"New device: {name}"
+        if source in (None, name):  # the Energy Dashboard has no name for it
+            return f"New device: {name}"
+        return f"New device: {name} ({source})"
     return f"{kind}: {where}"
 
 
@@ -69,6 +73,37 @@ def _first_source(device: dict[str, Any]) -> str | None:
 
 #: Batteries a single review can give a capacity to, one box each (#2537).
 MAX_NEW_BATTERIES = 4
+
+
+#: What the match page calls each kind it asks about, in the order it asks.
+_MATCH_WORDS = {"solar": "solar", "battery": "battery", "load": "load"}
+
+
+def _capacity_box() -> Any:
+    return selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=0.1,
+            max=1000,
+            step=0.1,
+            unit_of_measurement="kWh",
+            mode=selector.NumberSelectorMode.BOX,
+        )
+    )
+
+
+def _batteries_text(batteries: list[dict[str, Any]]) -> str:
+    listed = "; ".join(
+        f"battery {n} is {_describe(d).removeprefix('New device: ')}"
+        for n, d in enumerate(batteries, start=1)
+    )
+    return f" Each new battery's own usable capacity: {listed}." if listed else ""
+
+
+def _load_pairs(
+    group: list[dict[str, Any]],
+) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """Each found load with each stored one it may be, in the order shown."""
+    return [(d, yours) for d in group for yours in d["may_be"]]
 
 
 def _new_batteries(differences: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -112,6 +147,7 @@ class DeviceSetupSteps:
     hass: Any
     config_entry: Any
     _review: dict[str, Any] | None = None
+    _choices: list[dict[str, Any]] | None = None
     _edit: dict[str, Any] | None = None
 
     def _finish(self) -> Any:
@@ -232,14 +268,11 @@ class DeviceSetupSteps:
         self, user_input: dict[str, Any] | None = None
     ) -> Any:
         """Review what Nimbus finds: one tick per difference."""
-        from .. import device_contract_ha
 
         errors: dict[str, str] = {}
         if user_input is not None and self._review is not None:
             differences = self._review["differences"]
             ticked = [int(i) for i in user_input.get("choices") or ()]
-            if not ticked:
-                return self._finish()
             # One box per new battery (#2537): a single shared box gave every
             # new battery the same capacity, so two batteries got the total each.
             capacities = {
@@ -255,22 +288,47 @@ class DeviceSetupSteps:
                 )
                 for i in ticked
             ]
-            result = await device_contract_ha.async_confirm(
-                self.hass, self.config_entry, self._review["revision"], choices
-            )
-            if result.get("ok"):
-                return self._finish()
-            errors["base"] = str(result.get("code") or "confirm_refused")
+            linked = self._review["linked"]
+            if linked and "linked" in user_input:
+                kept = set(user_input["linked"])
+                choices += [
+                    {"kind": "unlink", "device": x["device"]["id"]}
+                    for i, x in enumerate(linked)
+                    if str(i) not in kept
+                ]
+            self._choices = choices
+            return await self._next_match()
+        return await self._show_review(errors)
+
+    async def _show_review(self, errors: dict[str, str]) -> Any:
+        """The review page as things are now; straight to the match page when
+        that is all there is to ask."""
+        from .. import device_contract_ha
+
         self._review = await device_contract_ha.async_discover(
             self.hass, self.config_entry
         )
-        differences = [
+        found = [
             d
             for d in self._review.get("differences") or ()
             if d.get("kind") in ("fill", "renamed", "alternative", "new_device")
         ]
-        self._review["differences"] = differences
-        if not differences:
+        differences = [d for d in found if not d.get("may_be")]
+        unsure = [d for d in found if d.get("may_be")]
+        linked = list(self._review.get("linked") or ())
+        self._review.update(
+            differences=differences,
+            linked=linked,
+            unsure=[
+                group
+                for kind in _MATCH_WORDS
+                if (group := [d for d in unsure if d["device"].get("kind") == kind])
+            ],
+        )
+        self._choices = []
+        if not differences and not linked and unsure and not errors:
+            return await self._next_match()
+        if not differences and not linked and not unsure:
             return self.async_show_form(  # type: ignore[attr-defined]
                 step_id="device_setup_nothing", data_schema=vol.Schema({})
             )
@@ -278,41 +336,235 @@ class DeviceSetupSteps:
             selector.SelectOptionDict(value=str(i), label=_describe(d))
             for i, d in enumerate(differences)
         ]
-        schema: dict[Any, Any] = {
-            vol.Optional(
-                "choices",
-                default=[
-                    str(i)
-                    for i, d in enumerate(differences)
-                    if d["kind"] in _PRE_TICKED
-                ],
-            ): selector.SelectSelector(
+        schema: dict[Any, Any] = {}
+        if differences:
+            schema[
+                vol.Optional(
+                    "choices",
+                    default=[
+                        str(i)
+                        for i, d in enumerate(differences)
+                        if d["kind"] in _PRE_TICKED
+                    ],
+                )
+            ] = selector.SelectSelector(
                 selector.SelectSelectorConfig(options=options, multiple=True)
             )
-        }
         batteries = _new_batteries(differences)
         for n, _battery in enumerate(batteries, start=1):
-            schema[vol.Optional(f"capacity_kwh_{n}")] = selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=0.1,
-                    max=1000,
-                    step=0.1,
-                    unit_of_measurement="kWh",
-                    mode=selector.NumberSelectorMode.BOX,
+            schema[vol.Optional(f"capacity_kwh_{n}")] = _capacity_box()
+        if linked:
+            schema[
+                vol.Optional("linked", default=[str(i) for i in range(len(linked))])
+            ] = selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[
+                        selector.SelectOptionDict(
+                            value=str(i),
+                            label=_describe(
+                                {"kind": "new_device", "device": x["device"]}
+                            ).removeprefix("New device: "),
+                        )
+                        for i, x in enumerate(linked)
+                    ],
+                    multiple=True,
                 )
             )
-        listed = "; ".join(
-            f"battery {n} is {_describe(d).removeprefix('New device: ')}"
-            for n, d in enumerate(batteries, start=1)
-        )
         return self.async_show_form(  # type: ignore[attr-defined]
             step_id="device_setup_review",
             data_schema=vol.Schema(schema),
             errors=errors,
+            description_placeholders={"batteries": _batteries_text(batteries)},
+        )
+
+    async def _next_match(self) -> Any:
+        """The next kind to ask about, or the save when none is left."""
+        assert self._review is not None
+        if self._review["unsure"]:
+            if self._review["unsure"][0][0]["device"].get("kind") == "load":
+                return self._show_loads({})
+            return self._show_match({})
+        return await self._save_review()
+
+    async def _save_review(self) -> Any:
+        """Confirm every answer at once; a refusal starts the review again."""
+        from .. import device_contract_ha
+
+        if not self._choices:
+            return self._finish()
+        assert self._review is not None
+        result = await device_contract_ha.async_confirm(
+            self.hass, self.config_entry, self._review["revision"], self._choices
+        )
+        if result.get("ok"):
+            return self._finish()
+        return await self._show_review(
+            {"base": str(result.get("code") or "confirm_refused")}
+        )
+
+    async def async_step_device_setup_match(
+        self, user_input: dict[str, Any] | None = None
+    ) -> Any:
+        """Solar (or batteries) that may be what the home already has: part of
+        it, a device of its own, or left unanswered and asked again."""
+        if user_input is None or not self._review or not self._review.get("unsure"):
+            return await self._show_review({})
+        group = self._review["unsure"][0]
+        same = [int(i) for i in user_input.get("same") or ()]
+        separate = [int(i) for i in user_input.get("separate") or ()]
+        yours = group[0]["may_be"]
+        stored = user_input.get("stored_device") or (
+            yours[0]["id"] if len(yours) == 1 else None
+        )
+        capacities = {
+            d["device"]["id"]: user_input.get(f"capacity_kwh_{n}")
+            for n, d in enumerate(_new_batteries(group), start=1)
+        }
+        if set(same) & set(separate):
+            return self._show_match({"base": "match_both"}, user_input)
+        if same and stored is None:
+            return self._show_match({"base": "match_which"}, user_input)
+        if any(
+            group[i]["device"].get("kind") == "battery"
+            and not capacities.get(group[i]["device"]["id"])
+            for i in separate
+        ):
+            return self._show_match({"base": "match_capacity"}, user_input)
+        assert self._choices is not None
+        self._choices += [
+            {
+                "kind": "same_device",
+                "device": group[i]["device"]["id"],
+                "stored_device": stored,
+            }
+            for i in same
+        ] + [
+            _choice(group[i], capacities.get(group[i]["device"]["id"]))
+            for i in separate
+        ]
+        self._review["unsure"].pop(0)
+        return await self._next_match()
+
+    async def async_step_device_setup_match_loads(
+        self, user_input: dict[str, Any] | None = None
+    ) -> Any:
+        """Loads that may be ones the home already has: one row for each pair
+        of a found load and one of yours, and the found ones once more for a
+        load of its own."""
+        if user_input is None or not self._review or not self._review.get("unsure"):
+            return await self._show_review({})
+        group = self._review["unsure"][0]
+        pairs = _load_pairs(group)
+        same = [pairs[int(i)] for i in user_input.get("same") or ()]
+        separate = [group[int(i)] for i in user_input.get("separate") or ()]
+        answered = [d["device"]["id"] for d, _y in same]
+        answered += [d["device"]["id"] for d in separate]
+        if len(set(answered)) < len(answered):
+            return self._show_loads({"base": "match_once"}, user_input)
+        assert self._choices is not None
+        self._choices += [
+            {
+                "kind": "same_device",
+                "device": d["device"]["id"],
+                "stored_device": yours["id"],
+            }
+            for d, yours in same
+        ] + [_choice(d, None) for d in separate]
+        self._review["unsure"].pop(0)
+        return await self._next_match()
+
+    def _show_loads(
+        self, errors: dict[str, str], given: dict[str, Any] | None = None
+    ) -> Any:
+        assert self._review is not None
+        given = given or {}
+        group = self._review["unsure"][0]
+
+        def ticks(labels: list[str]) -> Any:
+            return selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[
+                        selector.SelectOptionDict(value=str(i), label=label)
+                        for i, label in enumerate(labels)
+                    ],
+                    multiple=True,
+                )
+            )
+
+        found = [_describe(d).removeprefix("New device: ") for d in group]
+        pairs = [
+            f"{_describe(d).removeprefix('New device: ')} = your {y['name']}"
+            for d, y in _load_pairs(group)
+        ]
+        return self.async_show_form(  # type: ignore[attr-defined]
+            step_id="device_setup_match_loads",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional("same", default=given.get("same") or []): ticks(pairs),
+                    vol.Optional(
+                        "separate", default=given.get("separate") or []
+                    ): ticks(found),
+                }
+            ),
+            errors=errors,
+        )
+
+    def _show_match(
+        self, errors: dict[str, str], given: dict[str, Any] | None = None
+    ) -> Any:
+        assert self._review is not None
+        given = given or {}
+        group = self._review["unsure"][0]
+        kind = group[0]["device"]["kind"]
+        yours = group[0]["may_be"]
+        rows = selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=[
+                    selector.SelectOptionDict(
+                        value=str(i), label=_describe(d).removeprefix("New device: ")
+                    )
+                    for i, d in enumerate(group)
+                ],
+                multiple=True,
+            )
+        )
+        schema: dict[Any, Any] = {
+            vol.Optional("same", default=given.get("same") or []): rows
+        }
+        if len(yours) > 1:
+            chosen = given.get("stored_device")
+            schema[
+                vol.Optional("stored_device", default=chosen)
+                if chosen
+                else vol.Optional("stored_device")
+            ] = selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[
+                        selector.SelectOptionDict(value=y["id"], label=str(y["name"]))
+                        for y in yours
+                    ]
+                )
+            )
+        schema[vol.Optional("separate", default=given.get("separate") or [])] = rows
+        batteries = _new_batteries(group)
+        for n, _battery in enumerate(batteries, start=1):
+            key = f"capacity_kwh_{n}"
+            schema[
+                vol.Optional(key, default=given[key])
+                if given.get(key)
+                else vol.Optional(key)
+            ] = _capacity_box()
+        return self.async_show_form(  # type: ignore[attr-defined]
+            step_id="device_setup_match",
+            data_schema=vol.Schema(schema),
+            errors=errors,
             description_placeholders={
-                "batteries": f" Each new battery's own usable capacity: {listed}."
-                if listed
-                else ""
+                "what": _MATCH_WORDS[kind],
+                "yours": ", ".join(str(y["name"]) for y in yours),
+                "batteries": _batteries_text(batteries).replace(
+                    "Each new battery's own usable capacity",
+                    "If it is a battery of its own, give its usable capacity",
+                ),
             },
         )
 

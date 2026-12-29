@@ -123,6 +123,21 @@ def test_a_stale_file_naming_this_very_process_is_reclaimed(lock_path, monkeypat
 
 
 def test_releasing_what_was_never_taken_is_harmless(lock_path):
+    # test_a_disk_that_fails_once_does_not_stop_planning (26 Dec 2026): the
+    # lock stayed held, and every later solve was refused until a restart.
+    gone = os.path.join(os.path.dirname(lock_path), "gone", "x.lock")
+    assert cycle_lock.acquire_lock(gone) is True
+    cycle_lock.release_lock(gone)
+    assert cycle_lock.acquire_lock(lock_path) is True
+    cycle_lock.release_lock(lock_path)
+    # test_an_old_lock_file_is_reclaimed_whoever_has_its_process_id_now
+    with open(lock_path, "w", encoding="utf-8") as f:
+        f.write(str(os.getppid()))
+    old = time.time() - cycle_lock.STALE_AFTER_SECONDS - 60
+    os.utime(lock_path, (old, old))
+    assert cycle_lock.acquire_lock(lock_path) is True
+    cycle_lock.release_lock(lock_path)
+
     cycle_lock.release_lock(lock_path)
     assert cycle_lock.acquire_lock(lock_path)
 
