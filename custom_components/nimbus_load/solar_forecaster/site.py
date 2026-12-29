@@ -31,6 +31,14 @@ SLOT_S = 300.0  # measured output arrives as 5-minute means, labelled by their s
 CLIP_MIN_SLOTS = 24
 CLIP_NEAR = 0.98
 CLIP_OVER = 1.05
+# That shape can bend to fit the flat top and then ask nothing more, so a flat top is also
+# enough by itself: CLIP_FLAT_DAYS days that each hold it, within CLIP_FLAT, for
+# CLIP_FLAT_SLOTS on end. That is just over two hours: panels with no limit curve away from
+# their peak sooner, but in hourly history the two hours either side of a peak can be equal
+# (90 minutes called 1 in 6 such panels limited; this calls fewer than 1 in 100).
+CLIP_FLAT = 0.995
+CLIP_FLAT_SLOTS = 26
+CLIP_FLAT_DAYS = 3
 
 
 def local_offset(t, tz) -> np.ndarray:
@@ -98,6 +106,20 @@ def clear_points(t, y, zen, tz, window_days: int = 7, frac: float = 0.92):
             if top > 0.05 and y[i] >= frac * top:
                 keep[i] = True
     return keep
+
+
+def flat_days(t, y, top: float, tz) -> int:
+    """Days on which `y` holds its top for CLIP_FLAT_SLOTS on end."""
+    on = np.nan_to_num(np.asarray(y, dtype=float)) >= CLIP_FLAT * top
+    day = local_day(t, tz)
+    days = 0
+    for d in np.unique(day[on]):
+        run = best = 0
+        for held in on[day == d]:
+            run = run + 1 if held else 0
+            best = max(best, run)
+        days += best >= CLIP_FLAT_SLOTS
+    return days
 
 
 def _unit(g, dni, dhi, zen, az, tilt, azim, tc, air):
@@ -196,7 +218,10 @@ def fit(site: Site, arrays: list[Array], t, measured: dict, tz, air_c=None):
                 air[below],
             )
             asked = k_b * (xd[flat] + g_b * xs[flat])
-            if float(np.median(asked)) >= CLIP_OVER * top:
+            if (
+                float(np.median(asked)) >= CLIP_OVER * top
+                or flat_days(t, y, top, tz) >= CLIP_FLAT_DAYS
+            ):
                 # the size and direction come from the readings below the limit only
                 e, kwp, gain, tilt, azim = orient(below)
                 a.learned["limit_kw"] = round(top, 3)

@@ -194,11 +194,30 @@ def measured_5min(
     return grid, out
 
 
+def _spread(mean: float, shape: np.ndarray, top: float) -> np.ndarray:
+    """`mean` spread in `shape`, no slot above `top` (which is at least `mean`), mean kept."""
+    v = mean * shape / shape.mean()
+    for _ in range(len(shape)):
+        over = v >= top
+        if not (v > top).any() or over.all():
+            break
+        v[over] = top
+        room = mean * len(v) - top * over.sum()
+        rest = v[~over].sum()
+        # slots the shape leaves dark share what is left evenly
+        v[~over] = v[~over] * room / rest if rest > 0 else room / (~over).sum()
+    return np.minimum(v, top)
+
+
 def hourly_to_5min(
     site: Site, array: Array, hours: list[tuple[float, float]], grid: np.ndarray
 ) -> np.ndarray:
     """Long-term statistics (hourly mean kW, keyed by the hour's start) spread over each hour's twelve
-    5-minute slots in the shape of this array's clear-sky output, so the hour's mean is kept."""
+    5-minute slots in the shape of this array's clear-sky output, so the hour's mean is kept.
+
+    No slot goes above the array's best hour. An inverter on its output limit makes a flat hour;
+    spread by the clear-sky shape alone it became a slope peaking about 6 % over the limit, which
+    hid the flat top the limit is learned from."""
     out = np.full(len(grid), np.nan)
     if not hours:
         return out
@@ -208,6 +227,7 @@ def hourly_to_5min(
         array.azimuth if array.azimuth is not None else 0.0,
         1.0,
     )
+    best = max((m for _, m in hours if m is not None and np.isfinite(m)), default=0.0)
     for start, mean in hours:
         if mean is None or not np.isfinite(mean):
             continue
@@ -215,7 +235,9 @@ def hourly_to_5min(
         if i0 < 0 or i0 + 12 > len(grid):
             continue
         cs = clear_power(site, [probe], grid[i0 : i0 + 12])
-        out[i0 : i0 + 12] = mean * cs / cs.mean() if cs.mean() > 1e-3 else mean
+        out[i0 : i0 + 12] = (
+            _spread(mean, cs, best) if cs.mean() > 1e-3 and mean > 0 else mean
+        )
     return out
 
 
