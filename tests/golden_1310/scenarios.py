@@ -420,6 +420,10 @@ _ADDED_AFTER_REFERENCE = {
     "discharge_limit_kw_by_period": None,
     "off_shared_charger_period_indices": None,
     "discharge_budgets": None,
+    # #2914: a car's trip energy and later trips' targets, off by default; no
+    # participant here switches it on.
+    "trip_energy_kwh_by_period": None,
+    "later_departure_targets": None,
     # nimbus issue #2651: the overnight need, primary battery only as well.
     "need_target_kwh": None,
     "need_premium": 0.0,

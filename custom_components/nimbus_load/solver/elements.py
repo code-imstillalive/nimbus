@@ -939,6 +939,19 @@ class BatteryConfig:
     must_have_soc_by_period_index: int | None = None
     must_have_soc_kwh: float | None = None
 
+    # #2914, a car's calendar trips. Both None (the default) changes nothing.
+    #
+    # Energy driven out of the battery in each period, kWh. It lowers the
+    # level and nothing else: no price, no part in the house's balance, no
+    # discharge power. A trip stops at min_soc_kwh: what it takes beyond that
+    # the car charges on the way. Periods past the end drive nothing.
+    trip_energy_kwh_by_period: tuple[float, ...] | None = None
+    # (period, kWh) charge targets after the one above, one per later trip.
+    # Always soft, at the soft-SoC rate: a second trip may be too soon after
+    # the first to charge for, and two cars may want one charger. The kWh
+    # short is published in Plan.departure_target_shortfall_kwh.
+    later_departure_targets: tuple[tuple[int, float], ...] | None = None
+
     # nimbus issue #563 item 3: an optional shared-charger group. Two or
     # more participants sharing the SAME non-None shared_charger_group
     # name get an ADDITIONAL joint constraint in network.py:
@@ -1354,6 +1367,23 @@ class BatteryConfig:
         ):
             msg = f"must_have_soc_kwh ({self.must_have_soc_kwh}) must be within physical bounds [0, capacity_kwh={self.capacity_kwh}]"
             raise ValueError(msg)
+        if self.trip_energy_kwh_by_period is not None:
+            _trip = tuple(float(v) for v in self.trip_energy_kwh_by_period)
+            if not all(0.0 <= v < float("inf") for v in _trip):
+                msg = "trip_energy_kwh_by_period must be non-negative kWh figures"
+                raise ValueError(msg)
+            object.__setattr__(self, "trip_energy_kwh_by_period", _trip)
+        if self.later_departure_targets is not None:
+            _targets = tuple(
+                (int(i), float(kwh)) for i, kwh in self.later_departure_targets
+            )
+            if not all(i >= 0 and 0.0 <= k <= self.capacity_kwh for i, k in _targets):
+                msg = (
+                    "later_departure_targets must be (period >= 0, kWh within "
+                    f"[0, capacity_kwh={self.capacity_kwh}])"
+                )
+                raise ValueError(msg)
+            object.__setattr__(self, "later_departure_targets", _targets)
         if self.shared_charger_max_kw is not None and self.shared_charger_max_kw < 0.0:
             msg = f"shared_charger_max_kw ({self.shared_charger_max_kw}) cannot be negative"
             raise ValueError(msg)

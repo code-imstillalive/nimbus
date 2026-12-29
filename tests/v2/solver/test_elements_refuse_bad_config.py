@@ -186,6 +186,16 @@ REFUSED = [
         "discharge_budgets",
     ),
     (
+        "a trip that puts energy in",
+        lambda: _battery(trip_energy_kwh_by_period=(1.0, -1.0)),
+        "trip_energy_kwh_by_period",
+    ),
+    (
+        "a later trip's target above the capacity",
+        lambda: _battery(later_departure_targets=[(3, 1e6)]),
+        "later_departure_targets",
+    ),
+    (
         "a power curve with a repeated SoC",
         lambda: _battery(charge_power_curve=[(1.0, 5.0), (1.0, 4.0), (9.0, 1.0)]),
         "same soc_kwh",
