@@ -1533,6 +1533,47 @@ def solar_curtailment_reasons(
     return tuple(grid_side), tuple(battery_side)
 
 
+def solar_clip_bound(
+    can_curtail: bool, solar_kw: float, export_limit_kw: float
+) -> float:
+    """The most solar a period may hold back (kW). A site that can curtail:
+    all of it. One that can't (curtailment step 2, 10 Dec 2026): only what is
+    above its export limit, which the inverter clips by itself; with no limit,
+    nothing.
+
+    The plan's other rule for such a site (`solar_clip_needs_export_t*`) is
+    linear: holding back a share of this bound needs at least that share of
+    the export limit going out. It is the closest a linear plan gets to "only
+    while the export runs at its limit" without a yes/no variable per period.
+    """
+    if can_curtail:
+        return float("inf")
+    if not np.isfinite(export_limit_kw) or export_limit_kw <= 0.0:
+        return 0.0 if not np.isfinite(export_limit_kw) else max(0.0, solar_kw)
+    return max(0.0, solar_kw - export_limit_kw)
+
+
+def solar_outlet_pinned(
+    grid: GridConfig, n: int, spike_override_at_t0: bool
+) -> NDArray[np.bool_]:
+    """Periods where the plan itself fixes what leaves the site, so spare solar
+    may have no way out: a committed export (a P2P block, a committed 0 too)
+    pins the export and stops the home battery charging, and a price-spike
+    override pins the battery's discharge in period 0. `solar_clip_bound` does
+    not apply there: with it, a sunny block had no solution at all, and the
+    block was dropped. The plan counts such solar as held back, at its price,
+    whether or not the site can curtail (on a site that can't, the inverter
+    sends it out on top of the block).
+    """
+    out = np.zeros(n, dtype=np.bool_)
+    if grid.fixed_export_kw is not None:
+        fixed = np.asarray(grid.fixed_export_kw, dtype=np.float64)[:n]
+        out[: len(fixed)] = ~np.isnan(fixed)
+    if spike_override_at_t0 and n:
+        out[0] = True
+    return out
+
+
 def export_floor_penalty_rates(
     effective_export_price: NDArray[np.float64], floor: float
 ) -> NDArray[np.float64]:
@@ -3302,12 +3343,22 @@ def _build_plan_once(
     # carry one.
     solar_curtailed_vars: dict[int, str] = {}
     curtailment_rates = solar_curtailment_rates(effective_export_price)
+    pinned = solar_outlet_pinned(grid, n, spike_overrides_p2p_at_t0)
     for t in range(n):
         if float(effective_solar_kw[t]) <= 0.0:
             continue
+        # Curtailment step 2: a site that can't hold solar back on Nimbus's
+        # say-so (`SolarConfig.can_curtail` False) only loses what its export
+        # limit clips. `solar_clip_bound` gives that upper bound and, when it
+        # is above 0, a row that makes clipping need the export at its limit.
+        may_hold = solar.can_curtail or bool(pinned[t])
+        clip_cap = solar_clip_bound(
+            may_hold, float(effective_solar_kw[t]), float(export_limit_arr[t])
+        )
         held = p.add_variable(
             f"solar_curtailed_{t}",
             lb=0.0,
+            ub=clip_cap,
             cost=float(curtailment_rates[t]) * float(hours[t]),
         )
         p.add_eq_constraint(
@@ -3315,6 +3366,15 @@ def _build_plan_once(
             float(effective_solar_kw[t]),
             name=f"solar_curtailed_t{t}",
         )
+        if not may_hold and clip_cap > 0.0:
+            # held / clip_cap of the way to a full clip needs at least that
+            # share of the export limit going out: a whole clip needs the
+            # export at its limit, as on the inverter.
+            p.add_ub_constraint(
+                {held: float(export_limit_arr[t]) / clip_cap, grid_export[t]: -1.0},
+                0.0,
+                name=f"solar_clip_needs_export_t{t}",
+            )
         solar_curtailed_vars[t] = held
 
     # Mechanism 3 continued: sheddable loads' own effective (pessimistic-

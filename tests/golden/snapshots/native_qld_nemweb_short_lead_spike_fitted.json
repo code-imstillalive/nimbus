@@ -2793,7 +2793,10 @@
         "plan_cost": 0.3667
        }
       },
+      "curtail_export_kw": 0.0,
+      "curtail_now": false,
       "curtailment_battery": null,
+      "curtailment_control": false,
       "curtailment_cost": 0.0,
       "curtailment_reason": null,
       "curtailment_record": {
