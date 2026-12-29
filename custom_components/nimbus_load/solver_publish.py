@@ -1833,6 +1833,7 @@ def _flow_decomposition_counted(
     charge_kw: ArrayLike,
     discharge_kw: ArrayLike,
     grid_export_kw: ArrayLike,
+    held_back_kw: ArrayLike = (),
 ) -> list[dict[str, float]]:
     """_flow_decomposition() per period, on the solar the plan counted on.
 
@@ -1844,6 +1845,11 @@ def _flow_decomposition_counted(
     now split from min(forecast, effective) and the difference is its own
     `pv_risk_margin`, so pv_to_* + pv_risk_margin == the forecast. With no
     effective array (or risk 0) the margin is 0 and nothing changes.
+
+    `held_back_kw` is the solar the plan really leaves unused. The split knows
+    the house, the home battery and the grid only, so solar feeding a flexible
+    load or a car was left over and shown as held back. What is left over
+    above `held_back_kw` is `pv_to_flexible`. Without the array it stays 0.
     """
     solar = np.asarray(solar_kw, dtype=float)
     load = np.asarray(load_kw, dtype=float)
@@ -1854,6 +1860,7 @@ def _flow_decomposition_counted(
     effective = np.asarray(effective_solar_kw, dtype=float)
     if effective.size != n:
         effective = solar
+    held = np.asarray(held_back_kw, dtype=float)
     out: list[dict[str, float]] = []
     for i in range(n):
         counted = min(float(solar[i]), max(0.0, float(effective[i])))
@@ -1865,6 +1872,10 @@ def _flow_decomposition_counted(
             grid_export_kw_i=float(export[i]),
         )
         decomp["pv_risk_margin"] = float(solar[i]) - counted
+        left_over = decomp["pv_to_curtailment"]
+        if held.size == n:
+            decomp["pv_to_curtailment"] = min(left_over, float(held[i]))
+        decomp["pv_to_flexible"] = left_over - decomp["pv_to_curtailment"]
         out.append(decomp)
     return out
 
@@ -2506,6 +2517,7 @@ def publish_plan(
         corrected_battery_charge_kw,
         corrected_battery_discharge_kw,
         plan.grid_export_kw,
+        curtailment.held_back_kw(plan),
     )
     # Household, 20 Oct 2026: see absorb_surplus().
     _fixed0 = (
@@ -2734,6 +2746,8 @@ def publish_plan(
             # exceeds what the plan absorbs). See _flow_decomposition()'s
             # own docstring for the full reasoning.
             "flow_pv_to_curtailment_kw": round(flow_decomp[i]["pv_to_curtailment"], 3),
+            # Solar feeding flexible loads and cars: used, not held back.
+            "flow_pv_to_flexible_kw": round(flow_decomp[i]["pv_to_flexible"], 3),
             # Solar the plan did not count on because of "Solar forecast
             # risk" -- not curtailed, not lost; see the flow_decomp comment.
             "flow_pv_risk_margin_kw": round(flow_decomp[i]["pv_risk_margin"], 3),

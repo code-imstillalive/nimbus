@@ -112,6 +112,16 @@ def test_the_flows_follow_the_merit_order():
     )
     assert unrisked[0]["pv_risk_margin"] == 0.0
 
+    # test_solar_feeding_a_flexible_load_is_not_held_back (30 Dec 2026): 6 kW of
+    # solar, 2 kW of house, 3 kW into hot water and a car, 1 kW held back. The
+    # 4 kW the split can't place was all shown as held back.
+    (fed,) = publish._flow_decomposition_counted(
+        [6.0], [6.0], [2.0], [0.0], [0.0], [0.0], [1.0]
+    )
+    assert fed["pv_to_curtailment"] == pytest.approx(1.0)
+    assert fed["pv_to_flexible"] == pytest.approx(3.0)
+    assert unrisked[0]["pv_to_flexible"] == 0.0
+
 
 def _flows(**kw):
     return {**dict.fromkeys(FLOWS, 0.0), **kw}

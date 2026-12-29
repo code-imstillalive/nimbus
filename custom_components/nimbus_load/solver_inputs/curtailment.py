@@ -49,7 +49,7 @@ SLOT_MINUTES = 5
 MAX_GAP = timedelta(minutes=15)
 
 
-def _held_back_kw(plan: Any) -> list[float]:
+def held_back_kw(plan: Any) -> list[float]:
     """The kW of solar the plan leaves unused, per period: the solar it counted
     on less the solar it used."""
     effective = getattr(plan, "effective_solar_kw", None)
@@ -88,7 +88,7 @@ def planned(
             float(getattr(plan, "solar_curtailment_cost", 0.0) or 0.0), 4
         ),
     }
-    held = _held_back_kw(plan)
+    held = held_back_kw(plan)
     n = min(len(held), len(forecast), len(grid_times), len(hours))
     if n == 0:
         return out
@@ -132,7 +132,7 @@ def expected_next_kw(plan: Any) -> float:
     """What the plan, from its forecast, expects to hold back about now: its
     next period's figure (see the module docstring for why not the present
     one). 0.0 with fewer than two periods."""
-    held = _held_back_kw(plan)
+    held = held_back_kw(plan)
     return held[1] if len(held) > 1 and held[1] > MIN_KW else 0.0
 
 
