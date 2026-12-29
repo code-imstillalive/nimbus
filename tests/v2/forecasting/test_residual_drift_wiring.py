@@ -84,6 +84,10 @@ def test_a_broken_check_logs_a_warning_and_never_raises(caplog):
         assert len(worse) == int(warned), n
     status = anomaly.skill_status(cases[1][0])
     assert status["watching"] and status["days_before"] == 7
+    assert status["hours_kept"] == 192
+    assert (
+        anomaly.skill_status(coord._skill_hours[:3])["hours_kept"] == 3
+    )  # not watching yet
     assert abs(status["times_error"] - 4) < 1e-9
     assert abs(status["times_for_the_change"] - 1) < 1e-9
     # Nights are inside each day: a solar forecast that is right all night and

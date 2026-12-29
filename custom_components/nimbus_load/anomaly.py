@@ -221,6 +221,7 @@ def skill_status(hours: list[SkillHour]) -> dict[str, float | int | bool | None]
     """The last day against the days before, always reported (watching or not)."""
     out: dict[str, float | int | bool | None] = {
         "watching": False,
+        "hours_kept": len(hours),
         "days_before": 0,
         "day_error": None,
         "worst_before": None,
