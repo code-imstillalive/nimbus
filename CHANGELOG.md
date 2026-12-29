@@ -22,6 +22,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - Devhub validation: **confirmed live on devhub (HA 2026.12.3) at fb09ae57** (the same files, installed untagged and restarted at 12:34 AEST, 29 Dec; read through 12:35).
   - 127 Nimbus entities read 0.157.0; the other four are the daily reports, which keep the version that wrote them. Plan `optimal`, all 67 Solver numbers unchanged, no Nimbus ERROR line and no Nimbus repair.
   - **Self-updating tabs:** the dashboard opened at 1900 px in a browser; all nine tabs drew from the installed release, with no error card and no browser error.
+  - **Card heights:** the changed Help card and Lightstream fit. The Solver tab is unchanged since 0.156.0; where its cards are narrower than about 420 px (1900 px window, sidebar open), some of the price, guard, slider and cost cards scroll inside. That is not fixed here.
   - **Trips:** the test car got a Trip calendar with trips of 120, 40 and 150 km and the new switch on. Its planned level fell 36, 12 and 45 points of a 60 kWh battery, each in its trip's own hours, and it charged between them. Switched off again afterwards.
   - **Device setup:** the discovery now marks both solar inverters of the Energy Dashboard as possibly the solar already set up. The page itself was driven through Home Assistant's form interface before the merge, not looked at in a browser.
   - **The allowed charge:** `cars_outside_not_reading` is there and empty.
