@@ -8,6 +8,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **Device setup asks before it adds a load you already have.** A load set up by its power sensor and listed in the Energy Dashboard by its energy counter was offered as new, and ticked. When the two use the same sensor or have the same name, or their sensors belong to the same Home Assistant device, it now asks which it is, on one page for all loads, with nothing ticked. Asked for by Mark Purcell.
+
 ## [0.157.0] - 2026-12-29
 
 **Tabs that update themselves, and device setup asks before it adds what the home already has.**

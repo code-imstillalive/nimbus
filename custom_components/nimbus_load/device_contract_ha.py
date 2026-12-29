@@ -927,6 +927,11 @@ async def _async_discovery(hass: Any, entry: Any):
             state["document"],
             proposal,
             present_registry_ids=frozenset(regs.values()),
+            equipment={
+                e.entity_id: e.device_id
+                for e in er.async_get(hass).entities.values()
+                if e.device_id
+            },
         )
         if state["document"] is not None
         else None

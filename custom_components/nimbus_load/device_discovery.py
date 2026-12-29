@@ -1461,6 +1461,74 @@ def _linked(device: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     return list(device.get(LINKED_SOURCES) or [])
 
 
+#: Words that say what a sensor measures, not which load it measures.
+_MEASURE_WORDS = frozenset(
+    (
+        "sensor",
+        "power",
+        "energy",
+        "consumption",
+        "consumed",
+        "usage",
+        "used",
+        "total",
+        "active",
+        "import",
+        "kwh",
+        "wh",
+        "kw",
+        "w",
+        "watt",
+        "watts",
+        "current",
+        "daily",
+        "today",
+    )
+)
+
+
+def _sensor_ids(device: Mapping[str, Any]) -> set[str]:
+    ids = (s.get("entity_id") or s.get("statistic_id") for s in _sources(device))
+    return {str(i) for i in ids if i}
+
+
+def _stems(device: Mapping[str, Any]) -> set[str]:
+    """What a load is called, in its name and its sensors' ids, without the
+    words for what is measured: `sensor.pool_pump_power` and
+    `sensor.pool_pump_energy` are both "pool pump"."""
+    texts = [device.get("name")] + [i.split(".", 1)[-1] for i in _sensor_ids(device)]
+    out = set()
+    for text in texts:
+        words = re.split(r"[^a-z0-9]+", str(text or "").lower())
+        stem = " ".join(w for w in words if w and w not in _MEASURE_WORDS)
+        if re.search(r"[a-z]", stem):
+            out.add(stem)
+    return out
+
+
+def _loads_it_may_be(
+    found: Mapping[str, Any],
+    loads: Sequence[Mapping[str, Any]],
+    equipment: Mapping[str, str],
+) -> list[Mapping[str, Any]]:
+    """The stored loads a discovered one may be. A home has many loads, so its
+    kind alone is no reason to ask. The best evidence decides: the very same
+    sensor (bound as a statistic in one and as an entity in the other), else
+    the same name, else sensors of one Home Assistant device (`equipment`)."""
+    ids = _sensor_ids(found)
+    if same := [d for d in loads if ids & _sensor_ids(d)]:
+        return same
+    called = _stems(found)
+    if named := [d for d in loads if called & _stems(d)]:
+        return named
+
+    def owners(device: Mapping[str, Any]) -> set[str]:
+        return {equipment[i] for i in _sensor_ids(device) if i in equipment}
+
+    mine = owners(found)
+    return [d for d in loads if mine & owners(d)]
+
+
 def _site_device(device: Mapping[str, Any]) -> str | None:
     if device.get("kind") == "grid":
         return "grid"
@@ -1474,12 +1542,14 @@ def rediscover(
     proposal: Proposal,
     *,
     present_registry_ids: frozenset[str] | None = None,
+    equipment: Mapping[str, str] | None = None,
 ) -> Rediscovery:
     """The differences between `stored` (a DC-001 document) and a fresh
     `proposal` (section comment above). `present_registry_ids` are the entity
     registry entries that exist now, so a stored source whose entry has gone
     can be told from one that was merely renamed; without it, replaced
-    equipment is never inferred."""
+    equipment is never inferred. `equipment` is entity id -> the Home
+    Assistant device it belongs to, for `_loads_it_may_be()`."""
     out = Rediscovery(
         questions=copy.deepcopy(proposal.questions),
         findings=copy.deepcopy(proposal.findings),
@@ -1536,6 +1606,22 @@ def rediscover(
                 {"device": copy.deepcopy(found), "stored_device": target["id"]}
             )
         pairs.append((target, found))
+
+    # A load already found by its own sensor is not also another one.
+    unseen = [
+        d
+        for d in stored_devices
+        if d.get("kind") == "load"
+        and _site_device(d) is None
+        and d["id"] not in matched_stored
+    ]
+    for new in out.differences:
+        if new["kind"] == D_NEW_DEVICE and new["device"]["kind"] == "load":
+            maybe = _loads_it_may_be(new["device"], unseen, equipment or {})
+            if maybe:
+                new["may_be"] = [
+                    {"id": d["id"], "name": d.get("name") or d["id"]} for d in maybe
+                ]
 
     for target, found in pairs:
         # Several discovered devices that are one stored device are parts of
@@ -1742,12 +1828,14 @@ def _link(
     devices: Mapping[Any, dict[str, Any]],
     found_id: Any,
     choice: Mapping[str, Any],
+    choices: Sequence[Mapping[str, Any]],
     changed: list[tuple[Any, Any]],
 ) -> bool:
     """Record a discovered device as part of the stored one the household named.
     Its sources are remembered, never put in place of one the device has. Only
     when it is the single one in question of its kind do its other roles fill
-    empty ones: one of several may be a part, and a part is not the whole."""
+    empty ones: one of several may be a part, and a part is not the whole. A
+    home has many loads, so for them "several" is several said to be this one."""
     unsure = [
         d
         for d in rediscovery.differences
@@ -1766,7 +1854,15 @@ def _link(
         for s in _sources(found)
         if not any(_same_source(k, s) for k in known)
     )
-    alone = sum(d["device"]["kind"] == found["kind"] for d in unsure) == 1
+    if found["kind"] == "load":
+        several = [
+            c
+            for c in choices
+            if c.get("kind") == C_SAME_DEVICE and c.get("stored_device") == target["id"]
+        ]
+    else:
+        several = [d for d in unsure if d["device"]["kind"] == found["kind"]]
+    alone = len(several) == 1
     if alone and not any(
         x["stored_device"] == target["id"] for x in rediscovery.linked
     ):
@@ -1835,7 +1931,7 @@ def apply_confirmation(
             placed.add(device_id)
 
         if kind == C_SAME_DEVICE:
-            if not _link(rediscovery, devices, device_id, choice, changed):
+            if not _link(rediscovery, devices, device_id, choice, choices, changed):
                 refuse(choice, R_NOT_OFFERED)
             continue
 
