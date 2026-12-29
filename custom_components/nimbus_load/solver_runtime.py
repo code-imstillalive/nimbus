@@ -598,6 +598,11 @@ def set_default_env_vars(hass: HomeAssistant) -> None:
         "NIMBUS_SOLVER_PRICE_ERROR_HISTORY_PATH",
         hass.config.path("nimbus_solver_price_error_history.json"),
     )
+    # The planned-against-measured curtailment record survives restarts.
+    os.environ.setdefault(
+        "NIMBUS_SOLVER_CURTAILMENT_RECORD_PATH",
+        hass.config.path("nimbus_solver_curtailment_record.json"),
+    )
     # What this home's price forecasts taught, and its proof, survive restarts.
     os.environ.setdefault(
         "NIMBUS_SOLVER_PRICE_LEARNING_PATH",

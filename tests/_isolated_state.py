@@ -77,6 +77,7 @@ PERSISTED_PATH_CONSTANTS = (
     "PRICE_CONSOLIDATION_PATH",
     "SOLAR_QUANTILES_PATH",
     "PRICE_ERROR_HISTORY_PATH",
+    "CURTAILMENT_RECORD_PATH",
 )
 
 #: Basenames inside the temp dir. Deliberately the same names production uses:
@@ -91,6 +92,7 @@ _BASENAMES = {
     "PRICE_CONSOLIDATION_PATH": "nimbus_solver_price_consolidation.json",
     "SOLAR_QUANTILES_PATH": "nimbus_solver_solar_quantiles.json",
     "PRICE_ERROR_HISTORY_PATH": "nimbus_solver_price_error_history.json",
+    "CURTAILMENT_RECORD_PATH": "nimbus_solver_curtailment_record.json",
 }
 
 

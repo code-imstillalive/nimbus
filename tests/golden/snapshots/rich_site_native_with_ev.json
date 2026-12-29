@@ -3089,14 +3089,14 @@
           "time": "2026-09-21T13:30:00+10:00"
          },
          {
-          "charge_kw": 0.0,
+          "charge_kw": -0.0,
           "discharge_kw": 0.0,
           "soc_kwh": 26.19,
           "soc_pct": 90.0,
           "time": "2026-09-21T14:00:00+10:00"
          },
          {
-          "charge_kw": 0.0,
+          "charge_kw": -0.0,
           "discharge_kw": 0.0,
           "soc_kwh": 26.19,
           "soc_pct": 90.0,
@@ -5801,45 +5801,45 @@
           "time": "2026-09-21T07:30:00+10:00"
          },
          {
-          "charge_kw": -0.0,
+          "charge_kw": 0.0,
           "discharge_kw": 0.0,
           "soc_kwh": -0.0,
           "soc_pct": -0.0,
           "time": "2026-09-21T08:00:00+10:00"
          },
          {
-          "charge_kw": -0.0,
+          "charge_kw": 0.0,
           "discharge_kw": 0.0,
           "soc_kwh": -0.0,
           "soc_pct": -0.0,
           "time": "2026-09-21T08:30:00+10:00"
          },
          {
-          "charge_kw": -0.0,
+          "charge_kw": 0.0,
           "discharge_kw": 0.0,
           "soc_kwh": -0.0,
           "soc_pct": -0.0,
           "time": "2026-09-21T09:00:00+10:00"
          },
          {
-          "charge_kw": -0.0,
+          "charge_kw": 0.0,
           "discharge_kw": 0.0,
           "soc_kwh": -0.0,
           "soc_pct": -0.0,
           "time": "2026-09-21T09:30:00+10:00"
          },
          {
-          "charge_kw": -0.0,
+          "charge_kw": 0.0,
           "discharge_kw": 0.0,
           "soc_kwh": -0.0,
           "soc_pct": -0.0,
           "time": "2026-09-21T10:00:00+10:00"
          },
          {
-          "charge_kw": -0.0,
+          "charge_kw": 0.0,
           "discharge_kw": 0.0,
-          "soc_kwh": 0.0,
-          "soc_pct": 0.0,
+          "soc_kwh": -0.0,
+          "soc_pct": -0.0,
           "time": "2026-09-21T10:30:00+10:00"
          },
          {
@@ -5928,7 +5928,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 10.0,
           "soc_pct": 100.0,
           "time": "2026-09-21T17:00:00+10:00"
@@ -5963,7 +5963,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 10.0,
           "soc_pct": 100.0,
           "time": "2026-09-21T19:30:00+10:00"
@@ -6124,14 +6124,14 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": -0.0,
           "soc_pct": -0.0,
           "time": "2026-09-22T07:00:00+10:00"
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": -0.0,
           "soc_pct": -0.0,
           "time": "2026-09-22T07:30:00+10:00"
@@ -6151,31 +6151,31 @@
           "time": "2026-09-22T08:30:00+10:00"
          },
          {
-          "charge_kw": 0.0,
+          "charge_kw": -0.0,
           "discharge_kw": 0.0,
           "soc_kwh": -0.0,
           "soc_pct": -0.0,
           "time": "2026-09-22T09:00:00+10:00"
          },
          {
-          "charge_kw": 0.0,
+          "charge_kw": -0.0,
           "discharge_kw": 0.0,
           "soc_kwh": -0.0,
           "soc_pct": -0.0,
           "time": "2026-09-22T09:30:00+10:00"
          },
          {
-          "charge_kw": 0.0,
+          "charge_kw": -0.0,
           "discharge_kw": 0.0,
           "soc_kwh": -0.0,
           "soc_pct": -0.0,
           "time": "2026-09-22T10:00:00+10:00"
          },
          {
-          "charge_kw": 0.0,
+          "charge_kw": -0.0,
           "discharge_kw": 0.0,
-          "soc_kwh": -0.0,
-          "soc_pct": -0.0,
+          "soc_kwh": 0.0,
+          "soc_pct": 0.0,
           "time": "2026-09-22T10:30:00+10:00"
          },
          {
@@ -6278,7 +6278,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 10.0,
           "soc_pct": 100.0,
           "time": "2026-09-22T18:00:00+10:00"
@@ -6292,7 +6292,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 10.0,
           "soc_pct": 100.0,
           "time": "2026-09-22T19:00:00+10:00"
@@ -6480,38 +6480,38 @@
           "time": "2026-09-23T08:00:00+10:00"
          },
          {
-          "charge_kw": 0.0,
+          "charge_kw": -0.0,
           "discharge_kw": 0.0,
           "soc_kwh": -0.0,
           "soc_pct": -0.0,
           "time": "2026-09-23T08:30:00+10:00"
          },
          {
-          "charge_kw": 0.0,
+          "charge_kw": -0.0,
           "discharge_kw": 0.0,
           "soc_kwh": -0.0,
           "soc_pct": -0.0,
           "time": "2026-09-23T09:00:00+10:00"
          },
          {
-          "charge_kw": 0.0,
+          "charge_kw": -0.0,
           "discharge_kw": 0.0,
           "soc_kwh": -0.0,
           "soc_pct": -0.0,
           "time": "2026-09-23T09:30:00+10:00"
          },
          {
-          "charge_kw": 0.0,
+          "charge_kw": -0.0,
           "discharge_kw": 0.0,
           "soc_kwh": -0.0,
           "soc_pct": -0.0,
           "time": "2026-09-23T10:00:00+10:00"
          },
          {
-          "charge_kw": 0.0,
+          "charge_kw": -0.0,
           "discharge_kw": 0.0,
-          "soc_kwh": -0.0,
-          "soc_pct": -0.0,
+          "soc_kwh": 0.0,
+          "soc_pct": 0.0,
           "time": "2026-09-23T10:30:00+10:00"
          },
          {
@@ -6578,7 +6578,7 @@
           "time": "2026-09-23T15:00:00+10:00"
          },
          {
-          "charge_kw": 0.0,
+          "charge_kw": -0.0,
           "discharge_kw": 0.0,
           "soc_kwh": 10.0,
           "soc_pct": 100.0,
@@ -6593,7 +6593,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 10.0,
           "soc_pct": 100.0,
           "time": "2026-09-23T16:30:00+10:00"
@@ -6621,7 +6621,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 10.0,
           "soc_pct": 100.0,
           "time": "2026-09-23T18:30:00+10:00"
@@ -6796,7 +6796,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": -0.0,
           "soc_pct": -0.0,
           "time": "2026-09-24T07:00:00+10:00"
@@ -6816,38 +6816,38 @@
           "time": "2026-09-24T08:00:00+10:00"
          },
          {
-          "charge_kw": -0.0,
+          "charge_kw": 0.0,
           "discharge_kw": 0.0,
           "soc_kwh": -0.0,
           "soc_pct": -0.0,
           "time": "2026-09-24T08:30:00+10:00"
          },
          {
-          "charge_kw": -0.0,
+          "charge_kw": 0.0,
           "discharge_kw": 0.0,
           "soc_kwh": -0.0,
           "soc_pct": -0.0,
           "time": "2026-09-24T09:00:00+10:00"
          },
          {
-          "charge_kw": -0.0,
+          "charge_kw": 0.0,
           "discharge_kw": 0.0,
           "soc_kwh": -0.0,
           "soc_pct": -0.0,
           "time": "2026-09-24T09:30:00+10:00"
          },
          {
-          "charge_kw": -0.0,
+          "charge_kw": 0.0,
           "discharge_kw": 0.0,
           "soc_kwh": -0.0,
           "soc_pct": -0.0,
           "time": "2026-09-24T10:00:00+10:00"
          },
          {
-          "charge_kw": -0.0,
+          "charge_kw": 0.0,
           "discharge_kw": 0.0,
-          "soc_kwh": 0.0,
-          "soc_pct": 0.0,
+          "soc_kwh": -0.0,
+          "soc_pct": -0.0,
           "time": "2026-09-24T10:30:00+10:00"
          },
          {
@@ -7046,6 +7046,23 @@
         "plan_cost": -10.0663
        }
       },
+      "curtailment_battery": null,
+      "curtailment_cost": 0.0,
+      "curtailment_reason": null,
+      "curtailment_record": {
+       "2026-09-20": {
+        "day_ahead_kwh": null,
+        "expected_kwh": 0.0,
+        "measured_kwh": null,
+        "measured_minutes": null
+       },
+       "2026-09-21": {
+        "day_ahead_kwh": 0.0,
+        "expected_kwh": null,
+        "measured_kwh": null,
+        "measured_minutes": null
+       }
+      },
       "degradation_cost_per_kwh": 0.0,
       "device_class": "power",
       "direction_exclusivity": "enforced",
@@ -7056,6 +7073,8 @@
       "envelope_export_limit_kw": 15.0,
       "envelope_import_limit_kw": 20.0,
       "equivalent_full_cycles": 1.384,
+      "expected_curtailment_kwh_today": 0.0,
+      "expected_curtailment_kwh_tomorrow": 0.0,
       "export_floor_penalty": 0.0,
       "export_price_provider_until": "2026-09-21T19:00:00+10:00",
       "export_price_risk_aversion": 0.0,
@@ -8142,7 +8161,7 @@
         "savings_combined": -0.7,
         "savings_interaction": -0.63,
         "savings_pv": 0.0,
-        "shadow_price": 1.6198,
+        "shadow_price": 1.6196,
         "soc_pct": 55.73,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -8206,7 +8225,7 @@
         "savings_combined": -0.707,
         "savings_interaction": -0.6363,
         "savings_pv": 0.0,
-        "shadow_price": 1.636,
+        "shadow_price": 1.6362,
         "soc_pct": 59.12,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -8318,7 +8337,7 @@
         "flow_pv_to_curtailment_kw": 0.0,
         "flow_pv_to_grid_kw": 0.0,
         "flow_pv_to_load_kw": 0.0,
-        "grid_export_kw": -0.0,
+        "grid_export_kw": 0.0,
         "grid_import_kw": 0.0,
         "hours": 0.5,
         "import_price": 0.2176,
@@ -9278,7 +9297,7 @@
         "flow_pv_to_curtailment_kw": 0.0,
         "flow_pv_to_grid_kw": 0.0,
         "flow_pv_to_load_kw": 1.095,
-        "grid_export_kw": -0.0,
+        "grid_export_kw": 0.0,
         "grid_import_kw": 0.0,
         "hours": 0.5,
         "import_price": 0.26,
@@ -9342,7 +9361,7 @@
         "flow_pv_to_curtailment_kw": 0.0,
         "flow_pv_to_grid_kw": 0.0,
         "flow_pv_to_load_kw": 0.981,
-        "grid_export_kw": 0.0,
+        "grid_export_kw": -0.0,
         "grid_import_kw": 0.0,
         "hours": 0.5,
         "import_price": 0.2445,
@@ -9598,7 +9617,7 @@
         "flow_pv_to_curtailment_kw": 0.0,
         "flow_pv_to_grid_kw": 0.0,
         "flow_pv_to_load_kw": 0.9,
-        "grid_export_kw": 0.0,
+        "grid_export_kw": -0.0,
         "grid_import_kw": 0.0,
         "hours": 0.5,
         "import_price": 0.202,
@@ -9662,7 +9681,7 @@
         "flow_pv_to_curtailment_kw": 0.0,
         "flow_pv_to_grid_kw": 0.0,
         "flow_pv_to_load_kw": 0.9,
-        "grid_export_kw": -0.0,
+        "grid_export_kw": 0.0,
         "grid_import_kw": 0.0,
         "hours": 0.5,
         "import_price": 0.2,
@@ -9726,7 +9745,7 @@
         "flow_pv_to_curtailment_kw": 0.0,
         "flow_pv_to_grid_kw": 0.0,
         "flow_pv_to_load_kw": 0.9,
-        "grid_export_kw": 0.0,
+        "grid_export_kw": -0.0,
         "grid_import_kw": 0.0,
         "hours": 0.5,
         "import_price": 0.202,
@@ -10046,7 +10065,7 @@
         "flow_pv_to_curtailment_kw": 0.0,
         "flow_pv_to_grid_kw": 0.0,
         "flow_pv_to_load_kw": 0.926,
-        "grid_export_kw": 0.0,
+        "grid_export_kw": -0.0,
         "grid_import_kw": 0.0,
         "hours": 0.5,
         "import_price": 0.26,
@@ -11278,7 +11297,7 @@
         "savings_combined": 0.0889,
         "savings_interaction": 0.0089,
         "savings_pv": 0.0,
-        "shadow_price": 1.478,
+        "shadow_price": 1.4779,
         "soc_pct": 61.03,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -11342,7 +11361,7 @@
         "savings_combined": 0.0916,
         "savings_interaction": 0.0092,
         "savings_pv": 0.0,
-        "shadow_price": 1.4792,
+        "shadow_price": 1.4794,
         "soc_pct": 60.56,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -11470,7 +11489,7 @@
         "savings_combined": 0.1015,
         "savings_interaction": 0.0102,
         "savings_pv": 0.0,
-        "shadow_price": 1.4841,
+        "shadow_price": 1.4838,
         "soc_pct": 59.63,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -11534,7 +11553,7 @@
         "savings_combined": 0.108,
         "savings_interaction": 0.0108,
         "savings_pv": 0.0,
-        "shadow_price": 1.4869,
+        "shadow_price": 1.4871,
         "soc_pct": 59.16,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -12734,7 +12753,7 @@
         "flow_pv_to_curtailment_kw": 0.0,
         "flow_pv_to_grid_kw": 0.0,
         "flow_pv_to_load_kw": 0.9,
-        "grid_export_kw": -0.0,
+        "grid_export_kw": 0.0,
         "grid_import_kw": 0.0,
         "hours": 0.5,
         "import_price": 0.1956,
@@ -12798,7 +12817,7 @@
         "flow_pv_to_curtailment_kw": 0.0,
         "flow_pv_to_grid_kw": 0.0,
         "flow_pv_to_load_kw": 0.9,
-        "grid_export_kw": 0.0,
+        "grid_export_kw": -0.0,
         "grid_import_kw": 0.0,
         "hours": 0.5,
         "import_price": 0.1976,
@@ -12862,7 +12881,7 @@
         "flow_pv_to_curtailment_kw": 0.0,
         "flow_pv_to_grid_kw": 0.0,
         "flow_pv_to_load_kw": 0.9,
-        "grid_export_kw": -0.0,
+        "grid_export_kw": 0.0,
         "grid_import_kw": 0.0,
         "hours": 0.5,
         "import_price": 0.2036,
@@ -12926,7 +12945,7 @@
         "flow_pv_to_curtailment_kw": 0.0,
         "flow_pv_to_grid_kw": 0.0,
         "flow_pv_to_load_kw": 0.901,
-        "grid_export_kw": 0.0,
+        "grid_export_kw": -0.0,
         "grid_import_kw": 0.0,
         "hours": 0.5,
         "import_price": 0.2132,
@@ -12990,7 +13009,7 @@
         "flow_pv_to_curtailment_kw": 0.0,
         "flow_pv_to_grid_kw": 0.0,
         "flow_pv_to_load_kw": 0.903,
-        "grid_export_kw": -0.0,
+        "grid_export_kw": 0.0,
         "grid_import_kw": 0.0,
         "hours": 0.5,
         "import_price": 0.2256,
@@ -13054,7 +13073,7 @@
         "flow_pv_to_curtailment_kw": 0.0,
         "flow_pv_to_grid_kw": 0.0,
         "flow_pv_to_load_kw": 0.909,
-        "grid_export_kw": 0.0,
+        "grid_export_kw": -0.0,
         "grid_import_kw": 0.0,
         "hours": 0.5,
         "import_price": 0.2401,
@@ -14350,7 +14369,7 @@
         "savings_combined": 0.0889,
         "savings_interaction": 0.0089,
         "savings_pv": 0.0,
-        "shadow_price": 1.4776,
+        "shadow_price": 1.4775,
         "soc_pct": 50.36,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -14414,7 +14433,7 @@
         "savings_combined": 0.0916,
         "savings_interaction": 0.0092,
         "savings_pv": 0.0,
-        "shadow_price": 1.4787,
+        "shadow_price": 1.4788,
         "soc_pct": 49.9,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -14478,7 +14497,7 @@
         "savings_combined": 0.0959,
         "savings_interaction": 0.0096,
         "savings_pv": 0.0,
-        "shadow_price": 1.4807,
+        "shadow_price": 1.4809,
         "soc_pct": 49.43,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -14542,7 +14561,7 @@
         "savings_combined": 0.1015,
         "savings_interaction": 0.0102,
         "savings_pv": 0.0,
-        "shadow_price": 1.4836,
+        "shadow_price": 1.4834,
         "soc_pct": 48.97,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -14606,7 +14625,7 @@
         "savings_combined": 0.108,
         "savings_interaction": 0.0108,
         "savings_pv": 0.0,
-        "shadow_price": 1.4862,
+        "shadow_price": 1.4864,
         "soc_pct": 48.5,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -14670,7 +14689,7 @@
         "savings_combined": 0.115,
         "savings_interaction": 0.0115,
         "savings_pv": 0.0,
-        "shadow_price": 1.4899,
+        "shadow_price": 1.4897,
         "soc_pct": 48.03,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -15742,7 +15761,7 @@
         "flow_pv_to_curtailment_kw": 0.0,
         "flow_pv_to_grid_kw": 0.0,
         "flow_pv_to_load_kw": 0.9,
-        "grid_export_kw": -0.0,
+        "grid_export_kw": 0.0,
         "grid_import_kw": 0.0,
         "hours": 0.5,
         "import_price": 0.1976,
@@ -15806,7 +15825,7 @@
         "flow_pv_to_curtailment_kw": 0.0,
         "flow_pv_to_grid_kw": 0.0,
         "flow_pv_to_load_kw": 0.9,
-        "grid_export_kw": 0.0,
+        "grid_export_kw": -0.0,
         "grid_import_kw": 0.0,
         "hours": 0.5,
         "import_price": 0.1956,
@@ -16062,7 +16081,7 @@
         "flow_pv_to_curtailment_kw": 0.0,
         "flow_pv_to_grid_kw": 0.0,
         "flow_pv_to_load_kw": 0.903,
-        "grid_export_kw": -0.0,
+        "grid_export_kw": 0.0,
         "grid_import_kw": 0.0,
         "hours": 0.5,
         "import_price": 0.2256,
@@ -16126,7 +16145,7 @@
         "flow_pv_to_curtailment_kw": 0.0,
         "flow_pv_to_grid_kw": 0.0,
         "flow_pv_to_load_kw": 0.909,
-        "grid_export_kw": 0.0,
+        "grid_export_kw": -0.0,
         "grid_import_kw": 0.0,
         "hours": 0.5,
         "import_price": 0.2401,
@@ -16679,7 +16698,7 @@
         "dispatch_source_b_pct": 0.0,
         "envelope_export_limit_kw": 15.0,
         "envelope_import_limit_kw": 20.0,
-        "export_bonus_kw": 0.0,
+        "export_bonus_kw": -0.0,
         "export_price": 0.1776,
         "export_price_effective": 0.1776,
         "export_price_raw": 0.1776,
@@ -16702,7 +16721,7 @@
         "flow_pv_to_curtailment_kw": 0.0,
         "flow_pv_to_grid_kw": 0.0,
         "flow_pv_to_load_kw": 0.0,
-        "grid_export_kw": -0.0,
+        "grid_export_kw": 0.0,
         "grid_import_kw": 0.0,
         "hours": 0.5,
         "import_price": 0.3776,
@@ -17486,7 +17505,7 @@
         "savings_combined": 0.0916,
         "savings_interaction": 0.0092,
         "savings_pv": 0.0,
-        "shadow_price": 1.4783,
+        "shadow_price": 1.4782,
         "soc_pct": 36.87,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -17550,7 +17569,7 @@
         "savings_combined": 0.0959,
         "savings_interaction": 0.0096,
         "savings_pv": 0.0,
-        "shadow_price": 1.4803,
+        "shadow_price": 1.4804,
         "soc_pct": 36.41,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -18814,7 +18833,7 @@
         "flow_pv_to_curtailment_kw": 0.0,
         "flow_pv_to_grid_kw": 0.0,
         "flow_pv_to_load_kw": 0.9,
-        "grid_export_kw": -0.0,
+        "grid_export_kw": 0.0,
         "grid_import_kw": 0.0,
         "hours": 0.5,
         "import_price": 0.1976,
@@ -18878,7 +18897,7 @@
         "flow_pv_to_curtailment_kw": 0.0,
         "flow_pv_to_grid_kw": 0.0,
         "flow_pv_to_load_kw": 0.9,
-        "grid_export_kw": 0.0,
+        "grid_export_kw": -0.0,
         "grid_import_kw": 0.0,
         "hours": 0.5,
         "import_price": 0.1956,
@@ -18942,7 +18961,7 @@
         "flow_pv_to_curtailment_kw": 0.0,
         "flow_pv_to_grid_kw": 0.0,
         "flow_pv_to_load_kw": 0.9,
-        "grid_export_kw": -0.0,
+        "grid_export_kw": 0.0,
         "grid_import_kw": 0.0,
         "hours": 0.5,
         "import_price": 0.1976,
@@ -19006,7 +19025,7 @@
         "flow_pv_to_curtailment_kw": 0.0,
         "flow_pv_to_grid_kw": 0.0,
         "flow_pv_to_load_kw": 0.9,
-        "grid_export_kw": 0.0,
+        "grid_export_kw": -0.0,
         "grid_import_kw": 0.0,
         "hours": 0.5,
         "import_price": 0.2036,
@@ -19823,6 +19842,7 @@
       "n_clamped_periods": 0,
       "n_periods": 199,
       "next_block_start": "2026-09-21T17:00:00+10:00",
+      "next_curtailment_from": null,
       "p2p_block_short_from": null,
       "p2p_block_short_kwh": 0.0,
       "p2p_match_fraction": 0.6876,
@@ -19832,6 +19852,7 @@
       "period0_hold_check_delta": null,
       "period0_hysteresis": "no_previous",
       "period0_hysteresis_delta": null,
+      "planned_curtailment_kw": 0.0,
       "price_blend_algorithm": "primary_preferring_fallback_to_secondary_mean",
       "price_consolidation": {
        "error_history": {
@@ -24129,7 +24150,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 8.921,
           "soc_pct": 30.66,
           "time": "2026-09-20T23:30:00+10:00"
@@ -24143,7 +24164,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 8.921,
           "soc_pct": 30.66,
           "time": "2026-09-21T00:30:00+10:00"
@@ -26633,7 +26654,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": 0.0,
+          "discharge_kw": -0.0,
           "soc_kwh": 12.0,
           "soc_pct": 20.0,
           "time": "2026-09-24T07:00:00+10:00"
@@ -26911,7 +26932,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 5.023,
           "soc_pct": 50.23,
           "time": "2026-09-20T23:30:00+10:00"
@@ -26925,7 +26946,7 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 5.023,
           "soc_pct": 50.23,
           "time": "2026-09-21T00:30:00+10:00"
@@ -27499,14 +27520,14 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 10.0,
           "soc_pct": 100.0,
           "time": "2026-09-22T17:30:00+10:00"
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 10.0,
           "soc_pct": 100.0,
           "time": "2026-09-22T18:00:00+10:00"
@@ -27828,14 +27849,14 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 10.0,
           "soc_pct": 100.0,
           "time": "2026-09-23T17:00:00+10:00"
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 10.0,
           "soc_pct": 100.0,
           "time": "2026-09-23T17:30:00+10:00"
@@ -27863,14 +27884,14 @@
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 10.0,
           "soc_pct": 100.0,
           "time": "2026-09-23T19:30:00+10:00"
          },
          {
           "charge_kw": 0.0,
-          "discharge_kw": -0.0,
+          "discharge_kw": 0.0,
           "soc_kwh": 10.0,
           "soc_pct": 100.0,
           "time": "2026-09-23T20:00:00+10:00"
@@ -28046,29 +28067,29 @@
          {
           "charge_kw": 0.0,
           "discharge_kw": 0.0,
-          "soc_kwh": 0.0,
-          "soc_pct": 0.0,
+          "soc_kwh": -0.0,
+          "soc_pct": -0.0,
           "time": "2026-09-24T08:30:00+10:00"
          },
          {
-          "charge_kw": -0.0,
+          "charge_kw": 0.0,
           "discharge_kw": 0.0,
-          "soc_kwh": 0.0,
-          "soc_pct": 0.0,
+          "soc_kwh": -0.0,
+          "soc_pct": -0.0,
           "time": "2026-09-24T09:00:00+10:00"
          },
          {
-          "charge_kw": -0.0,
+          "charge_kw": 0.0,
           "discharge_kw": 0.0,
-          "soc_kwh": 0.0,
-          "soc_pct": 0.0,
+          "soc_kwh": -0.0,
+          "soc_pct": -0.0,
           "time": "2026-09-24T09:30:00+10:00"
          },
          {
-          "charge_kw": -0.0,
+          "charge_kw": 0.0,
           "discharge_kw": 0.0,
-          "soc_kwh": 0.0,
-          "soc_pct": 0.0,
+          "soc_kwh": -0.0,
+          "soc_pct": -0.0,
           "time": "2026-09-24T10:00:00+10:00"
          },
          {
@@ -28274,6 +28295,23 @@
         "plan_cost": -10.0663
        }
       },
+      "curtailment_battery": null,
+      "curtailment_cost": 0.0,
+      "curtailment_reason": null,
+      "curtailment_record": {
+       "2026-09-20": {
+        "day_ahead_kwh": null,
+        "expected_kwh": 0.0,
+        "measured_kwh": null,
+        "measured_minutes": null
+       },
+       "2026-09-21": {
+        "day_ahead_kwh": 0.0,
+        "expected_kwh": null,
+        "measured_kwh": null,
+        "measured_minutes": null
+       }
+      },
       "degradation_cost_per_kwh": 0.0,
       "device_class": "power",
       "direction_exclusivity": "enforced",
@@ -28284,6 +28322,8 @@
       "envelope_export_limit_kw": 15.0,
       "envelope_import_limit_kw": 20.0,
       "equivalent_full_cycles": 1.384,
+      "expected_curtailment_kwh_today": 0.0,
+      "expected_curtailment_kwh_tomorrow": 0.0,
       "export_floor_penalty": 0.0,
       "export_price_provider_until": "2026-09-21T19:00:00+10:00",
       "export_price_risk_aversion": 0.0,
@@ -29139,7 +29179,7 @@
         "dispatch_source_b_pct": 100.0,
         "envelope_export_limit_kw": 15.0,
         "envelope_import_limit_kw": 20.0,
-        "export_bonus_kw": -0.0,
+        "export_bonus_kw": 0.0,
         "export_price": 0.078,
         "export_price_effective": 0.078,
         "export_price_raw": 0.078,
@@ -29162,7 +29202,7 @@
         "flow_pv_to_curtailment_kw": 0.0,
         "flow_pv_to_grid_kw": 0.0,
         "flow_pv_to_load_kw": 0.0,
-        "grid_export_kw": 0.0,
+        "grid_export_kw": -0.0,
         "grid_import_kw": 4.143,
         "hours": 0.5,
         "import_price": 0.208,
@@ -29242,7 +29282,7 @@
         "savings_combined": -0.707,
         "savings_interaction": -0.6363,
         "savings_pv": 0.0,
-        "shadow_price": 1.6353,
+        "shadow_price": 1.6371,
         "soc_pct": 52.34,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -29306,7 +29346,7 @@
         "savings_combined": -0.7,
         "savings_interaction": -0.63,
         "savings_pv": 0.0,
-        "shadow_price": 1.6189,
+        "shadow_price": 1.6205,
         "soc_pct": 55.73,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -29370,7 +29410,7 @@
         "savings_combined": -0.707,
         "savings_interaction": -0.6363,
         "savings_pv": 0.0,
-        "shadow_price": 1.6369,
+        "shadow_price": 1.6371,
         "soc_pct": 59.12,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -32506,7 +32546,7 @@
         "savings_combined": 0.0916,
         "savings_interaction": 0.0092,
         "savings_pv": 0.0,
-        "shadow_price": 1.4783,
+        "shadow_price": 1.4784,
         "soc_pct": 60.56,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -32570,7 +32610,7 @@
         "savings_combined": 0.0959,
         "savings_interaction": 0.0096,
         "savings_pv": 0.0,
-        "shadow_price": 1.4805,
+        "shadow_price": 1.4804,
         "soc_pct": 60.09,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -32634,7 +32674,7 @@
         "savings_combined": 0.1015,
         "savings_interaction": 0.0102,
         "savings_pv": 0.0,
-        "shadow_price": 1.4831,
+        "shadow_price": 1.4829,
         "soc_pct": 59.63,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -32698,7 +32738,7 @@
         "savings_combined": 0.108,
         "savings_interaction": 0.0108,
         "savings_pv": 0.0,
-        "shadow_price": 1.4861,
+        "shadow_price": 1.4863,
         "soc_pct": 59.16,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -35450,7 +35490,7 @@
         "savings_combined": 0.088,
         "savings_interaction": 0.0088,
         "savings_pv": 0.0,
-        "shadow_price": 1.4762,
+        "shadow_price": 1.4761,
         "soc_pct": 50.83,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -35514,7 +35554,7 @@
         "savings_combined": 0.0889,
         "savings_interaction": 0.0089,
         "savings_pv": 0.0,
-        "shadow_price": 1.4767,
+        "shadow_price": 1.4769,
         "soc_pct": 50.36,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -35578,7 +35618,7 @@
         "savings_combined": 0.0916,
         "savings_interaction": 0.0092,
         "savings_pv": 0.0,
-        "shadow_price": 1.4779,
+        "shadow_price": 1.4778,
         "soc_pct": 49.9,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -35642,7 +35682,7 @@
         "savings_combined": 0.0959,
         "savings_interaction": 0.0096,
         "savings_pv": 0.0,
-        "shadow_price": 1.4798,
+        "shadow_price": 1.4799,
         "soc_pct": 49.43,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -35706,7 +35746,7 @@
         "savings_combined": 0.1015,
         "savings_interaction": 0.0102,
         "savings_pv": 0.0,
-        "shadow_price": 1.4827,
+        "shadow_price": 1.4824,
         "soc_pct": 48.97,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -35770,7 +35810,7 @@
         "savings_combined": 0.108,
         "savings_interaction": 0.0108,
         "savings_pv": 0.0,
-        "shadow_price": 1.4856,
+        "shadow_price": 1.4858,
         "soc_pct": 48.5,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -38586,7 +38626,7 @@
         "savings_combined": 0.0889,
         "savings_interaction": 0.0089,
         "savings_pv": 0.0,
-        "shadow_price": 1.4762,
+        "shadow_price": 1.4763,
         "soc_pct": 37.34,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -38778,7 +38818,7 @@
         "savings_combined": 0.1015,
         "savings_interaction": 0.0102,
         "savings_pv": 0.0,
-        "shadow_price": 1.4822,
+        "shadow_price": 1.4819,
         "soc_pct": 35.94,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -38842,7 +38882,7 @@
         "savings_combined": 0.108,
         "savings_interaction": 0.0108,
         "savings_pv": 0.0,
-        "shadow_price": 1.4849,
+        "shadow_price": 1.4851,
         "soc_pct": 35.48,
         "solar_effective_kw": 0.0,
         "solar_kw": 0.0,
@@ -39418,7 +39458,7 @@
         "savings_combined": 0.2308,
         "savings_interaction": 0.0,
         "savings_pv": 0.2308,
-        "shadow_price": 1.4384,
+        "shadow_price": 1.4375,
         "soc_pct": 23.86,
         "solar_effective_kw": 1.553,
         "solar_kw": 1.553,
@@ -40987,6 +41027,7 @@
       "n_clamped_periods": 0,
       "n_periods": 198,
       "next_block_start": "2026-09-21T17:00:00+10:00",
+      "next_curtailment_from": null,
       "p2p_block_short_from": null,
       "p2p_block_short_kwh": 0.0,
       "p2p_match_fraction": 0.6876,
@@ -40996,6 +41037,7 @@
       "period0_hold_check_delta": null,
       "period0_hysteresis": "same_mode",
       "period0_hysteresis_delta": null,
+      "planned_curtailment_kw": 0.0,
       "price_blend_algorithm": "primary_preferring_fallback_to_secondary_mean",
       "price_consolidation": {
        "error_history": {
@@ -41638,11 +41680,6 @@
         "price_upper": 0.208
        },
        {
-        "kw": 7.738,
-        "price_lower": 0.208,
-        "price_upper": 0.2088
-       },
-       {
         "kw": 12.738,
         "price_lower": 0.2095,
         "price_upper": 0.3447
@@ -41675,6 +41712,11 @@
        {
         "kw": 13.227,
         "price_lower": 0.3459,
+        "price_upper": 0.3474
+       },
+       {
+        "kw": 13.227,
+        "price_lower": 0.3474,
         "price_upper": 0.376
        },
        {
@@ -42171,6 +42213,21 @@
   }
  ],
  "files": {
+  "curtailment_record.json": {
+   "at": "2026-09-20T19:25:00+10:00",
+   "days": {
+    "2026-09-20": {
+     "expected_kwh": 0.0,
+     "so_far_kwh": 0.0
+    },
+    "2026-09-21": {
+     "day_ahead_kwh": 0.0
+    }
+   },
+   "expected_kw": 0.0,
+   "measured_curtailing": null,
+   "measured_held_kw": null
+  },
   "plan_state.json": {
    "batteries": [
     {
@@ -42214,8 +42271,8 @@
       4.636,
       4.8950000000000005,
       4.8950000000000005,
-      0.10394935875666411,
-      1.1404835995402478,
+      0.10394935865143204,
+      1.14048359964548,
       4.896,
       4.642,
       0.0,
@@ -42389,9 +42446,9 @@
       0.0,
       7.876397225472043,
       3.783255070322336,
-      -0.0,
       0.0,
-      -0.0,
+      0.0,
+      0.0,
       0.0,
       0.0,
       0.0,
@@ -42523,8 +42580,8 @@
       5.862,
       5.92741875000463,
       5.92741875000463,
-      5.9274187500046285,
-      0.012418750004628887,
+      5.92741875000463,
+      0.012418750004629775,
       0.0,
       0.0,
       0.0,
@@ -42926,8 +42983,8 @@
       0.0,
       0.9875812499953689,
       2.06258124999537,
-      2.287581249995371,
-      2.287581249995371,
+      2.28758124999537,
+      2.28758124999537,
       2.215,
       1.99,
       1.698,
@@ -42951,7 +43008,7 @@
       0.0,
       5.0,
       -0.0,
-      0.0,
+      -0.0,
       0.0,
       0.0,
       0.0,
@@ -43020,8 +43077,8 @@
       0.0,
       0.0,
       0.15399999999999903,
-      4.996050641243335,
-      3.9085164004597517,
+      4.9960506413485675,
+      3.9085164003545194,
       0.0,
       0.0,
       4.292999999999999,
@@ -43158,9 +43215,9 @@
       0.0,
       0.0,
       0.0,
-      -0.0,
-      -0.0,
-      -0.0,
+      0.0,
+      0.0,
+      0.0,
       0.0,
       0.0,
       1.712833871392657,
@@ -43195,9 +43252,9 @@
       1.048,
       -0.0,
       -0.0,
-      -0.0,
       0.0,
-      -0.0,
+      0.0,
+      0.0,
       -0.0,
       0.9,
       0.9,
@@ -43279,8 +43336,8 @@
       0.0,
       -0.0,
       -0.0,
-      -0.0,
-      -0.0,
+      0.0,
+      0.0,
       -0.0,
       -0.0,
       -0.0,
@@ -43326,13 +43383,13 @@
       0.0,
       0.0,
       -0.0,
+      0.0,
+      0.0,
       -0.0,
       -0.0,
       -0.0,
-      -0.0,
-      -0.0,
-      -0.0,
-      -0.0,
+      0.0,
+      0.0,
       -0.0,
       1.415,
       1.193,
@@ -43798,7 +43855,7 @@
     0.0,
     0.0,
     -0.0,
-    0.0,
+    -0.0,
     0.0,
     0.0,
     0.0,

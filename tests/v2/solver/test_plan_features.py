@@ -112,6 +112,8 @@ def _parts(site, plan):
         + plan.battery_loss_tiebreak_cost
         + plan.battery_charge_earliness_cost
         + plan.soc_penalty_cost
+        # Solar the plan holds back is not free (6 Dec 2026).
+        + plan.solar_curtailment_cost
     )
 
 
