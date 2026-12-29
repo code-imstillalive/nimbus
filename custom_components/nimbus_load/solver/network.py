@@ -6383,10 +6383,12 @@ def _trip_energy_not_there(
     under it. Without this the level would have to go under 0 and the whole
     plan, home battery and all, would be infeasible.
 
-    Leaving a kWh out costs more than it could save in every later charge
-    target and later trip period together, so none is left out to help one,
-    and the car drives on what it has first. Being under the minimum in a
-    trip's period costs more again, so what is needed is left out.
+    Leaving a kWh out costs more than it could save later, so none is left out
+    to help a later trip, and the car drives on what it has first. The kWh it
+    spares can help every later charge target, but it is driven only once, so
+    it replaces one later gap and not one in each later trip period. Being
+    under the minimum in a trip's period costs more again, so what is needed
+    is left out.
 
     Only where it can be needed. `held` is what the battery is certain to hold:
     its level now, not below its minimum once it can discharge, and at least

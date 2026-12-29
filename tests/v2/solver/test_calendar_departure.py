@@ -289,14 +289,15 @@ class TestABiggerTripCostsMoreCharge(unittest.TestCase):
         )
 
         # Over several periods the car drives on what it has first, and the
-        # next trip's target gains nothing from what was left out.
+        # next trips' targets gain nothing from what was left out, however many
+        # of the periods are short.
         long = _solve(
             None,
-            trip_energy_kwh_by_period=[3.0, 3.0, 3.0],
-            later_departure_targets=[(10, 60.0)],
+            trip_energy_kwh_by_period=[3.0] * 6,
+            later_departure_targets=[(8, 60.0), (10, 60.0), (12, 60.0)],
             unavailable_period_indices=set(range(_N)),
         )
-        np.testing.assert_allclose(_ev_soc(long)[:4], [7.0, 6.0, 6.0, 6.0], atol=1e-5)
+        np.testing.assert_allclose(_ev_soc(long)[:7], [7.0] + [6.0] * 6, atol=1e-5)
 
         # What the car charges on the way is no cost to the house: a longer
         # trip on an empty car costs what a shorter one does.
