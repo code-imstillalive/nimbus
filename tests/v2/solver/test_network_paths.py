@@ -748,6 +748,61 @@ def test_a_circuit_naming_an_unknown_load_is_refused_by_name():
     assert network.solar_clip_bound(False, 3.0, 5.0) == 0.0
     assert network.solar_clip_bound(False, 3.0, float("inf")) == 0.0
 
+    # test_a_sunny_block_is_delivered_without_curtailment_control (30 Dec
+    # 2026): a block fixes the export and stops the battery charging, so the
+    # solar above it had nowhere to go, the plan had no solution and the block
+    # was dropped. The same for a committed 0 and for a price-spike override
+    # that fills the export limit from the battery.
+    def _sunny_block(can_curtail, rate, spike=None):
+        fixed = np.array([np.nan, rate, rate, np.nan])
+        if spike is not None:
+            fixed = np.array([rate, rate, np.nan, np.nan])
+        _solver_lp._lex_calibration_failed_until = 0.0
+        plan = build_plan(
+            periods=PeriodGrid(np.ones(4)),
+            grid=GridConfig(
+                import_price=np.full(4, 0.30),
+                export_price=np.full(4, 0.10),
+                import_limit_kw=20.0,
+                export_limit_kw=10.0,
+                fixed_export_kw=fixed,
+            ),
+            batteries=[
+                BatteryConfig(
+                    name="home",
+                    capacity_kwh=40.0,
+                    initial_soc_kwh=30.0,
+                    min_soc_kwh=2.0,
+                    max_soc_kwh=40.0,
+                    max_charge_kw=10.0,
+                    max_discharge_kw=10.0,
+                    charge_efficiency=0.95,
+                    discharge_efficiency=0.95,
+                    charge_cost=0.005,
+                    discharge_cost=0.01,
+                    salvage_value=0.05,
+                    spike_override_discharge_kw=spike,
+                )
+            ],
+            solar=SolarConfig(forecast_kw=np.full(4, 8.0), can_curtail=can_curtail),
+            loads=[LoadConfig(name="house", forecast_kw=np.ones(4))],
+        )
+        # not a fallback solve either: the first pass had its optimum
+        assert _solver_lp._lex_calibration_failed_until == 0.0
+        assert plan.status == "optimal"
+        return plan
+
+    for rate in (5.0, 0.0):
+        off, on = _sunny_block(False, rate), _sunny_block(True, rate)
+        for block_plan in (off, on):
+            assert block_plan.grid_export_kw[1:3] == pytest.approx([rate, rate])
+            assert block_plan.solar_curtailed_kw[1:3] == pytest.approx([7.0 - rate] * 2)
+        # outside the block the switch-off rule still holds: nothing held back
+        assert off.solar_curtailed_kw[[0, 3]] == pytest.approx([0.0, 0.0], abs=1e-6)
+    spiked = _sunny_block(False, 5.0, spike=10.0)
+    assert spiked.grid_export_kw[0] == pytest.approx(10.0)
+    assert spiked.solar_curtailed_kw[0] == pytest.approx(7.0)
+
 
 def _tank_plan(n=24, **coupling):
     th = {

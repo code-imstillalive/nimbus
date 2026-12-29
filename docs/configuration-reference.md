@@ -476,7 +476,10 @@ Neither touches a charge already running, a discharge, a P2P block or a price sp
     - **Off:** the plan only counts on what your export limit clips, which the
       inverter does by itself: never more than the solar above the limit, and
       only while the export runs at the limit. In a negative-price hour it
-      plans the export it can't avoid. `curtail_now` stays false.
+      plans the export it can't avoid. `curtail_now` stays false. A P2P block
+      is the exception: its export is planned at the block's own rate, so solar
+      the house can't use during it is shown as held back, though the inverter
+      sends it out on top of the block.
   - `curtailment_record` on the plan sensor keeps the last 7 days: the kWh
     the plan expected to hold back (`expected_kwh`), what it expected the day
     before (`day_ahead_kwh`), and, where *Measured curtailment signal* is set
