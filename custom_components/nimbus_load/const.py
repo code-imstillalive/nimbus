@@ -531,6 +531,11 @@ PARTICIPANT_CHARGER_METERING_OUTSIDE: Final = "outside"
 CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SENSOR: Final = (
     "battery_participant_metered_charger_sensor"
 )
+# Mark Purcell, 29 Dec 2026: from which day that sensor can be trusted (his
+# also counted the other charger until 12 December). Blank: always.
+CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SINCE: Final = (
+    "battery_participant_metered_charger_since"
+)
 
 # #563 item 3 (2026-09-08): the shared-charger power constraint, the
 # other half deferred out of #566. An optional free-text group name --

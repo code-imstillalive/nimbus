@@ -544,6 +544,7 @@ def install_ha_stubs() -> None:
         BooleanSelector=_StubSelectorBase,
         # #2652: the participant form's plugged-in-only window times.
         TimeSelector=_StubSelectorBase,
+        DateSelector=_StubSelectorBase,
     )
     # Real string values + a REAL converter, not opaque MagicMocks -- this
     # exact area (a solar sensor reporting W while battery/grid sensors

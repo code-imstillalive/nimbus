@@ -8,6 +8,10 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **A car counts at the house meter only while it is home.** Where a car has an Availability sensor, its charging comes off the house meter only while that says it is here, in the current minute and in the history the forecast learns from. A car charging elsewhere was taken off a meter that never carried it. Asked for by Mark Purcell.
+- **The nightly record counts what a car gives**, not only what it takes. Asked for by Mark Purcell.
+- **One car, two chargers.** *Power of the charger inside the meter* names the one the house meter carries; its reading comes off the meter instead of the car's. *That charger sensor is right since* is for a sensor that was wrong before some day: the hours before it in which the charger shows charging are left out of what the house forecast learns from. Asked for by Mark Purcell.
+
 ## [0.157.0] - 2026-12-29
 
 **Tabs that update themselves, and device setup asks before it adds what the home already has.**

@@ -53,6 +53,7 @@ from .anomaly import ResidualDriftStatus, detect_residual_drift, residual_drift_
 from .const import (
     CONF_BATTERY_PARTICIPANT_CHARGER_METERING,
     CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SENSOR,
+    CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SINCE,
     CONF_BATTERY_PARTICIPANT_POWER_POSITIVE_IS_CHARGE,
     CONF_BATTERY_PARTICIPANT_POWER_SENSOR,
     CONF_BATTERY_SENSOR,
@@ -115,7 +116,7 @@ from .const import (
     TRAINING_SOURCE_RECORDER,
     UPDATE_INTERVAL_MINUTES,
 )
-from .house_meter import while_home, without_charging
+from .house_meter import leave_out_before, while_home, without_charging
 from .ml import occupancy as occupancy_model
 from .ml import pattern as load_pattern
 from .ml.features import FEATURE_NAMES
@@ -656,6 +657,20 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             out.append((sensor, positive, metering))
         return out
 
+    def _charger_right_since(self, sensor: str) -> datetime | None:
+        """The day from which `sensor`, a charger a participant names, can be
+        trusted: the latest one said. None when none is, or `sensor` is a
+        car's own."""
+        days = [
+            dt_util.parse_date(str(sub.data[key]))
+            for sub in (getattr(self.entry, "subentries", None) or {}).values()
+            if sub.subentry_type == SUBENTRY_TYPE_BATTERY_PARTICIPANT
+            and sub.data.get(CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SENSOR) == sensor
+            and sub.data.get(key := CONF_BATTERY_PARTICIPANT_METERED_CHARGER_SINCE)
+        ]
+        said = [day for day in days if day is not None]
+        return dt_util.start_of_local_day(max(said)) if said else None
+
     async def _async_while_home(
         self, sensor: str, power: list[tuple[datetime, float]]
     ) -> list[tuple[datetime, float]]:
@@ -701,6 +716,11 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     exc_info=True,
                 )
                 continue
+            since = self._charger_right_since(sensor)
+            if since is not None:
+                events, power = await self.hass.async_add_executor_job(
+                    leave_out_before, events, power, since, hourly_before
+                )
             sign = 1.0 if positive else -1.0
             cars.append(([(t, sign * v) for t, v in power], metering))
         if not cars:
