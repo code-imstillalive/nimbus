@@ -8,6 +8,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **The solar forecaster finds an inverter's output limit from the flat top itself.** A string whose inverter holds it at a limit for hours was often forecast above it: on one home, two strings held at 7.1 kW were never given a limit. There were two causes. Days older than ten come from hourly means, and spreading a flat hour in the clear-sky shape made it a slope that peaked up to 6 % too high. The check then asked whether the panels' own curve goes above the top, and a curve fitted to the flat top doesn't. Now no 5 minutes of a spread hour goes above the string's best hour (the hour's mean is unchanged), and holding the top for just over two hours on three days is enough to call it a limit. On that home both limits are found. On sunny hours the fits had not seen, the average error of the two strings' clear-sky output fell from 0.17 to 0.10 kW and from 0.21 to 0.18 kW, and the string with no limit stayed at 0.31. Tried on 400 made-up arrays with no limit (four latitudes, all seasons, tilts and directions), at most 3 were wrongly given one; their forecast is then held at the top they had already reached. A limit less than about 10 % under what the panels can give is often still missed. Found by Mark Purcell, who also provided the readings and picked the approach.
+
 ## [0.158.0] - 2026-12-30
 
 **The plan says when it expects to hold solar back, and why, and mornings start from a better solar forecast.**

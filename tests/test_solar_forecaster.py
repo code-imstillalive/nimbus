@@ -421,6 +421,34 @@ def _learns_an_install_and_forecasts():
     _, parts = site.clear_power(st, clip_learned, t, per_array=True)
     assert parts["big"].max() <= big.learned["limit_kw"] + 1e-9
     assert parts["roof"].max() > roof.learned.get("limit_kw", 0)
+    # and from history that only has hourly means, with directions to learn: two strings on
+    # their inverters' limit for hours, one that is not (Forgejo nimbus-issues #15). Spread
+    # over the hour in the clear-sky shape alone, a flat hour became a slope and no limit
+    # was found; a sunny peak spread over two equal hours is still not a limit
+    flat_st = site.Site(lat=-27.5, lon=153.0)
+    d0 = dt.datetime(2026, 11, 30, 14, 0, tzinfo=dt.UTC).timestamp()
+    tf = np.arange(d0, d0 + 21 * 86400, 300.0)
+    faces = {"north": (10, 5, 5.0), "east": (16, 126, 8.6), "west": (16, 234, 9.0)}
+    sky = np.where(site.local_day(tf, 36000) % 3 == 0, 0.55, 1.0)
+    history = {}
+    for key, (tilt, azimuth, kwp) in faces.items():
+        out = site.power(
+            flat_st, [site.Array(key, tilt, azimuth, kwp=kwp)], tf, sky, 25.0
+        )
+        if key != "north":
+            assert out.max() > 7.3  # the panels would give more
+            out = np.minimum(out, 7.1)
+        means = [(tf[i], float(out[i : i + 12].mean())) for i in range(0, len(tf), 12)]
+        history[key] = runner.hourly_to_5min(flat_st, site.Array(key), means, tf)
+        assert history[key].reshape(-1, 12).mean(axis=1) == pytest.approx(
+            [m for _, m in means], abs=1e-6
+        )
+        assert history[key].max() <= max(m for _, m in means) + 1e-9
+    strings = [site.Array(key) for key in faces]
+    site.fit(flat_st, strings, tf, history, 36000)
+    limits = [a.learned.get("limit_kw") for a in strings]
+    assert limits[0] is None
+    assert limits[1:] == pytest.approx([7.1, 7.1], rel=0.01)
 
     # part 3: train on the first 34 days, forecast the last 6 from the weather alone
     total = measured["roof"] + measured["wall"]
