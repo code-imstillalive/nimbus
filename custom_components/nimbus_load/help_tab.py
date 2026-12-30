@@ -229,6 +229,16 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.158.1",
+        "30 Dec 2026",
+        (
+            (
+                "Help on the self-updating tabs and in Lightstream says what the "
+                "release changed, and gives you tabs of your own again."
+            ),
+        ),
+    ),
+    (
         "0.158.0",
         "30 Dec 2026",
         (
@@ -251,10 +261,6 @@ WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
             (
                 "Fees shows fees only, and device setup asks before it adds a load you "
                 "already have."
-            ),
-            (
-                "Help on the self-updating tabs and in Lightstream says what the "
-                "release changed, and gives you tabs of your own again."
             ),
         ),
     ),
