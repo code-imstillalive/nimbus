@@ -15,6 +15,8 @@ says what is wrong and where to fix it, and clears itself once fixed:
   missing for an hour (it names every setting that uses it). An entity
   whose integration still reports it, as `unknown` on purpose, is left
   alone: a spot rate reads `unknown` while import is fully matched;
+- a sensor whose history Nimbus reads while Home Assistant's recorder is set
+  to leave it out. That time is left out of learning;
 - a battery participant whose "States that mean available" matched none of
   the states its availability entity reported in the last 7 days.
 - a Nimbus dashboard with no **Nimbus Tabs** card, so no *Check for

@@ -125,6 +125,7 @@ RISK_TIERS: list[tuple[str, str, int]] = [
     ("member_switch.py", "load forecaster (ML)", 2),
     ("temp_forecast_store.py", "load forecaster (ML)", 2),
     ("forecast_hold.py", "load forecaster (ML)", 2),
+    ("recording.py", "load forecaster (ML)", 2),
     ("temperature_history.py", "load forecaster (ML)", 2),
     ("thermal_forecast.py", "load forecaster (ML)", 2),
     ("anomaly.py", "load forecaster (ML)", 2),

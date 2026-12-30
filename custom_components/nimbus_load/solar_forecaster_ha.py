@@ -46,7 +46,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
-from . import backup_pause
+from . import backup_pause, recording
 from .const import (
     CONF_PV_STRING_AZIMUTH,
     CONF_PV_STRING_ENTITY,
@@ -920,6 +920,8 @@ class SolarForecasterRuntime:
         raw_from = max(t0, (end - dt.timedelta(days=RAW_HISTORY_DAYS)).timestamp())
         grid = np.arange(np.floor(t0 / 300) * 300, t1, 300.0)
         ids = [a.key for a in self.arrays]
+        for eid in ids:
+            recording.note_read(self.hass, eid)
 
         def _raw() -> dict[str, list[tuple[float, float]]]:
             states = get_significant_states(
@@ -945,7 +947,12 @@ class SolarForecasterRuntime:
                     if not math.isfinite(v) or abs(v) > MAX_SANE_POWER_KW:
                         continue
                     pts.append((s.last_changed.timestamp(), max(v, 0.0)))
-                out[eid] = pts
+                # nimbus-issues #63: a gap while the string was not recorded
+                off = [
+                    (a.timestamp(), b and b.timestamp())
+                    for a, b in recording.spans(self.hass, eid)
+                ]
+                out[eid] = recording.leave_out(pts, off, raw_from, t1, mark=True)
             return out
 
         def _lts() -> dict[str, list[tuple[float, float]]]:
@@ -1018,6 +1025,7 @@ class SolarForecasterRuntime:
         from homeassistant.components.recorder import get_instance
         from homeassistant.components.recorder.history import get_significant_states
 
+        recording.note_read(self.hass, eid)
         raw_from = max(start, end - dt.timedelta(days=RAW_HISTORY_DAYS))
         # Every raw row over up to 10 days (significant_changes_only=False): a limit sensor
         # changes every ~10 s while curtailing, so thousands of rows a day. Fine for the

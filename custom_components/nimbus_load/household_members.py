@@ -21,6 +21,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
+from . import recording
 from .const import (
     CONF_HOUSEHOLD_MEMBER_FOLLOWS,
     CONF_HOUSEHOLD_MEMBER_SIGN,
@@ -183,6 +184,7 @@ async def _async_sign_nights(
     from the recorder; only nights it has readings for."""
     from homeassistant.components.recorder import get_instance, history
 
+    recording.note_read(hass, entity_id)
     found = await get_instance(hass).async_add_executor_job(
         lambda: history.state_changes_during_period(
             hass,

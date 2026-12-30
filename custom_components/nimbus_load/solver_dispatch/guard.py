@@ -59,9 +59,10 @@ import numpy as np
 from numpy.typing import NDArray
 
 try:
-    from .. import solver_shared
+    from .. import recording, solver_shared
     from ..solver import network
 except ImportError:  # pragma: no cover - standalone/cron path
+    import recording  # type: ignore[no-redef]
     import solver_shared  # type: ignore[no-redef]
     from solver import network  # type: ignore[no-redef]
 
@@ -599,6 +600,8 @@ def apply_commanded_state_guard(
                 )
             except ImportError:
                 return []
+            for eid in (done_entity, power_sensor):
+                recording.note_read(solver_shared.NATIVE.hass, eid)
             try:
                 temp_changes = await _recorder_get_instance(
                     solver_shared.NATIVE.hass
@@ -683,6 +686,7 @@ def apply_commanded_state_guard(
                 )
             except ImportError:
                 return []
+            recording.note_read(solver_shared.NATIVE.hass, entity_id)
             try:
                 changes = await _recorder_get_instance(
                     solver_shared.NATIVE.hass

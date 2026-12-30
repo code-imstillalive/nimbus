@@ -10,14 +10,16 @@ from __future__ import annotations
 from datetime import timedelta
 from unittest.mock import patch
 
+from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.statistics import async_import_statistics
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
 from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
 
-from custom_components.nimbus_load import device_contract_ha, setup_health
+from custom_components.nimbus_load import device_contract_ha, recording, setup_health
 
 
 async def test_history_comes_back_as_a_series_with_gaps_as_none(
@@ -44,6 +46,28 @@ async def test_history_comes_back_as_a_series_with_gaps_as_none(
         dt_util.utcnow() + timedelta(minutes=5),
     )
     assert seen == {"sensor.bat_power": ["1.5", "unavailable", "2.0"]}
+
+    # test_a_sensor_the_recorder_leaves_out_is_named_and_its_time_kept
+    # (nimbus-issues #63), on the real recorder and the real store
+    instance = get_instance(hass)
+    began = instance.recorder_runs_manager.recording_start
+    with patch.object(instance, "entity_filter", lambda e: e != "sensor.bat_power"):
+        await recording.async_setup(hass)
+        recording.note_read(hass, "sensor.bat_power")
+        recording.note_read(hass, "sensor.never_recorded")  # recorded, just absent
+        await hass.async_block_till_done()
+        assert recording.not_recorded(hass) == ["sensor.bat_power"]
+        assert recording.spans(hass, "sensor.bat_power") == [(began, None)]
+    # Recorded again at the next start: read back from disk, and ended there.
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
+    await hass.async_block_till_done()
+    hass.data["nimbus_load"].pop("recording")
+    later = began + timedelta(hours=1)
+    with patch.object(recording, "_run_started", return_value=later):
+        await recording.async_setup(hass)
+    assert recording.spans(hass, "sensor.bat_power") == [(began, later)]
+    recording.note_read(hass, "sensor.bat_power")
+    assert recording.not_recorded(hass) == []
 
 
 async def test_statistics_give_the_latest_row_and_its_unit(hass: HomeAssistant):
