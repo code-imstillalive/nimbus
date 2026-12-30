@@ -71,6 +71,13 @@ Standard*, and opens it. Adding a dashboard needs an admin.)
 - A dashboard you already have is not changed. You can keep both, or delete the
   old one once you're happy; first check it for cards of your own. Lightstream's
   *Standard* button then opens this one.
+- Its **Help** tab has **Check for updates**: what the installed release
+  changed, and whether the page you have open shows it (a page left open over
+  an update still has its old tabs until you refresh it).
+- **To go back to tabs you can edit**, press **Tabs of my own** on its Help tab.
+  It opens the ordinary Nimbus dashboard you have, or adds a new one named
+  *Nimbus*. An update changes nothing there until you press its button.
+  Lightstream's Help offers the same when no other Nimbus dashboard is left.
 - If it opens while Home Assistant is starting, it says the tabs could not be
   read, and shows them by itself once Nimbus is running.
 
@@ -124,7 +131,8 @@ is.
 
 ### Keeping the tabs up to date: the Nimbus Tabs card
 
-(The [self-updating dashboard](#self-updating-tabs) needs none of this.)
+(This is for tabs of your own. The [self-updating
+dashboard](#self-updating-tabs) needs none of it.)
 
 A release can change a standard tab (for example a new setting on the Solver
 tab). The **Nimbus Tabs** card (`custom:nimbus-tabs-card`, first on the Help
