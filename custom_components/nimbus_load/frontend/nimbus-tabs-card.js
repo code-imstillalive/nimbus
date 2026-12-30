@@ -204,7 +204,9 @@ class NimbusTabsCard extends HTMLElement {
     const changed = was ? standard.filter((tab) => !before(tab) || !nimbusTabsSame(before(tab), tab)) : [];
     this._stale = !!was && (changed.length > 0 || !!(release && was.version && was.version !== release.version));
     this._news = release;
-    this._message = !this._stale ? `You have the latest tabs: they are from ${name}.`
+    // Lightstream can't tell which release its open page came with, so it doesn't claim to.
+    this._message = !was ? `${name[0].toUpperCase() + name.slice(1)} is installed. If you updated it while this page was open, refresh the page.`
+      : !this._stale ? `You have the latest tabs: they are from ${name}.`
       : `This page still shows the tabs it opened with. ${name} is installed`
         + (changed.length ? ` and changes ${changed.map((t) => t.title).join(", ")}.` : ".");
   }
@@ -422,7 +424,7 @@ class NimbusTabsCard extends HTMLElement {
         `<li>${nimbusTabsEscape(i).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*(.+?)\*/g, "<i>$1</i>")}</li>`).join("")}</ul>` : "";
     const choices = !guided ? [] : [
       this._stale && ["reload", "Show the updated tabs", "opens this page again with them."],
-      ["check", "Check for updates", "what the installed release changed, and whether this page shows it."],
+      ["check", "Check for updates", here ? "what the installed release changed, and whether this page shows it." : "which release is installed, and what it changed."],
       ["own", "Tabs of my own", "an ordinary dashboard with these tabs, to arrange and edit. An update changes nothing there until you say so."],
       !here && ["auto", "Self-updating tabs", "the same tabs on a dashboard that always shows the installed release."],
       !this._elsewhere && ["lightstream", "Lightstream", "the same Nimbus on one full-screen page."],

@@ -216,6 +216,8 @@ def test_renamed_and_pathless_tabs_are_the_households_own():
     assert helps["alone"]["buttons"] == ["check", "own", "auto"]
     assert helps["never"]["buttons"] == ["check", "own", "auto"]
     assert "What Nimbus 9.1 changed" in helps["never"]["html"]
+    assert "Nimbus 9.1 is installed." in helps["never"]["html"]
+    assert "latest tabs" not in helps["never"]["html"]
     assert not any(h["wrote"] for h in helps.values()), "looking never writes"
     # "Tabs of my own": a new dashboard at a free address, or the one they have.
     made, theirs = auto["back"]
