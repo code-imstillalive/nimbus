@@ -149,6 +149,7 @@ KIND_AVAILABILITY_MISMATCH = "availability_states_never_match"
 KIND_PLACEHOLDER_SETTINGS = "placeholder_settings"
 KIND_CONTRADICTORY_SETTINGS = "contradictory_settings"
 KIND_ENTITY_UNAVAILABLE = "configured_entity_unavailable"
+KIND_NOT_RECORDED = "sensor_history_not_recorded"
 #: The Solver's solar forecast has next to no solar for whole days of the
 #: plan while another day has real solar: it stops short (#2731).
 KIND_SOLAR_FORECAST_SHORT = "solar_forecast_stops_short"
@@ -235,6 +236,7 @@ def evaluate_health(
     tabs_card_missing: bool = False,
     unavailable_entities: Iterable[tuple[str, str, str]] = (),
     days_without_solar: Iterable[str] = (),
+    not_recorded: Iterable[str] = (),
 ) -> list[HealthIssue]:
     """Every current setup gap. Pure.
 
@@ -257,8 +259,19 @@ def evaluate_health(
     day, days behind) when the P2P settlement history has stopped advancing.
     `days_without_solar` is the solver's `solar.days_without_solar()`: the
     plan's days (ISO dates) its solar forecast does not reach.
+    `not_recorded` is `recording.not_recorded()`: sensors whose history Nimbus
+    reads and Home Assistant is not keeping (nimbus-issues #63).
     """
     issues: list[HealthIssue] = []
+    unrecorded = [f"- `{entity_id}`" for entity_id in not_recorded]
+    if unrecorded:
+        issues.append(
+            HealthIssue(
+                key=KIND_NOT_RECORDED,
+                kind=KIND_NOT_RECORDED,
+                placeholders={"sensors": "\n".join(unrecorded)},
+            )
+        )
     for entity_id, where, since in unavailable_entities:
         issues.append(
             HealthIssue(
@@ -765,6 +778,10 @@ async def _async_states_seen(
             no_attributes=True,
         )
 
+    from . import recording
+
+    for eid in entity_ids:
+        recording.note_read(hass, eid)
     raw = await get_instance(hass).async_add_executor_job(_read)
     return {
         eid: [getattr(st, "state", None) for st in states]
@@ -975,6 +992,7 @@ async def async_refresh_health(
     try:
         from homeassistant.helpers import issue_registry as ir
 
+        from . import recording
         from .power_input_check import (
             find_energy_unit_inputs,
             find_non_power_unit_inputs,
@@ -1027,6 +1045,7 @@ async def async_refresh_health(
                 hass, entry, state, now or datetime.now(UTC)
             ),
             days_without_solar=_solver_days_without_solar(),
+            not_recorded=recording.not_recorded(hass),
         )
 
         current = set()

@@ -124,6 +124,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 
 try:
+    from . import recording
     from .power_input_check import (
         is_energy_unit,
         is_non_power_unit,
@@ -132,6 +133,7 @@ try:
     )
     from .power_units import power_scale_to_kw
 except ImportError:  # pragma: no cover - standalone/cron path
+    import recording  # type: ignore[no-redef]
     from power_input_check import (  # type: ignore[no-redef]
         is_energy_unit,
         is_non_power_unit,
@@ -1970,6 +1972,7 @@ def native_state_changes(
     hass = NATIVE.hass
     if hass is None:  # every caller catches and degrades, as it did on hass.loop
         raise RuntimeError("the recorder is read only inside Home Assistant")
+    recording.note_read(hass, entity_id)
 
     async def _fetch() -> dict:
         return await get_instance(hass).async_add_executor_job(

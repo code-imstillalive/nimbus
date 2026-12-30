@@ -320,6 +320,14 @@ def test_a_chosen_entity_silent_past_the_grace_is_reported_once_per_entity():
         ("configured_entity_unavailable_sensor.gone", "sensor.gone"),
         ("configured_entity_unavailable_sensor.soc", "sensor.soc"),
     ]
+    # Sensors whose history Home Assistant is not keeping (nimbus-issues #63):
+    # one notice that lists them, gone when the list is empty.
+    kind = "sensor_history_not_recorded"
+    listed = _health(not_recorded=["sensor.a", "sensor.b"])
+    assert [(i.key, dict(i.placeholders)) for i in listed] == [
+        (kind, {"sensors": "- `sensor.a`\n- `sensor.b`"})
+    ]
+    assert not _health(not_recorded=[])
 
 
 def test_live_settings_are_read_from_the_number_entities(monkeypatch):

@@ -45,6 +45,7 @@ from . import (
     device_observation,
     forecast_hold,
     household_members,
+    recording,
     temp_forecast_store,
     temperature_history,
 )
@@ -1531,7 +1532,17 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         continue
                 out.append((dt_util.as_local(s.last_changed), value))
 
-        return await get_instance(self.hass).async_add_executor_job(_fetch)
+        recording.note_read(self.hass, entity_id)
+        events = await get_instance(self.hass).async_add_executor_job(_fetch)
+        if binary:
+            return events
+        # nimbus-issues #63: time this sensor was not recorded is a gap, like
+        # `unavailable`, not its last reading held.
+        off = [
+            (dt_util.as_local(a), b and dt_util.as_local(b))
+            for a, b in recording.spans(self.hass, entity_id)
+        ]
+        return recording.leave_out(events, off, start, end, mark=gap_markers)
 
     async def _async_fetch_lts_history(
         self,
@@ -1598,6 +1609,7 @@ class NimbusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # types={"mean"} is what a load/power sensor's training grid actually
             # consumes -- min/max/change/sum are useful for a diagnostic view but
             # unused by ml/model.py's own resample.
+            recording.note_read(self.hass, entity_id)
             raw = statistics_during_period(
                 self.hass,
                 start,

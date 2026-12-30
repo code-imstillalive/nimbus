@@ -1250,6 +1250,10 @@
       "title": "Nimbus: your dashboard has no \"Check for updates\" button",
       "description": "Your Nimbus dashboard has no **Nimbus Tabs** card, so a new release's changed tabs (a new setting on the Solver tab, a new Power Flow layout) can't reach it. Tabs pasted before version 0.94.507 don't have it, and Nimbus never edits your dashboard itself.\n\nAdd it once: open the Nimbus dashboard, **Edit dashboard → + Add card**, search **nimbus**, pick **Nimbus Tabs** and save. Then press **Check for updates** on it. This message clears itself once the card is on a dashboard."
     },
+    "sensor_history_not_recorded": {
+      "title": "Nimbus: Home Assistant is not keeping the history of some sensors",
+      "description": "Nimbus reads the history of these sensors, and Home Assistant's recorder is set to leave them out:\n{sensors}\n\nWithout it, forecasts can't learn how your home is using power now, and daily reports have nothing to work from. Nimbus leaves this time out of its learning.\n\nTo fix it, take them out of `exclude` under `recorder:` in `configuration.yaml` (or add them to `include`, if you use that), then restart Home Assistant. This message then clears itself."
+    },
     "configured_entity_unavailable": {
       "title": "Nimbus: {entity} is not reporting",
       "description": "`{entity}` has read unavailable or unknown, or has not existed, since {since}. Nimbus uses it for:\n{where}\n\nIf the device was removed or renamed, choose its replacement in those settings. If its integration has stopped, restart or repair that integration. This message clears itself once `{entity}` reports a value again."

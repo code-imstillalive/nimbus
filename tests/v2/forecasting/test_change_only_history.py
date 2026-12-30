@@ -30,7 +30,7 @@ _ha_util.dt.utcnow = lambda: datetime.now(UTC)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from custom_components.nimbus_load import coordinator as coordinator_module
-from custom_components.nimbus_load import temperature_history
+from custom_components.nimbus_load import recording, temperature_history
 from custom_components.nimbus_load.const import (
     CONF_TEMPERATURE_SENSOR,
     STALE_MODEL_WARN_DAYS,
@@ -200,6 +200,89 @@ def test_training_fetch_marks_unavailable_and_unknown_as_gaps(caplog):
     ev = asyncio.run(coord._async_fetch_training_history("sensor.x", START, END))
     assert [t for t, _ in ev] == [START, down, down + timedelta(hours=4)]
     assert math.isnan(ev[1][1])
+
+    # test_history_switched_off_is_a_gap_not_a_flat_day (nimbus-issues #63): a
+    # tester's recorder left the house meter out for 3.5 days, and its last
+    # reading was learned as 3.5 flat days.
+    off_from, off_to = START + timedelta(days=20), START + timedelta(days=23, hours=12)
+    keep = {"sensor.x": False}
+    run = {"start": off_from}
+
+    class _Kept:
+        saved = None
+
+        async def async_load(self):
+            return _Kept.saved
+
+        def async_delay_save(self, data_func, _delay):
+            _Kept.saved = data_func()
+
+    def _home():
+        """A coordinator whose recorder leaves out what `keep` says."""
+        c = _bare()
+        c.hass.data = {}
+        c.hass.loop.call_soon_threadsafe = lambda func, *args: func(*args)
+        executor = coordinator_module.get_instance(c.hass)
+        executor.entity_filter = lambda entity_id: keep.get(entity_id, True)
+        executor.recorder_runs_manager.recording_start = run["start"]
+        recorder = sys.modules["homeassistant.components.recorder"]
+        recorder.get_instance = lambda _hass: executor
+        asyncio.run(recording.async_setup(c.hass))
+        return c
+
+    recorder = sys.modules["homeassistant.components.recorder"]
+    real_instance, real_kept = recorder.get_instance, recording._store
+    recording._store = lambda _hass: _Kept()
+    try:
+        rows = [(START + timedelta(hours=h), f"{h % 24 / 10}") for h in range(720)]
+        held = [r for r in rows if not off_from <= r[0] < off_to]
+        # While it is off: the notice names it, and what was held is a gap.
+        c = _home()
+        _states([r for r in held if r[0] < off_from])
+        assert recording.not_recorded(c.hass) == []  # nothing read yet
+        ev = asyncio.run(c._async_fetch_training_history("sensor.x", START, off_to))
+        assert ev[-1][0] == off_from and math.isnan(ev[-1][1])
+        assert recording.not_recorded(c.hass) == ["sensor.x"]
+        # The forecast's own recent readings: none, not one days old.
+        _states([(off_to - timedelta(hours=1), "2.3")])
+        assert not asyncio.run(
+            c._async_fetch_recorder_history(
+                "sensor.x", off_to - timedelta(hours=1), off_to
+            )
+        )
+        # Restarted and still off: one span, from when it first was.
+        run["start"] = off_from + timedelta(days=1)
+        c = _home()
+        recording.note_read(c.hass, "sensor.x")
+        assert recording.spans(c.hass, "sensor.x") == [(off_from, None)]
+        # Switched on again: the notice clears, the gap stays, also after another start.
+        keep["sensor.x"] = True
+        for start in (off_to, off_to + timedelta(days=2)):
+            run["start"] = start
+            c = _home()
+            _states(held)
+            ev = asyncio.run(c._async_fetch_training_history("sensor.x", START, END))
+            assert [t for t, v in ev if math.isnan(v)] == [off_from]
+            assert len(ev) == len(held) + 1
+            assert recording.not_recorded(c.hass) == []
+            assert recording.spans(c.hass, "sensor.x") == [(off_from, off_to)]
+        # What the learner sees: no quarter hour of the hole, every other one.
+        learned = coordinator_module.load_pattern.grid_means(ev, START, END)
+        assert not [t for t in learned if off_from <= t < off_to]
+        assert len(learned) == 30 * 96 - 84 * 4
+        # A sensor always recorded is read exactly as before.
+        coordinator_module.get_significant_states = MagicMock(
+            return_value={"sensor.y": [_FakeState("1.0", START)]}
+        )
+        ev = asyncio.run(c._async_fetch_training_history("sensor.y", START, END))
+        assert ev == [(START, 1.0)]
+        # Older than any training window: forgotten.
+        old = {"sensor.x": [(off_from, off_to)]}
+        assert not recording._closed(
+            old, lambda _e: True, END, off_to + recording.KEEP + timedelta(days=1)
+        )
+    finally:
+        recorder.get_instance, recording._store = real_instance, real_kept
 
     # test_the_pattern_learner_moves_the_forecast_and_its_band (13 Dec 2026:
     # the house forecast learns its recent usage, ml/pattern.py). The

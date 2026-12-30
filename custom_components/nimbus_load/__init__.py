@@ -765,6 +765,12 @@ async def _async_setup_entry_impl(
 
     await settings_history.async_record(hass, entry)
 
+    # nimbus-issues #63: which sensors Home Assistant did not record, and when.
+    # Before anything reads a sensor's history. Never raises.
+    from . import recording
+
+    await recording.async_setup(hass)
+
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 
     # A restart does not unload integrations, so the daily reports' helper
