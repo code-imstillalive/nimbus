@@ -10,6 +10,12 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 - **The solar forecaster finds an inverter's output limit from the flat top itself.** A string whose inverter holds it at a limit for hours was often forecast above it: on one home, two strings held at 7.1 kW were never given a limit. There were two causes. Days older than ten come from hourly means, and spreading a flat hour in the clear-sky shape made it a slope that peaked up to 6 % too high. The check then asked whether the panels' own curve goes above the top, and a curve fitted to the flat top doesn't. Now no 5 minutes of a spread hour goes above the string's best hour (the hour's mean is unchanged), and holding the top for just over two hours on three days is enough to call it a limit. On that home both limits are found. On sunny hours the fits had not seen, the average error of the two strings' clear-sky output fell from 0.17 to 0.10 kW and from 0.21 to 0.18 kW, and the string with no limit stayed at 0.31. Tried on 400 made-up arrays with no limit (four latitudes, all seasons, tilts and directions), at most 3 were wrongly given one; their forecast is then held at the top they had already reached. A limit less than about 10 % under what the panels can give is often still missed. Found by Mark Purcell, who also provided the readings and picked the approach.
 
+## [0.158.1] - 2026-12-30
+
+- **Help gives every choice on every Nimbus page.** On the self-updating tabs, Help held one button, *Lightstream*, and one line of text. With a home's own Nimbus dashboard deleted, there was no way to check for changes or to go back to tabs you can edit; in Lightstream the check then failed. Help there now says first what the page is and how it updates, then has *Check for updates* (what the installed release changed, and whether the open page shows it) and *Tabs of my own* (opens your ordinary Nimbus dashboard, or adds one). Your own dashboard's Help is unchanged.
+- Install shapes (#2394): homes using the self-updating tabs or Lightstream; elsewhere nothing changes.
+- Internal: tests 1020 -> 1020 (named parts in an existing test).
+
 ## [0.158.0] - 2026-12-30
 
 **The plan says when it expects to hold solar back, and why, and mornings start from a better solar forecast.**
@@ -25,6 +31,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - **Fees shows fees only.** Past the first price source's own rows a second source sets the price, and the forecast tables showed the difference between the two as *Fees*, on a home with none. A price event was shown as a fee too. The plan now says what each such row cost before fees (`import_price_before_fees`), and *Buy* and *Fees* in the Control Panel, the Solver tab and Lightstream go by it. The *Fees* and *Cons* columns are hidden when none of the rows shown has one; before, one anywhere in the plan kept them. The plan itself is unchanged. Found by Mark Purcell.
 - Install shapes (#2394): held-back solar: every home with solar whose export is limited or whose export price goes negative; elsewhere the plan is the same. The display of it: homes with a flexible load or a car. The drift warning and the first hour: every install with forecasts. Loads: homes that list a load in the Energy Dashboard under another sensor. Fees: homes with a second price source.
 - Internal: tests 1020 -> 1020 (named parts in existing tests).
+- Devhub validation: **confirmed live on devhub (HA 2026.12.3) at ee5f703f** (installed untagged, restarted on the morning of 30 Dec): plan optimal, 94 settings unchanged, every tab open, no Nimbus error. Then on the reference household (HA 2026.12.2), restarted 11:32 AEST and read through 11:34: plan optimal on every solve, all 101 settings unchanged, no Nimbus error or repair, Curtailment Control there and off. **Not exercised:** Curtailment Control on with a real inverter holding solar back, and a sunny P2P block.
+- Consumer check: one new switch, *Curtailment Control*, off, and two new sensors for planned curtailment. No entity id or existing setting changes. With the switch off, the plan counts only on what the export limit already clips. The Solver tab has a new row for the switch: on the self-updating tabs refresh the page; on tabs of your own press **Check for updates** on Help.
 
 ## [0.157.0] - 2026-12-29
 

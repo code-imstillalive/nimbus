@@ -67,13 +67,15 @@ class NimbusLightstreamCard extends HTMLElement {
           if (config && config.strategy) return go(path);
           go([path + "-new", path].find((p) => path && have.includes(p)));
         }, async () => {
-          // That dashboard is gone, deleted once the self-updating tabs took over: open those.
+          // That dashboard is gone: open the self-updating tabs, or else tabs of their own.
           const ask = (m) => card._hass.callWS(m).catch(() => null);
+          let own = "";
           for (const d of (await ask({ type: "lovelace/dashboards/list" })) || []) {
             const c = await ask({ type: "lovelace/config", url_path: d.url_path });
             if (c && c.strategy && c.strategy.type === "custom:nimbus") return go(path, "/" + d.url_path);
+            if (!own && c && JSON.stringify(c.views || []).includes('"custom:nimbus-tabs-card"')) own = "/" + d.url_path;
           }
-          go("");
+          if (own) go(path, own); else go("");
         });
         return true;
       },
