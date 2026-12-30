@@ -252,6 +252,10 @@ WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
                 "Fees shows fees only, and device setup asks before it adds a load you "
                 "already have."
             ),
+            (
+                "Help on the self-updating tabs and in Lightstream says what the "
+                "release changed, and gives you tabs of your own again."
+            ),
         ),
     ),
     (
