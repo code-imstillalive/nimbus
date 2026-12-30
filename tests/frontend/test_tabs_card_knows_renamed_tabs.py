@@ -135,7 +135,35 @@ def test_renamed_and_pathless_tabs_are_the_households_own():
         await new Promise((r) => setTimeout(r, 5));
         return !!c._auto;
       };
-      console.log(JSON.stringify({ made, read: read.map((m) => m.type), down, tabs,
+      // Help there says what it is and offers the same choices as anywhere else.
+      const news = { attributes: { whats_new: [{ version: "9.1", items: ["**Loads:** new <dial>"] }] } };
+      const help = async (config, extra, tick, then) => {
+        const c = Object.create(Card.prototype), asked = [], root = { innerHTML: "", getElementById: () => null };
+        Object.assign(c, { _config: {}, shadowRoot: root, _urlPath: () => "mine" }, extra);
+        const hass = home({ mine: config }, asked);
+        const call = hass.callWS;
+        hass.callWS = async (m) => { if (m.type === "lovelace/config" && !config) throw new Error("gone"); return call(m); };
+        hass.states = { "sensor.renamed": news }; c.hass = hass;
+        await new Promise((r) => setTimeout(r, 5));
+        if (tick) { if (then) then(); await c._check(); }
+        return { buttons: [...root.innerHTML.matchAll(/<button id="(\\w+)"/g)].map((x) => x[1]), html: root.innerHTML,
+          wrote: asked.filter((m) => /create|save/.test(m.type)).length };
+      };
+      await S.generate({}, { ...home({}, []), states: { a: news } });
+      const helps = { standard: await help(own), checked: await help(own, {}, true),
+        old: await help(own, {}, true, () => { tabs[0] = { ...tabs[0], sections: [8] }; }),
+        theirs: await help({ views: tabs }), alone: await help(null, { _elsewhere: true }),
+        never: await help(null, { _elsewhere: true, _nowhere: true }, true), broken: await help(null) };
+      const mine = async (boards) => {
+        const sent = [], went = [], c = Object.create(Card.prototype);
+        Object.assign(c, { _hass: home(boards, sent), _config: {}, _render() {}, _go: (p) => went.push(p) });
+        await c._ownTabs();
+        return { went, wrote: sent.filter((m) => /create|save/.test(m.type)) };
+      };
+      const light = { views: [{ cards: [{ type: "custom:nimbus-lightstream-card" }] }] };
+      const back = [await mine({ own, light, "nimbus-tabs": light }), await mine({ own, theirs: { views: tabs } })];
+      tabs[0] = { ...tabs[0], sections: [7] };
+      console.log(JSON.stringify({ helps, back, made, read: read.map((m) => m.type), down, tabs,
         told: [await told(own), await told({ views: tabs })],
         again: [S.shouldRegenerate({}, { services: {} }, ready), S.shouldRegenerate({}, ready, ready)],
         first: await press({ mine: { views: tabs } }), second: await press({ mine: { views: tabs }, there: own }),
@@ -168,6 +196,37 @@ def test_renamed_and_pathless_tabs_are_the_households_own():
     assert auto["told"] == [True, False]
     assert auto["listed"][0]["strategyType"] == "dashboard"
 
+    # test_help_offers_the_same_choices_when_their_own_dashboard_is_gone
+    # (household, 30 Dec 2026: it held one button, Lightstream, and no way to
+    # check, to see what changed or to go back to tabs of their own).
+    helps = auto["helps"]
+    assert helps["standard"]["buttons"] == ["check", "own", "lightstream"]
+    assert "These tabs update themselves" in helps["standard"]["html"]
+    assert "now from Nimbus 9.1" in helps["standard"]["html"]
+    assert "latest tabs: they are from Nimbus 9.1" in helps["checked"]["html"]
+    assert "<b>Loads:</b> new &lt;dial&gt;" in helps["checked"]["html"]
+    # A page left open over an update says so, names the tab and offers it.
+    assert helps["old"]["buttons"] == ["reload", "check", "own", "lightstream"]
+    assert "changes Solver." in helps["old"]["html"]
+    # Their own dashboard's Help is as it was, and an error is not "gone".
+    assert helps["theirs"]["buttons"] == ["check", "auto", "lightstream"]
+    assert helps["broken"]["buttons"] == ["check", "auto", "lightstream"]
+    assert "Compare this dashboard" in helps["theirs"]["html"]
+    # Lightstream with no other dashboard left, or none ever named.
+    assert helps["alone"]["buttons"] == ["check", "own", "auto"]
+    assert helps["never"]["buttons"] == ["check", "own", "auto"]
+    assert "What Nimbus 9.1 changed" in helps["never"]["html"]
+    assert not any(h["wrote"] for h in helps.values()), "looking never writes"
+    # "Tabs of my own": a new dashboard at a free address, or the one they have.
+    made, theirs = auto["back"]
+    assert [m["url_path"] for m in made["wrote"]] == ["nimbus-tabs-2"] * 2
+    assert [v["title"] for v in made["wrote"][1]["config"]["views"]] == [
+        "Solver",
+        "Help",
+    ]
+    assert made["went"] == ["/nimbus-tabs-2"]
+    assert theirs == {"went": ["/theirs"], "wrote": []}
+
     # test_lightstream_finds_the_self_updating_tabs_once_the_old_ones_are_gone
     harness = """
     globalThis.HTMLElement = class {}; const defs = {}, went = [];
@@ -191,6 +250,7 @@ def test_renamed_and_pathless_tabs_are_the_households_own():
     };
     (async () => {
       await press({ old, other: own }); await press({ map: {}, other: own }); await press({ old: own }); await press({});
+      await press({ mine: { views: [{ cards: [{ type: "custom:nimbus-tabs-card" }] }] } });
       console.log(JSON.stringify(went)); process.exit(0);
     })();
     """
@@ -207,6 +267,7 @@ def test_renamed_and_pathless_tabs_are_the_households_own():
         "/other/solver",  # theirs is gone: the self-updating one
         "/old/solver",
         "/old",
+        "/mine/solver",  # only tabs of their own are left: those
     ]
 
     # test_the_control_panel_hides_p2p_abroad_unless_used (nimbus #2872)

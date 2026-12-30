@@ -1722,7 +1722,7 @@ async function helpView(){
   const T = document.createElement('nimbus-tabs-card'), pb = root.querySelector('.htabs .pb'), draw = T._render.bind(T);
   T._render = () => { draw(); const sr = T.shadowRoot; if (!sr) return; pb.replaceChildren(...['.card-content', '.card-actions'].map(q => sr.querySelector(q).cloneNode(true))); pb.querySelectorAll('button').forEach(b => { if (b.id === 'lightstream') b.remove(); else b.onclick = () => sr.getElementById(b.id).click(); }); };
   // it compares the Standard dashboard's tabs, not this page's own address
-  if (HOST) { if (HOST.standard === undefined || !HOST.hasStandard) { root.querySelector('.htabs').remove(); return; } T._urlPath = () => HOST.standard; T._go = HOST.go; }
+  if (HOST) { if (HOST.standard === undefined || !HOST.go) { root.querySelector('.htabs').remove(); return; } T._elsewhere = true; T._nowhere = !HOST.hasStandard; T._urlPath = () => HOST.standard; T._go = HOST.go; }
   T.setConfig({}); T.hass = hass;
 }
 

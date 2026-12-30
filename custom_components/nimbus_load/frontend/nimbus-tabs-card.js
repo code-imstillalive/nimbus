@@ -38,6 +38,14 @@
 //      dashboard opens, and it hands over the installed release's (household,
 //      29 Dec 2026). Tabs they already have are not changed.
 //
+//   5. On that dashboard, and in Lightstream when no other dashboard is left,
+//      it says first what the page is, then offers the same choices as
+//      anywhere else (household, 30 Dec 2026: with their own dashboard
+//      deleted, Help held one button and no way to check or go back):
+//      "Check for updates" says what the installed release changed and whether
+//      this page shows it; "Tabs of my own" makes, or opens, an ordinary
+//      dashboard with the standard tabs.
+//
 // Storage-mode dashboards only (a YAML dashboard can't be saved this way;
 // the card says so).
 
@@ -96,6 +104,23 @@ function nimbusTabsSelfUpdating(config) {
   return !!(config && config.strategy && config.strategy.type === "custom:nimbus");
 }
 
+function nimbusTabsOwn(config) {
+  // An ordinary dashboard with the Help tab's card on it: tabs of their own.
+  return !!(config && config.views && JSON.stringify(config.views).includes('"custom:nimbus-tabs-card"'));
+}
+
+function nimbusTabsRelease(hass) {
+  // The installed release and what it changed, as the Nimbus Status sensor has it.
+  for (const s of Object.values((hass && hass.states) || {})) {
+    const list = s && s.attributes && s.attributes.whats_new;
+    if (Array.isArray(list) && list.length && list[0].version) return list[0];
+  }
+  return null;
+}
+
+// What the self-updating dashboard was filled in with when this page opened.
+let nimbusTabsShown = null;
+
 async function nimbusTabsStandard(hass) {
   const res = await hass.callWS({
     type: "call_service",
@@ -128,10 +153,15 @@ class NimbusTabsCard extends HTMLElement {
     this._render();
     // On the self-updating dashboard there is nothing to check or add. Asked of
     // the dashboard itself, so it is right after "Take control" as well.
+    if (this._nowhere) return;
     hass.callWS({ type: "lovelace/config", url_path: this._urlPath() }).then((config) => {
       this._auto = nimbusTabsSelfUpdating(config);
       if (this._auto) this._render();
-    }, () => { /* no stored dashboard here: the buttons say so when pressed */ });
+    }, () => {
+      // Lightstream names a dashboard that has been deleted. (On a dashboard of
+      // its own the buttons say why when pressed.)
+      if (this._elsewhere) { this._nowhere = true; this._render(); }
+    });
   }
 
   getCardSize() {
@@ -144,6 +174,8 @@ class NimbusTabsCard extends HTMLElement {
 
   // Lightstream shows this card inside its own page and sends the browser itself.
   _go(path) { window.location.assign(path); }
+
+  _reload() { window.location.reload(); }
 
   _urlPath() {
     // The dashboard this card is on: the first path segment. "lovelace" is
@@ -160,10 +192,37 @@ class NimbusTabsCard extends HTMLElement {
     return { urlPath, config, standard: await nimbusTabsStandard(this._hass) };
   }
 
+  // The self-updating tabs: is this page showing the installed release's, and
+  // what did that release change? A page left open over an update still has the
+  // tabs it opened with.
+  async _checkShown() {
+    const standard = await nimbusTabsStandard(this._hass);
+    const release = nimbusTabsRelease(this._hass);
+    const name = release ? `Nimbus ${release.version}` : "the installed Nimbus";
+    const was = this._nowhere || this._elsewhere ? null : nimbusTabsShown;
+    const before = (tab) => was.tabs.find((v) => v.path === tab.path);
+    const changed = was ? standard.filter((tab) => !before(tab) || !nimbusTabsSame(before(tab), tab)) : [];
+    this._stale = !!was && (changed.length > 0 || !!(release && was.version && was.version !== release.version));
+    this._news = release;
+    this._message = !this._stale ? `You have the latest tabs: they are from ${name}.`
+      : `This page still shows the tabs it opened with. ${name} is installed`
+        + (changed.length ? ` and changes ${changed.map((t) => t.title).join(", ")}.` : ".");
+  }
+
   async _check() {
     this._busy = true;
     this._message = "Checking...";
     this._render();
+    if (this._auto || this._nowhere) {
+      try {
+        await this._checkShown();
+      } catch (e) {
+        this._message = "Could not check: " + ((e && e.message) || e);
+      }
+      this._busy = false;
+      this._render();
+      return;
+    }
     try {
       const { config, standard } = await this._load();
       const views = (config && config.views) || [];
@@ -286,6 +345,35 @@ class NimbusTabsCard extends HTMLElement {
     this._render();
   }
 
+  // An ordinary dashboard with the standard tabs: the one they have, or a new one.
+  async _ownTabs() {
+    this._busy = true;
+    this._message = "Opening tabs of your own...";
+    this._render();
+    try {
+      let path = await this._findDashboard(nimbusTabsOwn);
+      if (!path) {
+        const views = await nimbusTabsStandard(this._hass);
+        if (!views.length) throw new Error("Nimbus gave no tabs; it may still be starting");
+        const taken = ((await this._hass.callWS({ type: "lovelace/dashboards/list" })) || []).map((d) => d.url_path);
+        path = "nimbus-tabs";
+        for (let n = 2; taken.includes(path); n++) path = "nimbus-tabs-" + n;
+        await this._hass.callWS({
+          type: "lovelace/dashboards/create",
+          url_path: path, title: "Nimbus", icon: "mdi:view-dashboard-edit-outline",
+          show_in_sidebar: true, require_admin: false, mode: "storage",
+        });
+        await this._hass.callWS({ type: "lovelace/config/save", url_path: path, config: { views } });
+      }
+      this._go("/" + path);
+      return;
+    } catch (e) {
+      this._message = "Could not open tabs of your own: " + ((e && e.message) || e) + " (adding a dashboard needs an admin).";
+    }
+    this._busy = false;
+    this._render();
+  }
+
   async _lightstream() {
     this._busy = true;
     this._message = "Opening Lightstream...";
@@ -324,7 +412,21 @@ class NimbusTabsCard extends HTMLElement {
     const rows = (this._plan || [])
       .map((i) => `<li><b>${nimbusTabsEscape(i.title)}</b>: ${label[i.status]}</li>`)
       .join("");
-    const auto = this._auto;
+    const guided = this._auto || this._nowhere;
+    const here = this._auto && !this._elsewhere; // on the self-updating tabs themselves
+    const off = this._busy ? "disabled" : "";
+    const release = guided ? nimbusTabsRelease(this._hass) : null;
+    const from = release ? `Nimbus ${nimbusTabsEscape(release.version)}` : "the installed Nimbus";
+    const news = guided && this._news
+      ? `<p><b>What ${from} changed</b></p><ul>${this._news.items.map((i) =>
+        `<li>${nimbusTabsEscape(i).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*(.+?)\*/g, "<i>$1</i>")}</li>`).join("")}</ul>` : "";
+    const choices = !guided ? [] : [
+      this._stale && ["reload", "Show the updated tabs", "opens this page again with them."],
+      ["check", "Check for updates", "what the installed release changed, and whether this page shows it."],
+      ["own", "Tabs of my own", "an ordinary dashboard with these tabs, to arrange and edit. An update changes nothing there until you say so."],
+      !here && ["auto", "Self-updating tabs", "the same tabs on a dashboard that always shows the installed release."],
+      !this._elsewhere && ["lightstream", "Lightstream", "the same Nimbus on one full-screen page."],
+    ].filter(Boolean);
     const todo = (this._plan || []).some((i) => i.status === "changed" || i.status === "missing");
     this.shadowRoot.innerHTML = `
       <style>
@@ -335,25 +437,34 @@ class NimbusTabsCard extends HTMLElement {
       </style>
       <ha-card header="Nimbus tabs">
         <div class="card-content">
-          <p>${auto
-            ? "These tabs come from the installed Nimbus release each time this page opens. After an update, refresh the page; there is nothing to add."
+          <p>${here
+            ? `<b>These tabs update themselves.</b> Nimbus fills them in each time this page opens, now from ${from}. After you update Nimbus, refresh this page. You can't edit tabs here; for that, use tabs of your own.`
+            : guided
+            ? `<b>This page updates itself.</b> It comes with ${from}; after you update Nimbus, refresh it. The ordinary Nimbus tabs can stand beside it, in either of two ways.`
             : "Compare this dashboard's tabs with the installed Nimbus release. Updated tabs are added beside yours; yours are never changed."}</p>
+          ${choices.length ? `<ul>${choices.map(([, name, what]) => `<li><b>${name}:</b> ${what}</li>`).join("")}</ul>` : ""}
           ${rows ? `<ul>${rows}</ul>` : ""}
           ${this._message ? `<p><i>${nimbusTabsEscape(this._message)}</i></p>` : ""}
+          ${news}
         </div>
         <div class="card-actions">
-          ${auto ? "" : `<button id="check" ${this._busy ? "disabled" : ""}>Check for updates</button>`}
+          ${guided ? choices.map(([id, name]) => `<button id="${id}" ${off}>${name}</button>`).join("")
+            : `<button id="check" ${off}>Check for updates</button>`}
           ${todo ? `<button id="apply" ${this._busy ? "disabled" : ""}>Add updated tabs beside mine</button>` : ""}
-          ${auto ? "" : `<button id="auto" title="The same tabs on a dashboard that updates itself with each release. The first time, this adds a dashboard of its own; yours is not changed." ${this._busy ? "disabled" : ""}>Self-updating tabs</button>`}
-          <button id="lightstream" title="The same Nimbus on one full-screen page. The first time, this adds a dashboard of its own; yours is not changed." ${this._busy ? "disabled" : ""}>Lightstream</button>
+          ${guided ? "" : `<button id="auto" title="The same tabs on a dashboard that updates itself with each release. The first time, this adds a dashboard of its own; yours is not changed." ${this._busy ? "disabled" : ""}>Self-updating tabs</button>`}
+          ${guided ? "" : `<button id="lightstream" title="The same Nimbus on one full-screen page. The first time, this adds a dashboard of its own; yours is not changed." ${off}>Lightstream</button>`}
         </div>
       </ha-card>`;
     const check = this.shadowRoot.getElementById("check");
     if (check) check.addEventListener("click", () => this._check());
     const apply = this.shadowRoot.getElementById("apply");
     if (apply) apply.addEventListener("click", () => this._apply());
-    const own = this.shadowRoot.getElementById("auto");
-    if (own) own.addEventListener("click", () => this._selfUpdating());
+    const auto = this.shadowRoot.getElementById("auto");
+    if (auto) auto.addEventListener("click", () => this._selfUpdating());
+    const own = this.shadowRoot.getElementById("own");
+    if (own) own.addEventListener("click", () => this._ownTabs());
+    const reload = this.shadowRoot.getElementById("reload");
+    if (reload) reload.addEventListener("click", () => this._reload());
     const lightstream = this.shadowRoot.getElementById("lightstream");
     if (lightstream) lightstream.addEventListener("click", () => this._lightstream());
   }
@@ -375,6 +486,8 @@ class NimbusDashboardStrategy extends HTMLElement {
         content: "**The Nimbus tabs could not be read.** They come back by themselves once Nimbus is running; or refresh the page.\n\n" + why,
       }] }] };
     }
+    const release = nimbusTabsRelease(hass);
+    nimbusTabsShown = { version: release && release.version, tabs: JSON.parse(JSON.stringify(views)) };
     return { views };
   }
 
