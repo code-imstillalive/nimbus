@@ -724,6 +724,10 @@ def test_export_kw_follows_the_plans_grid_export_for_sell_power_inverters():
         "tick", attrs=holding, curtail_helper=helper, extra={helper: "off"}, **acts
     )
     assert "curtail_start_actions" in ran
+    # Rendering the actions renders the templates inside them, so every
+    # variable they may use has to come first (else a log warning each run).
+    names = list(_blueprint()["variables"])
+    assert names[-1] == "curtail_has_actions"
     # No actions given: nothing about curtailment runs.
     ran, _ = run("tick", attrs=holding)
     assert not [r for r in ran if "curtail" in r]
