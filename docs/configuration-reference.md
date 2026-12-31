@@ -463,7 +463,10 @@ Neither touches a charge already running, a discharge, a P2P block or a price sp
     `charging_at_limit`, or `has_room` when the plan left room unused). The
     same two for the present period, `next_curtailment_from` and
     `expected_curtailment_kwh_tomorrow` are attributes of the plan sensor.
-    The Solver tab's plan chart draws it as a dashed yellow line.
+    The Solver tab's plan chart draws it in violet, only when there is some:
+    dashed ahead, solid for what each plan held back, and filled where
+    Curtailment Control was on, so Nimbus asked for it. Filled does not say
+    the inverter did it.
     Solar feeding a flexible load or a car is used, not held back: it has its
     own `flow_pv_to_flexible_kw`.
   - **Curtailment Control** (`switch.nimbus_solver_curtailment_control`,
