@@ -8,6 +8,10 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.160.0] - 2027-01-01
+
+**The plan keeps a grid charge within the Site Import Limit, and the battery chart shows curtailment.**
+
 - **The plan keeps a grid charge within the Site Import Limit.** The live control never lets the battery charge past that limit less the house, and leaves solar out, because a cloud can take most of it within a minute. The plan did count the solar, so on a sunny morning it could show 36 kW of charging where about 30 would really be sent, and its cost and battery level were wrong by the difference. The plan now uses the same rule, makes up the energy in other periods, and says when the limit is what holds the charge. Charging from spare solar is not held back. (Reported by a tester; the live control's rule is Mark Purcell's design.)
 - Install shapes (#2394): homes with a Site Import Limit set that charge the battery from the grid; with the limit at 0 nothing changes.
 - Internal: tests 1020 -> 1020 (named parts in existing tests).
