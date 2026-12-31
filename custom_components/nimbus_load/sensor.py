@@ -5268,7 +5268,9 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
         solar = self._solar_now()
         if (
             solar is None
-            and None not in (house, charging, importing)
+            and house is not None
+            and charging is not None
+            and importing is not None
             and pair_gap is not None
             and pair_gap <= site_limit.PAIR_SETTLED_S
         ):
