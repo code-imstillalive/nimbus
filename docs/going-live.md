@@ -324,7 +324,9 @@ property's main supply. It happened on one household's site: 30 kW battery
 1. On the Solver tab, set **Site Import Limit**
    (`number.nimbus_solver_site_import_limit_kw`) to your supply's trip point
    less room for an appliance switching on: for example **44 kW** against a
-   46 kW supply. 0 leaves it off.
+   46 kW supply. 0 leaves it off. The plan then keeps a grid charge to this
+   limit less the forecast house. It leaves solar out, because a cloud can
+   take most of it within a minute. Charging from spare solar is not held back.
 2. Check **Grid Meter Positive Is Import**
    (`switch.nimbus_solver_grid_meter_positive_is_import`): on when the
    Forecaster's grid sensor reads positive while you import (most meters).

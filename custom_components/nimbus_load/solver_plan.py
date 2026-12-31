@@ -2476,6 +2476,14 @@ def assemble_and_solve_plan(
                 0.0,  # const.DEFAULT_SOLVER_BATTERY_SELL_MARGIN
             ),
         ),
+        site_import_limit_kw=max(
+            0.0,
+            _cfg_num(
+                cfg,
+                "solver_site_import_limit_kw",
+                0.0,  # const.DEFAULT_SOLVER_SITE_IMPORT_LIMIT_KW
+            ),
+        ),
     )
     solar = elements.SolarConfig(
         forecast_kw=np.array(solar_kw),

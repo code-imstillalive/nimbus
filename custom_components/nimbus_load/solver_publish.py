@@ -1474,7 +1474,9 @@ def price_before_fees(
 
 
 def plan_row_reasons(
-    forecast: list[dict[str, Any]], fixed_export_kw: Any = None
+    forecast: list[dict[str, Any]],
+    fixed_export_kw: Any = None,
+    site_import_limit_kw: float = 0.0,
 ) -> list[str]:
     """Write a `reason` code (one of ROW_REASONS) onto every plan row, and
     return them. `fixed_export_kw` is the grid's per-period P2P block pin
@@ -1503,6 +1505,13 @@ def plan_row_reasons(
         elif mode == solver_shared.DISPATCH_MODE_IMPORT:
             pays_later = best_after[i] > float(row.get("import_price") or 0.0)
             reason = "charge_to_sell_later" if pays_later else "charge_for_later_need"
+            # Import plus the solar used is all the site draws: at the Site
+            # Import Limit, that is what holds the charge.
+            used = float(row.get("solar_kw") or 0.0) - float(
+                row.get("flow_pv_risk_margin_kw") or 0.0
+            )
+            if 0.0 < site_import_limit_kw <= imp + used + 0.05:
+                row["held_by_site_import_limit_kw"] = site_import_limit_kw
         elif mode == solver_shared.DISPATCH_MODE_HOLD:
             reason = "hold"
         elif float(row.get("flow_pv_to_curtailment_kw") or 0.0) > db:
@@ -1556,7 +1565,13 @@ def reason_text(forecast: list[dict[str, Any]], i: int = 0) -> str:
         f"{ip:.1f}c/kWh); the battery is idle.",
         "idle": "Nothing moves: the battery is idle and the grid is quiet.",
     }
-    return texts.get(str(reason), "")
+    held = row.get("held_by_site_import_limit_kw")
+    return texts.get(str(reason), "") + (
+        f" Held to {bat:.1f} kW: the Site Import Limit ({held:g} kW) less the "
+        "house, with solar not counted."
+        if held
+        else ""
+    )
 
 
 def absorb_surplus(
@@ -2795,7 +2810,11 @@ def publish_plan(
     p2p_short = p2p_block_short(plan, forecast)
     # Mark Purcell's audit, rule 12: every row says why (plan_row_reasons()),
     # after the period-0 adjustments above so period 0's code matches its mode.
-    plan_row_reasons(forecast, getattr(grid, "fixed_export_kw", None))
+    plan_row_reasons(
+        forecast,
+        getattr(grid, "fixed_export_kw", None),
+        float(getattr(grid, "site_import_limit_kw", 0.0) or 0.0),
+    )
     # Planned curtailment: each curtailed row's reason, the plan's totals and
     # the day-by-day record against the measured signal (curtailment.py).
     try:

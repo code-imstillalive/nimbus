@@ -196,5 +196,15 @@ def test_no_export_or_no_discharge_is_not():
     # Period 0 also in words, from the same code.
     assert solver_publish.reason_text(rows, 0).startswith("P2P block")
     assert solver_publish.reason_text(rows, 3).startswith("Charging from the grid")
+    # A grid charge the Site Import Limit holds says so: 5 kW bought beside
+    # 27 kW of solar is a site drawing 32 kW.
+    held = [{**rows[3], "solar_kw": 27.0}]
+    solver_publish.plan_row_reasons(held, None, 32.0)
+    assert "Held to 5.0 kW: the Site Import Limit (32 kW)" in (
+        solver_publish.reason_text(held, 0)
+    )
+    free = [{**rows[3], "solar_kw": 20.0}]
+    solver_publish.plan_row_reasons(free, None, 32.0)
+    assert "Held" not in solver_publish.reason_text(free, 0)
     # No block configured: the first row is an ordinary sale.
     assert solver_publish.plan_row_reasons([dict(rows[0])], None) == ["sell_now"]
