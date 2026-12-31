@@ -8,7 +8,7 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
-- **The battery dispatch blueprint no longer writes a warning to the log on every run.** With actions set under *Hold solar back* that use `{{ curtail_export_kw }}`, as its help text suggests, Home Assistant logged that the variable is undefined each time the automation ran. The actions themselves always got the right value. Import the blueprint again to get this.
+- **The battery dispatch blueprint no longer writes a warning to the log on every run.** With actions set under *Hold solar back* that use `{{ curtail_export_kw }}`, as its help text suggests, Home Assistant logged that the variable is undefined each time the automation ran. The actions themselves always got the right value. Import the blueprint again to get this, then restart Home Assistant: a reload alone keeps the old copy, because it does not notice a change of order.
 - Install shapes (#2394): homes whose battery dispatch blueprint has *Hold solar back* actions; elsewhere nothing changes.
 - Internal: tests 1020 -> 1020 (a named part in an existing test).
 
