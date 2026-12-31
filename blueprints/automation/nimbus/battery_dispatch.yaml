@@ -765,7 +765,6 @@ variables:
   send_mode: "{{ mode_changed or resend }}"
   # Curtailment step 2 (household, 10 Dec 2026): hold solar back only while
   # armed, following the plan (no manual mode) and the plan says so now.
-  curtail_has_actions: !input curtail_start_actions
   curtail_entity: !input curtail_helper
   curtail_want: >-
     {{ trigger.id != 'disarmed' and plan_ok and manual == ''
@@ -776,6 +775,9 @@ variables:
   curtail_send: >-
     {{ curtail_entity == '' or curtail_was != curtail_want or resend
        or trigger.id == 'disarmed' }}
+  # Last on purpose: this renders the actions' own templates, which may use
+  # any variable above (curtail_export_kw). Earlier, each run logged a warning.
+  curtail_has_actions: !input curtail_start_actions
 
 conditions:
   - condition: or
