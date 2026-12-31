@@ -1419,8 +1419,8 @@ def _chart() -> dict[str, Any]:
         "P2P block (% of battery); high and never worked off means the plan "
         "keeps putting it off. Green: state of charge; with more than one "
         "battery, one line each (the whole fleet's figure stays on Solver "
-        "Current SoC). Red: buy price. Yellow, dashed: solar the plan expects "
-        "to hold back (the plan sensor's rows say why).",
+        "Current SoC). Red: buy price. Yellow, only when there is some: solar "
+        "the plan holds back (dashed: ahead); filled where Nimbus asked for it.",
         [
             {
                 "entity": "@option:battery_sensor",
@@ -1548,7 +1548,39 @@ def _chart() -> dict[str, Any]:
                 "yaxis_id": "kw",
                 "unit": "kW",
                 "data_generator": _forecast("flow_pv_to_curtailment_kw"),
+                "hide_zero": True,
                 **ahead,
+            },
+            # What each plan held back, and where Curtailment control was on so
+            # Nimbus asked for it (31 Dec 2026). Asked, not measured: it does
+            # not say the inverter did it.
+            {
+                "entity": "@nimbus_solver_planned_curtailment_kw",
+                "name": "Solar held back",
+                "curve": "stepline",
+                "color": "#ffd54f",
+                "stroke_width": 2,
+                "yaxis_id": "kw",
+                "unit": "kW",
+                "hide_zero": True,
+                "extend_to": False,
+                "show": {"in_header": False},
+            },
+            {
+                "entity": "@nimbus_solver_planned_curtailment_kw",
+                "attribute": "curtail_now",
+                "transform": "return x === true ? Number(entity.state) : 0;",
+                "name": "Asked to hold back",
+                "type": "area",
+                "opacity": 0.35,
+                "curve": "stepline",
+                "color": "#ffd54f",
+                "stroke_width": 0,
+                "yaxis_id": "kw",
+                "unit": "kW",
+                "hide_zero": True,
+                "extend_to": False,
+                "show": {"in_header": False},
             },
         ],
         height=360,

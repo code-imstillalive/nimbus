@@ -1289,6 +1289,11 @@ function solver(){
   const SH = solverHist || {}, hs = (id, fn) => (SH[id] || []).map(r => [+new Date(r.t), fn(r)]).filter(p => p[1] != null && !isNaN(p[1]) && p[0] <= NOW);
   const each = batteryLevels(); const socPast = hs('sensor.nimbus_solver_current_soc_pct', r => parseFloat(r.s)), planNow = hs(P, r => parseFloat(r.s)), held = hs(P, r => r.c == null ? null : Math.min(parseFloat(r.c), 100)), buyPast = hs('sensor.nimbus_solver_current_import_price', r => parseFloat(r.s) * 100);
   const socAhead = fc.map(p => [tsOf(p) + (p.hours || 0) * 3600e3, p.soc_pct]);
+  // solar held back: drawn only where there is some, a run of zero is a gap
+  const gaps = (pts) => { const o = []; let was = null; for (const [t, v] of pts) { if (v) o.push([t, v]); else if (was) o.push([t, was], [t, null]); was = v; } return o; };
+  const toNow = (pts) => pts.length ? pts.concat([[NOW, pts[pts.length - 1][1]]]) : pts;
+  const PC = 'sensor.nimbus_solver_planned_curtailment_kw', cutPast = gaps(toNow(hs(PC, r => parseFloat(r.s)))), cutAsked = gaps(toNow(hs(PC, r => r.c === true ? parseFloat(r.s) : 0)));
+  const cutAhead = gaps(fc.map(p => [tsOf(p), parseFloat(p.flow_pv_to_curtailment_kw) || 0]));
   const buyAhead = fc.map(p => [tsOf(p), p.import_price * 100]);
   const dFmt = (t) => new Date(t).toLocaleDateString(LANG, { weekday: 'short', day: '2-digit', month: 'short' });
   // day-by-day price cards: today and the next three days, as the four markdown cards
@@ -1320,7 +1325,7 @@ function solver(){
       '<div class="pb"><div class="fields sfields">' + field('Plan status', esc(lp ? lp.state : '—'), lp && lp.state === 'optimal' ? LC.ok : LC.hot) + field('Solve time', sv ? f(parseFloat(sv.state), 2) + '<small>s</small>' : '—') +
       field('Holding it now', esc(bc ? bc.state : '—'), LC.sun) + '</div></div></article>' +
     '<article class="p c12"><div class="ph"><h2><span>02</span>Battery: plan against measured</h2><i>kW, up = discharging · 12 h back, 24 h ahead</i></div><div class="pb"><div class="chart fch" id="ss_bat"><canvas id="sc_bat"></canvas><div class="tip" id="st_bat" hidden></div></div><div class="leg" id="sl_bat"></div>' +
-      '<p class="note2" style="margin:6px 0 0">White: measured. Thin cyan: what each plan said to do at that moment (its first minute only); glowing cyan: the plan ahead. ' + (noP2p ? '' : 'Gold: the charge each plan held for later, before the next P2P block (% of battery); high and never worked off means the plan keeps putting it off. ') + ' Green: state of charge. Red: buy price.</p></div></article>' +
+      '<p class="note2" style="margin:6px 0 0">White: measured. Thin cyan: what each plan said to do at that moment (its first minute only); glowing cyan: the plan ahead. ' + (noP2p ? '' : 'Gold: the charge each plan held for later, before the next P2P block (% of battery); high and never worked off means the plan keeps putting it off. ') + ' Green: state of charge. Red: buy price.' + (cutPast.length || cutAhead.length ? ' Yellow: solar the plan holds back (dashed: ahead); filled where Nimbus asked for it.' : '') + '</p></div></article>' +
     '<article class="p c12"><div class="ph"><h2><span>03</span>Prices ahead</h2><i>' + CENT + '/kWh, fees included · 4 days</i></div><div class="pb"><div class="chart fch" id="ss_px"><canvas id="sc_px"></canvas><div class="tip" id="st_px" hidden></div></div><div class="leg" id="sl_px"></div>' +
       '<p class="note2" style="margin:6px 0 0">Solid: your price provider’s own forecast. Dashed: Nimbus’s estimate past it, the wholesale forecast plus the markup learned from your price history.</p></div></article>' +
     [0, 1, 2, 3].map(dayCard).join('').replace(/<span>03<\/span>/g, '<span>04</span>').replace(/<span>04<\/span>(Tomorrow)/, '<span>05</span>$1');
@@ -1339,6 +1344,9 @@ function solver(){
     { name: 'Plan now', col: LC.pri, pts: planNow, axis: 'kw', kind: 'line', step: true, width: 1, alpha: .8, unit: 'kW' },
         { name: 'Measured', col: LC.ink, pts: measured, axis: 'kw', kind: 'line', step: true, width: 1.2, alpha: .85, unit: 'kW', now: measured.length ? measured[measured.length - 1][1] : null },
     { name: 'Plan ahead', col: LC.pri, pts: planKw, axis: 'kw', kind: 'line', step: true, width: 2, glow: true, unit: 'kW', now: planKw.length ? planKw[0][1] : null },
+    ...(cutAsked.length ? [{ name: 'Asked to hold back', col: '#ffd54f', pts: cutAsked, axis: 'kw', kind: 'bars', step: true, width: 0, fill: .35, unit: 'kW' }] : []),
+    ...(cutPast.length ? [{ name: 'Solar held back', col: '#ffd54f', pts: cutPast, axis: 'kw', kind: 'line', step: true, width: 1.6, unit: 'kW' }] : []),
+    ...(cutAhead.length ? [{ name: 'Solar held back ahead', col: '#ffd54f', pts: cutAhead, axis: 'kw', kind: 'line', step: true, width: 1.6, dash: [5, 4], unit: 'kW' }] : []),
   ].map(z => Object.assign({ on: !OFF.has(z.name) }, z)), t05a, t05b, { h: 360, hp: 280 });
   const split = (until, key_) => { const cut = until ? +new Date(until) : -Infinity, rows = fc.map(p => [tsOf(p), p[key_] * 100]); let i = -1; rows.forEach((r, k) => { if (r[0] <= cut) i = k; }); return [i < 0 ? [] : rows.slice(0, i + 2), rows.slice(Math.max(0, i + 1))]; };
   const [bf, be] = split(pa.import_price_provider_until, 'import_price'), [sf, se] = split(pa.export_price_provider_until, 'export_price');
@@ -1770,7 +1778,7 @@ async function readHist(into, ids, hours, attr){
   await Promise.all(Object.entries(groups).map(async ([from, list]) => {
     const a = await HOST.hass.callWS({ type: 'history/history_during_period', start_time: new Date(+from).toISOString(), entity_ids: list, minimal_response: !attr, no_attributes: !attr, significant_changes_only: false });
     for (const id of list) { const old = (into[id] || []).filter(q => +new Date(q.t) >= now - hours * 3600e3 - 6e4), last = old.length ? +new Date(old[old.length - 1].t) : 0;
-      const add = ((a || {})[id] || []).map(q => ({ s: q.s, t: new Date(q.lu * 1000).toISOString(), c: attr && q.a ? q.a.charge_before_block_pct : undefined })).filter(q => +new Date(q.t) > last); into[id] = old.concat(add); HLAST[id] = now - 5000; } })); }
+      const add = ((a || {})[id] || []).map(q => ({ s: q.s, t: new Date(q.lu * 1000).toISOString(), c: attr && q.a ? q.a[attr] : undefined })).filter(q => +new Date(q.t) > last); into[id] = old.concat(add); HLAST[id] = now - 5000; } })); }
 async function readFor(v){
   if (!HOST) return; const P = 'sensor.nimbus_solver_', batt = CFG.solver_battery_power_sensor || meter('battery_power');
   if (v === 'control-panel') return readHist(hist, [DC._battEntity], 8);
@@ -1778,7 +1786,7 @@ async function readFor(v){
   if (v === 'solver') { const stats = async () => { if (readFor.stats > Date.now() - 9e5) return; const ids = ['cost_band_upper', 'cost_band_lower', 'total_cost'].map(k => P + k);
       const a = await HOST.hass.callWS({ type: 'recorder/statistics_during_period', start_time: new Date(Date.now() - 168 * 3600e3).toISOString(), statistic_ids: ids, period: 'hour', types: ['mean'] });
       for (const id of ids) solverHist[id] = ((a || {})[id] || []).map(q => ({ s: q.mean, t: new Date(q.start).toISOString() })).concat(S[id] ? [{ s: S[id].state, t: new Date().toISOString() }] : []); readFor.stats = Date.now(); };
-    return Promise.all([readHist(hist, [batt], 13), readHist(solverHist, [P + 'current_soc_pct', P + 'current_import_price', ...batteryLevels().map(b => b.id)], 13), readHist(solverHist, [P + 'battery_forecast'], 13, true), stats()]); } }
+    return Promise.all([readHist(hist, [batt], 13), readHist(solverHist, [P + 'current_soc_pct', P + 'current_import_price', ...batteryLevels().map(b => b.id)], 13), readHist(solverHist, [P + 'battery_forecast'], 13, 'charge_before_block_pct'), readHist(solverHist, [P + 'planned_curtailment_kw'], 13, 'curtail_now'), stats()]); } }
 // How often a view is drawn again while it is on screen, in seconds; what changes little waits for its own data (WATCH).
 const EVERY = { 'power-flow': 5, 'control-panel': 10, topology: 5, forecaster: 60, solver: 60, solar: 60 };
 const WATCH = { scorecard: ['sensor.nimbus_night_record', 'sensor.nimbus_price_learning', 'switch.nimbus_solver_price_learning_live', 'switch.nimbus_solver_price_learning_enabled', 'number.nimbus_solver_price_learning_days'], regret: [], help: [], matrix: ['sensor.nimbus_solver_lp_status'] };
