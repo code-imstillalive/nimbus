@@ -495,10 +495,6 @@ _ROOT = Path(__file__).resolve().parent.parent / "custom_components" / "nimbus_l
 # entry here with an issue number and a reason. Deliberately not a
 # blanket "ignore unknown fields".
 KNOWN_INERT: dict[str, str] = {
-    # nimbus #2257: not a plan input by design. It is compared with the live
-    # meter at dispatch (sensor.nimbus_battery_allowed_charge_kw); the plan
-    # keeps using Grid Max Import.
-    "solver_site_import_limit_kw": "#2257: read at dispatch, not by the solve",
     # Household, 25 Nov 2026 (#2623): read by the battery dispatch blueprint
     # (and a household's own dispatch automation) at dispatch, not by the solve.
     "solver_p2p_export_bias_kw": "#2623: read at dispatch by the blueprint",

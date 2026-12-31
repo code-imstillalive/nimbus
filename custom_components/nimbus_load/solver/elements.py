@@ -352,6 +352,13 @@ class GridConfig:
     # discharge_cost, which prices every discharged kWh. 0.0 = off,
     # byte-identical to before.
     battery_sell_margin: float = 0.0
+    # The Site Import Limit (0 = off). The live control never lets the battery
+    # charge past this limit less the house, and leaves solar out, because a
+    # cloud can take most of it within a minute (site_limit.allowance_kw). The
+    # plan keeps the home battery's grid charge to the same figure, so the plan,
+    # its cost and the charge that really happens agree. Spare solar into the
+    # battery is not held back.
+    site_import_limit_kw: float = 0.0
 
     def __post_init__(self) -> None:
         # nimbus issue #493: both may now be a per-period array -- check
@@ -363,6 +370,9 @@ class GridConfig:
             raise ValueError(msg)
         if not self.export_floor_price >= 0:
             msg = "export_floor_price must be >= 0 (0 = off)"
+            raise ValueError(msg)
+        if not self.site_import_limit_kw >= 0:
+            msg = "site_import_limit_kw must be >= 0 (0 = off)"
             raise ValueError(msg)
         if not self.battery_sell_margin >= 0:
             msg = "battery_sell_margin must be >= 0 (0 = off)"

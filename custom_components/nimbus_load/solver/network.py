@@ -2033,6 +2033,45 @@ def _add_direction_binary(p: LPProblem, name: str, forward: str, reverse: str) -
     p.add_ub_constraint({reverse: 1.0, y: ub_r}, ub_r)
 
 
+def _add_site_import_limit(
+    p: LPProblem,
+    t: int,
+    charge: str,
+    limit_kw: float,
+    solar: str,
+    demand: dict[str, float],
+    shed: dict[str, float],
+    fixed_kw: float,
+) -> None:
+    """The home battery charges at most the Site Import Limit less everything
+    else the site draws, with solar left out, as the live control allows
+    (`GridConfig.site_import_limit_kw`).
+
+    Charging from spare solar is not held back: it never passes the solar less
+    the other loads, so the bound is the larger of the limit and the solar.
+
+    `demand` is every variable that draws power in the balance row, `charge`
+    among them; `fixed_kw` is the forecast load. The other loads are never held
+    back while the battery is idle. Where they could pass the bound on their
+    own, the row is relaxed in step with the charge (no binary per period), so
+    there the plan can still sit a little over what the control allows."""
+    ub = p.upper_bound(charge)
+    if ub <= 0.0:
+        return
+    room = max(limit_kw, p.upper_bound(solar)) - fixed_kw
+    others = {v: c for v, c in demand.items() if v != charge}
+    most = sum(c * p.upper_bound(v) for v, c in others.items())
+    shed_most = sum(-c * p.upper_bound(v) for v, c in shed.items())
+    # What the battery could take with every flexible load off. A row that can
+    # never bind is not added: it would only slow the solve.
+    if room + shed_most < ub:
+        p.add_ub_constraint({charge: 1.0}, max(0.0, room + shed_most))
+    if ub + most <= room or (most <= 0.0 and shed_most <= 0.0):
+        return
+    over = max(0.0, most - room)
+    p.add_ub_constraint({charge: 1.0 + over / ub, **others, **shed}, max(room, most))
+
+
 def _add_rate_limit(
     p: LPProblem,
     var_names: list[str],
@@ -4859,6 +4898,21 @@ def _build_plan_once(
         # than an anonymous row index. The single most economically
         # meaningful dual in this whole model.
         p.add_eq_constraint(terms, rhs, name=f"power_balance_t{t}")
+        if grid.site_import_limit_kw > 0:
+            _add_site_import_limit(
+                p,
+                t,
+                charge_vars[batteries[0].name][t],
+                grid.site_import_limit_kw,
+                solar_used[t],
+                {
+                    v: -c
+                    for v, c in terms.items()
+                    if c < 0 and v not in (grid_export[t], solar_used[t])
+                },
+                {shed_vars[sl.name][t]: -1.0 for sl in sheddable_loads},
+                rhs,
+            )
 
     # ---- Same-period wash-trade prevention (see module docstring,
     # "SAME-PERIOD WASH-TRADE PREVENTION" -- two structural constraints,
