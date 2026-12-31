@@ -1419,7 +1419,7 @@ def _chart() -> dict[str, Any]:
         "P2P block (% of battery); high and never worked off means the plan "
         "keeps putting it off. Green: state of charge; with more than one "
         "battery, one line each (the whole fleet's figure stays on Solver "
-        "Current SoC). Red: buy price. Yellow, only when there is some: solar "
+        "Current SoC). Red: buy price. Violet, only when there is some: solar "
         "the plan holds back (dashed: ahead); filled where Nimbus asked for it.",
         [
             {
@@ -1542,8 +1542,8 @@ def _chart() -> dict[str, Any]:
                 "entity": plan,
                 "name": "Solar held back ahead",
                 "curve": "stepline",
-                "color": "#ffd54f",
-                "stroke_width": 2,
+                "color": "#9c6bff",
+                "stroke_width": 3,
                 "stroke_dash": 4,
                 "yaxis_id": "kw",
                 "unit": "kW",
@@ -1558,8 +1558,8 @@ def _chart() -> dict[str, Any]:
                 "entity": "@nimbus_solver_planned_curtailment_kw",
                 "name": "Solar held back",
                 "curve": "stepline",
-                "color": "#ffd54f",
-                "stroke_width": 2,
+                "color": "#9c6bff",
+                "stroke_width": 3,
                 "yaxis_id": "kw",
                 "unit": "kW",
                 "hide_zero": True,
@@ -1574,7 +1574,7 @@ def _chart() -> dict[str, Any]:
                 "type": "area",
                 "opacity": 0.35,
                 "curve": "stepline",
-                "color": "#ffd54f",
+                "color": "#9c6bff",
                 "stroke_width": 0,
                 "yaxis_id": "kw",
                 "unit": "kW",
