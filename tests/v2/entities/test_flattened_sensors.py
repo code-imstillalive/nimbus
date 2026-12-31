@@ -149,6 +149,20 @@ def test_each_figure_follows_its_parent_and_keeps_its_last_value_when_absent(
     assert e.extra_state_attributes == {"a": 1, "nimbus_version": "0.94.485"}
     assert _one(_spec()).extra_state_attributes == {"nimbus_version": "0.94.485"}
 
+    # test_the_solar_held_back_says_whether_nimbus_asked_for_it: the plan
+    # chart reads it from history, so it is recorded.
+    cut = _one(
+        next(
+            x
+            for x in fl.FLATTENED_ATTRS
+            if x.entity_id_suffix == "planned_curtailment_kw"
+        )
+    )
+    for asked in (True, False):
+        cut.update_from_parent({"planned_curtailment_kw": 2.5, "curtail_now": asked})
+        assert cut.extra_state_attributes["curtail_now"] is asked
+    assert "curtail_now" not in fl._FlattenedAttributeSensor._unrecorded_attributes
+
     # test_lp_status_says_when_it_last_solved
     # #2295 (Mark Purcell): Home Assistant moves no timestamp for an
     # unchanged state, so `solved_at` carries each solve's time, unrecorded.

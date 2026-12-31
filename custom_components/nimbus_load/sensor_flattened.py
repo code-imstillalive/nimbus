@@ -179,6 +179,10 @@ class FlattenedAttrSpec:
     # Excluded from Recorder (_unrecorded_attributes): one row per solve
     # would buy nothing.
     solved_at: bool = False
+    # More keys of the same parent publish, given as attributes and recorded:
+    # for a chart that needs them beside this figure's own history. Only for
+    # values that rarely change.
+    also: tuple[str, ...] = ()
 
 
 #: #2392 entity-disabled-by-default (Mark Purcell, 8 Nov 2026): a
@@ -297,6 +301,8 @@ FLATTENED_ATTRS: tuple[FlattenedAttrSpec, ...] = (
         # its present period (solver_inputs/curtailment.py). 0 when none.
         source_key="planned_curtailment_kw",
         name="Solver Planned Curtailment",
+        # Whether Nimbus asks for it to be held back now, for the plan chart.
+        also=("curtail_now",),
         entity_id_suffix="planned_curtailment_kw",
         entity_category=None,
         device_class=SensorDeviceClass.POWER,
@@ -1238,6 +1244,11 @@ class _FlattenedAttributeSensor(SensorEntity):
             extra = attributes.get(attrs_key)
             if isinstance(extra, dict):
                 self._extra_attrs = extra
+        if self._spec.also:
+            self._extra_attrs = {
+                **(self._extra_attrs or {}),
+                **{k: attributes[k] for k in self._spec.also if k in attributes},
+            }
         # nimbus #1657: from the SAME parent publish as the state above, so
         # the state and the detailed rows cannot come from different solves.
         price_key = self._spec.detailed_forecast_of

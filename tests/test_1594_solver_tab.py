@@ -309,6 +309,19 @@ def test_the_sliders_are_sliders():
     assert "filter(d => !bad(d))" in good["data_generator"]
     assert "filter(d => bad(d))" in bad["data_generator"]
 
+    # test_solar_held_back_is_on_the_plan_chart (household, 31 Dec 2026):
+    # ahead, past, and where Nimbus asked; nothing along zero on other days;
+    # and Lightstream's copy of the chart has the same three.
+    cut = [s for s in solver_tab._chart()["series"] if s.get("hide_zero")]
+    names = ["Solar held back ahead", "Solar held back", "Asked to hold back"]
+    assert [s["name"] for s in cut] == names
+    assert cut[2]["attribute"] == "curtail_now"
+    front = pathlib.Path(solver_tab.__file__).parent / "frontend"
+    card = (front / "nimbus-chart-card.js").read_text(encoding="utf-8")
+    assert "x.pts = ncHideZero(x.pts)" in card
+    light = (front / "lightstream" / "index.html").read_text(encoding="utf-8")
+    assert all(f"name: '{n}'" in light for n in names)
+
     # test_each_night_is_drawn_under_its_card (household, 27 Dec 2026): the
     # causes stack to the total, no total is drawn a second time at "now",
     # and neither chart shows before there is a night.

@@ -176,6 +176,19 @@ const NC_GROUP = {
   diff: (v) => v[v.length - 1] - v[0],
 };
 
+// Runs of zero become gaps. A step ends where the zero starts, so the point
+// there is given twice: once at the last value, once as the gap.
+function ncHideZero(pts) {
+  const out = [];
+  let prev = null;
+  for (const [t, v] of pts) {
+    if (v) out.push([t, v]);
+    else if (prev) out.push([t, prev], [t, null]);
+    prev = v;
+  }
+  return out;
+}
+
 class NimbusChartCard extends HTMLElement {
   static getStubConfig() {
     return { header: { show: true, title: "Chart" }, series: [] };
@@ -452,6 +465,12 @@ class NimbusChartCard extends HTMLElement {
           if (last[0] < target) x.pts = x.pts.concat([[target, last[1]]]);
         }
         x.value = this._current(x.s, x.pts, win);
+        // Drawn only where there is something: no line along zero, and no
+        // legend entry in a window without any.
+        if (x.s.hide_zero) {
+          x.pts = ncHideZero(x.pts);
+          if (!x.pts.some((p) => p[0] >= win.start && p[0] <= win.end && p[1] !== null)) x.show = { ...sh, legend: false };
+        }
         x.unit = this._unit(x.s);
         x.text = ncFmt(x.value, x.s.float_precision);
       }
