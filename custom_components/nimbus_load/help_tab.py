@@ -229,6 +229,20 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.159.0",
+        "31 Dec 2026",
+        (
+            (
+                "The solar forecaster finds an inverter's output limit it used to "
+                "miss, so sunny hours are no longer forecast above it."
+            ),
+            (
+                "A sensor whose history is switched off is named in Settings > "
+                "Repairs, and that time is no longer learned as a flat day."
+            ),
+        ),
+    ),
+    (
         "0.158.1",
         "30 Dec 2026",
         (
