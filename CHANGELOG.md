@@ -8,6 +8,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+- **The battery's allowed charge counts part of the solar.** With a **Whole-house power sensor** set, `sensor.nimbus_battery_allowed_charge_kw` was the site import limit less the house load, as if a charge took all its power from the grid. Under a 32 kW limit with a 1.8 kW house, a 36 kW charge was held at 30.2 kW with over 20 kW of solar there. Half the lowest solar of the last five minutes is now added (40.7 kW in that case), and the sensor shows it as `solar_counted_kw`. It is half, and the lowest, because solar can drop faster than a battery slows down: replayed on six recorded days with a 44 kW limit, counting all of it let import reach 51.6 kW, and this way 45.5 kW at most, over 44 kW for 45 seconds in all. The grid meter still cuts the charge at once when import passes the limit. The solar comes from the solar power sensor, or from the meters when there is none. **On a home with a site import limit and solar, the battery can now charge faster in the sun.** Reported by a tester; built on Mark Purcell's allowance design. Install shapes: homes with a site import limit, a whole-house power sensor and solar. Elsewhere nothing changes.
+
 ## [0.159.0] - 2026-12-31
 
 **Better solar forecasts where the inverter limits the output, and no more learning from a sensor whose history is off.**

@@ -104,12 +104,43 @@ def test_a_stale_battery_reading_beside_a_fresh_meter_cuts_nothing():
     assert allowance(importing_kw=None)[0] is None
     assert allowance(house_kw=None, charging_kw=None)[0] is None
 
+    # steady_solar_counts_towards_the_charge
+    # A tester, 31 Dec 2026: limit 32, house 1.8, solar 21.1 and a 36 kW charge,
+    # held at 30.2 although the grid gave under 17.
+    tester = {
+        "limit_kw": 32.0,
+        "house_kw": 1.8,
+        "importing_kw": 10.8,
+        "charging_kw": 30.1,
+        "previous": None,
+    }
+    assert allowance(**tester) == (30.2, "house meter")
+    room = site_limit.SolarRoom()
+    for second in range(0, 300, 10):
+        assert room.kw(second, 21.1) == 0.0  # not yet five minutes of it
+    counted = room.kw(300, 21.1)
+    assert counted == pytest.approx(10.55)
+    value, source = allowance(**tester, solar_room_kw=counted)
+    assert (value, source) == (40.7, "house meter and solar")
+    # The grid meter still cuts at once, solar or not.
+    over = {**tester, "importing_kw": 34.0, "charging_kw": 36.0}
+    assert allowance(**over, solar_room_kw=counted)[0] == 34.0
+    # A cloud counts at once, and for five minutes after it has gone.
+    assert room.kw(310, 4.0) == 2.0
+    assert [room.kw(t, 21.1) for t in range(320, 611, 10)] == [2.0] * 30
+    assert room.kw(620, 21.1) == pytest.approx(10.55)
+    # A short dropout keeps the figure; over a minute of it counts none, and
+    # five new minutes are needed.
+    assert room.kw(670, None) == pytest.approx(10.55)
+    assert room.kw(690, None) == 0.0
+    assert room.kw(700, 21.1) == room.kw(720, 21.1) == 0.0
+
 
 def _the_sensor_counts_a_discharge_and_holds_through_a_dropout(monkeypatch):
     """26 Dec 2026. Discharging 10 kW at 20 kW import against 44 allows 14,
     not 24 (Mark Purcell, #2258): the sensor had clamped the discharge to 0.
     And a meter that drops out for a moment no longer takes the cap with it."""
-    from datetime import UTC, datetime
+    from datetime import UTC, datetime, timedelta
     from types import SimpleNamespace
 
     from custom_components.nimbus_load import sensor
@@ -200,6 +231,39 @@ def _the_sensor_counts_a_discharge_and_holds_through_a_dropout(monkeypatch):
         said = s._attr_extra_state_attributes
         assert said["cars_outside_house_meter_kw"] == kw
         assert said["cars_outside_not_reading"] == silent
+    # steady_solar_counts_towards_the_charge, through the sensor: limit 32,
+    # house 1.8, charging 30.1 with 10.8 from the grid, so 21.1 kW of solar.
+    entry.subentries = {}
+    entry.options[sensor.CONF_SOLVER_WHOLE_HOUSE_CROSS_CHECK_SENSOR] = "sensor.house"
+    monkeypatch.setattr(
+        sensor.er,
+        "async_get",
+        lambda _hass: SimpleNamespace(async_get=lambda _id: None),
+        raising=False,
+    )
+    wall = SimpleNamespace(now=datetime(2026, 12, 26, tzinfo=UTC))
+    monkeypatch.setattr(sensor.dt_util, "utcnow", lambda: wall.now, raising=False)
+    put(limit, 32)
+    put("sensor.grid", 10.8)
+    put("sensor.battery", -30.1)
+    put("sensor.house", 1.8)
+    for solar_id in ("sensor.solar", None):  # with a solar sensor, and without
+        entry.options[sensor.CONF_SOLVER_SOLAR_POWER_SENSOR] = solar_id
+        put("sensor.solar", 21.1)
+        clock.now += 1000
+        s._published = None
+        seen = []
+        for _ in range(32):
+            s._recompute()
+            seen.append(s._attr_native_value)
+            clock.now += 10
+        assert (seen[0], seen[-1]) == (30.2, 40.7)
+        assert s._attr_extra_state_attributes["solar_counted_kw"] == 10.55
+    # A solar reading that is an hour old isn't one: the meters say it instead,
+    # and with those apart too nothing is counted.
+    entry.options[sensor.CONF_SOLVER_SOLAR_POWER_SENSOR] = "sensor.solar"
+    wall.now += timedelta(hours=1)
+    assert s._solar_now() is None
     put(limit, 0)  # switched off is not a dropout: no cap at once
     s._recompute()
     assert (s._attr_available, s._attr_native_value) == (True, None)

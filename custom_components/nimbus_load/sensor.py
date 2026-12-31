@@ -5039,6 +5039,7 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
             "charging_kw",
             "house_kw",
             "cars_outside_house_meter_kw",
+            "solar_counted_kw",
             "readings_paired_within_s",
         }
     )
@@ -5071,6 +5072,7 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
         # Since when (monotonic) a reading the allowance needs is missing.
         self._missing_since: float | None = None
         self._missing_unsub: Callable[[], None] | None = None
+        self._solar_room = site_limit.SolarRoom()
         self._written: tuple[Any, ...] | None = None
         self._written_at = 0.0
 
@@ -5149,6 +5151,15 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
                     )
                 )
         return out
+
+    def _solar_now(self) -> float | None:
+        """The solar power sensor's reading in kW; None when none is set, or it
+        was last reported longer ago than the room may count on."""
+        solar_id = self._entry.options.get(CONF_SOLVER_SOLAR_POWER_SENSOR) or None
+        at = self._reported(solar_id)
+        if at is None or dt_util.utcnow().timestamp() - at > site_limit.SOLAR_STALE_S:
+            return None
+        return self._reading(solar_id, power=True)
 
     def _reported(self, entity_id: str | None) -> float | None:
         """When a reading was last reported, as a timestamp. `last_reported`
@@ -5254,6 +5265,16 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
         unsettled_for = (
             0.0 if self._unsettled_since is None else now - self._unsettled_since
         )
+        solar = self._solar_now()
+        if (
+            solar is None
+            and None not in (house, charging, importing)
+            and pair_gap is not None
+            and pair_gap <= site_limit.PAIR_SETTLED_S
+        ):
+            # No solar sensor, or a slow one: what the meters say is left over.
+            solar = house + outside + charging - importing
+        solar_counted = self._solar_room.kw(now, solar)
         allowed, source = site_limit.allowance_kw(
             limit_kw=limit,
             importing_kw=importing,
@@ -5263,6 +5284,7 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
             previous=self._published,
             pair_gap_s=pair_gap,
             unsettled_for_s=unsettled_for,
+            solar_room_kw=solar_counted,
         )
         # Mark Purcell, Forgejo #26: a limit set to 0 is a feature switched
         # off, not a fault, so it reads `unknown` with a reason rather than
@@ -5315,6 +5337,8 @@ class NimbusBatteryAllowedChargeSensor(SensorEntity):
             "cars_outside_house_meter_kw": round(outside, 2),
             # Counted as 0 kW above: a sleeping car, or one that charges unseen.
             "cars_outside_not_reading": silent,
+            # Part of the room when it is worked out from the house meter.
+            "solar_counted_kw": round(solar_counted, 2),
             "readings_paired_within_s": (
                 None if pair_gap is None else round(pair_gap, 1)
             ),

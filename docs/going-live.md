@@ -338,7 +338,9 @@ property's main supply. It happened on one household's site: 30 kW battery
    With a **Whole-house power sensor** set (a measured meter, not one worked
    out from the grid and battery readings), the allowance is the limit less
    that load, less any car charging outside it (a car on Automatic counts as
-   outside here), so it doesn't jump when the battery's own reading lags the
+   outside here), plus half the lowest solar of the last five minutes
+   (`solar_counted_kw`; from the solar power sensor, or from the meters when
+   there is none), so it doesn't jump when the battery's own reading lags the
    grid meter. The grid meter still cuts at once when import passes the
    limit. Without one, the allowance moves only on grid and battery readings
    taken within 2 s of each other. `worked_out_from` on the sensor says which.

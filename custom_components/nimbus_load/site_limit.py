@@ -19,6 +19,7 @@ HA-import-free, like power_units.py, so it is tested directly.
 from __future__ import annotations
 
 import math
+from collections import deque
 
 
 def limit_state(limit_kw: float | None, allowed_kw: float | None) -> str:
@@ -67,6 +68,54 @@ UNSETTLED_PUBLISH_S = 30.0
 MISSING_HOLD_S = 120.0
 
 
+#: Solar counted towards a charge (a tester, 31 Dec 2026): the lowest seen over
+#: this many seconds ...
+SOLAR_WINDOW_S = 300.0
+#: ... and this share of it, so a cloud mostly takes away room not yet given.
+SOLAR_SHARE = 0.5
+#: With no new solar reading for this long, in seconds, none is counted, and the
+#: window starts again.
+SOLAR_STALE_S = 60.0
+
+
+class SolarRoom:
+    """The solar the allowance may count on, from readings as they come.
+
+    The house-meter allowance left solar out, because a late solar reading
+    could overstate the room (nimbus-issues #41). That held a battery to
+    `limit - house` (30.2 kW, for a 36 kW charge under a 32 kW limit) as if all
+    of it came from the grid, with 21 kW of solar there. Counting all the solar
+    is unsafe when a cloud passes: replayed on six days of one site's readings,
+    grid import went up to 7.6 kW over a 44 kW limit. With half the lowest of
+    the last five minutes it went 1.5 kW over, for 45 s in all, and the grid
+    meter's cut is still the backstop."""
+
+    def __init__(self) -> None:
+        # Readings that can still be the lowest: rising values, oldest first.
+        self._lows: deque[tuple[float, float]] = deque()
+        self._since: float | None = None
+        self._last: float | None = None
+
+    def kw(self, now: float, solar_kw: float | None) -> float:
+        """Take a reading (None: nothing new) and give the kW to count."""
+        if self._last is not None and now - self._last > SOLAR_STALE_S:
+            self._lows.clear()
+            self._since = self._last = None
+        if solar_kw is not None:
+            solar_kw = max(0.0, solar_kw)
+            while self._lows and self._lows[-1][1] >= solar_kw:
+                self._lows.pop()
+            self._lows.append((now, solar_kw))
+            self._last = now
+            if self._since is None:
+                self._since = now
+        while len(self._lows) > 1 and self._lows[0][0] < now - SOLAR_WINDOW_S:
+            self._lows.popleft()
+        if self._since is None or now - self._since < SOLAR_WINDOW_S:
+            return 0.0
+        return SOLAR_SHARE * self._lows[0][1]
+
+
 def allowance_kw(
     *,
     limit_kw: float | None,
@@ -77,6 +126,7 @@ def allowance_kw(
     previous: float | None,
     pair_gap_s: float | None,
     unsettled_for_s: float,
+    solar_room_kw: float = 0.0,
 ) -> tuple[float | None, str]:
     """nimbus-issues #41: the allowance to publish (kW), and which way it was
     worked out.
@@ -91,10 +141,9 @@ def allowance_kw(
     nothing, and chases the meter. Mark Purcell's design (#41, 22 Dec 2026):
 
     - **With a measured house load** (`house_kw`): `limit - house load - cars
-      charging outside that meter (outside_kw)`. One meter the battery doesn't
-      move. Solar is left out: a stale solar reading could only overstate the
-      room. Cars on Automatic count as outside here: a wrong guess costs
-      charge speed, not a trip.
+      charging outside that meter (outside_kw) + steady solar (solar_room_kw,
+      see `SolarRoom`)`. Nothing in it the battery moves. Cars on Automatic
+      count as outside here: a wrong guess costs charge speed, not a trip.
     - **The live grid meter stays the backstop:** while import is over the
       limit, cut at once by the excess (`charging - excess`), whatever the
       house sum says.
@@ -110,8 +159,9 @@ def allowance_kw(
         return None, "no reading"
     over_kw = importing_kw - limit_kw
     if house_kw is not None:
-        value = max(0.0, limit_kw - house_kw - max(0.0, outside_kw))
-        source = "house meter"
+        solar = max(0.0, solar_room_kw)
+        value = max(0.0, limit_kw - house_kw - max(0.0, outside_kw) + solar)
+        source = "house meter and solar" if solar > 0 else "house meter"
         if over_kw > 0 and charging_kw is not None:
             backstop = max(0.0, charging_kw - over_kw)
             if backstop < value:
