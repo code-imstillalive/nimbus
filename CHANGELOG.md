@@ -8,6 +8,10 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 
 ## [Unreleased]
 
+## [0.160.0] - 2027-01-01
+
+**The plan keeps a grid charge within the Site Import Limit, and the battery chart shows curtailment.**
+
 - **The plan keeps a grid charge within the Site Import Limit.** The live control never lets the battery charge past that limit less the house, and leaves solar out, because a cloud can take most of it within a minute. The plan did count the solar, so on a sunny morning it could show 36 kW of charging where about 30 would really be sent, and its cost and battery level were wrong by the difference. The plan now uses the same rule, makes up the energy in other periods, and says when the limit is what holds the charge. Charging from spare solar is not held back. (Reported by a tester; the live control's rule is Mark Purcell's design.)
 - Install shapes (#2394): homes with a Site Import Limit set that charge the battery from the grid; with the limit at 0 nothing changes.
 - Internal: tests 1020 -> 1020 (named parts in existing tests).
@@ -15,6 +19,8 @@ Entries call out real, user-visible changes. They are not a `git log` dump; the 
 - Install shapes (#2394): homes whose battery dispatch blueprint has *Hold solar back* actions; elsewhere nothing changes.
 - Internal: tests 1020 -> 1020 (a named part in an existing test).
 - **The battery plan chart shows curtailment.** It drew only the solar the plan expects to hold back, as a thin yellow line that ran along zero on every other day; the Lightstream dashboard's copy of the chart did not have it. Both now show it in violet: dashed for what is ahead, solid for what each plan held back in the last 12 hours, and filled where **Curtailment control** was on, so Nimbus asked for it. Filled does not say the inverter did it. With no solar held back, nothing is drawn and the legend leaves it out. `sensor.nimbus_solver_planned_curtailment_kw` has a new attribute, `curtail_now`. On the standard dashboard the new lines come with **Help → Check for updates**; Lightstream has them after the update. Install shapes: homes with solar and a Solver plan.
+- Devhub validation: **confirmed live on devhub (HA 2026.12.4) at fd4810b9** (installed untagged, restarted 09:45 AEST, 1 Jan; read through 09:52): plan optimal on every solve since, all 144 Nimbus settings unchanged, no Nimbus error or repair, all ten pages open with no page error, and every card changed here fits. The limit held a real plan: with a Site Import Limit of 44 kW and the house at 7.9 kW, the plan charges at 36.1 kW and says the limit is why; none of its periods goes over. Solve time is as before (6 to 13 s). The blueprint gave the same results as before in 14 curtailment cases, without the warning. **Not exercised on devhub:** solar really held back; the violet lines were drawn there with made-up values.
+- Consumer check: with a Site Import Limit set, a sunny morning's planned grid charge may show lower than before, which is what was really being sent; the plan's rows name the limit. If your battery dispatch blueprint has *Hold solar back* actions, import it again and restart Home Assistant. Tabs of your own get the new chart lines through **Help → Check for updates**. One new attribute, `curtail_now`; no setting or entity is added, moved or renamed.
 
 ## [0.159.0] - 2026-12-31
 

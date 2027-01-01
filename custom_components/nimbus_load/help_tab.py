@@ -229,6 +229,24 @@ RELEASES_URL = "https://github.com/code-imstillalive/nimbus/releases"
 #: not listed.
 WHATS_NEW: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
+        "0.160.0",
+        "1 Jan 2027",
+        (
+            (
+                "The plan keeps a grid charge within your Site Import Limit, as "
+                "the live control already did, and says when that limit holds it."
+            ),
+            (
+                "The battery plan chart shows solar held back: planned, past, "
+                "and where Curtailment control asked for it."
+            ),
+            (
+                "Battery dispatch blueprint: import it again and restart Home "
+                "Assistant to stop a log warning with curtailment actions."
+            ),
+        ),
+    ),
+    (
         "0.159.0",
         "31 Dec 2026",
         (
